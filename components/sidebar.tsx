@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard, Users, CalendarCheck, Clock3, CalendarDays, Wallet,
-  FileText, ChartNoAxesCombined, Menu, X, Building2, LogOut, ShieldCheck
+  FileText, ChartNoAxesCombined, Menu, X, Building2, LogOut, ShieldCheck, Settings
 } from "lucide-react";
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -13,7 +13,8 @@ const groups = [
   { title: "WORKSPACE", items: [
     { label: "Dashboard", href: "/", icon: LayoutDashboard },
     { label: "Data Karyawan", href: "/employees", icon: Users },
-    { label: "Organisasi", href: "/organization", icon: Building2 }
+    { label: "Organisasi", href: "/organization", icon: Building2 },
+    { label: "Identitas Perusahaan", href: "/settings", icon: Settings }
   ]},
   { title: "TIME MANAGEMENT", items: [
     { label: "Absensi Harian", href: "/attendance", icon: CalendarCheck },
