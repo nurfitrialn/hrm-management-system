@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { hrmModules } from "@/lib/hrm/navigation";
 import { ModulePageClient } from "@/components/module-page-client";
+import { EmployeeMaster } from "@/components/employee-master";
+import { Sidebar } from "@/components/sidebar";
 
 export const dynamicParams = false;
 
@@ -13,5 +15,8 @@ export default async function ModulePage({ params }: { params: Promise<{ module:
   const path = "/" + module.join("/");
   const entry = hrmModules.find((item) => item.href === path);
   if (!entry) notFound();
+  if (path === "/employees") {
+    return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses umum" userRole="HRM Workspace" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><EmployeeMaster/></div></main></div>;
+  }
   return <ModulePageClient title={entry.title} description={entry.description}/>;
 }
