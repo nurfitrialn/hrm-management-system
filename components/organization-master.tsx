@@ -1,0 +1,188 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+import { Building2, BriefcaseBusiness, Plus, Search, RefreshCw, Pencil, Trash2, X, Save, AlertCircle, CheckCircle2, Users } from "lucide-react";
+
+type Department = { id:string; code:string; name:string; is_active:boolean; created_at:string };
+type Position = { id:string; code:string; name:string; employee_group:"OPERATOR"|"LEADER"|"MANAGEMENT"|"OTHER"; is_active:boolean; created_at:string };
+type Tab = "departments" | "positions";
+type DraftDepartment = { code:string; name:string; is_active:boolean };
+type DraftPosition = { code:string; name:string; employee_group:Position["employee_group"]; is_active:boolean };
+
+const groupLabels:Record<Position["employee_group"],string> = {
+  OPERATOR:"Operator",
+  LEADER:"Leader",
+  MANAGEMENT:"Management",
+  OTHER:"Lainnya"
+};
+const emptyDepartment=():DraftDepartment=>({code:"",name:"",is_active:true});
+const emptyPosition=():DraftPosition=>({code:"",name:"",employee_group:"OPERATOR",is_active:true});
+
+export function OrganizationMaster() {
+  const [tab,setTab]=useState<Tab>("departments");
+  const [departments,setDepartments]=useState<Department[]>([]);
+  const [positions,setPositions]=useState<Position[]>([]);
+  const [employeeCounts,setEmployeeCounts]=useState<Record<string,number>>({});
+  const [search,setSearch]=useState("");
+  const [loading,setLoading]=useState(true);
+  const [saving,setSaving]=useState(false);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const [modal,setModal]=useState(false);
+  const [editingId,setEditingId]=useState<string|null>(null);
+  const [departmentDraft,setDepartmentDraft]=useState<DraftDepartment>(emptyDepartment());
+  const [positionDraft,setPositionDraft]=useState<DraftPosition>(emptyPosition());
+
+  async function load() {
+    setLoading(true);setError("");setNotice("");
+    try {
+      const supabase=createClient();
+      const {data:{user},error:authError}=await supabase.auth.getUser();
+      if(authError) throw authError;
+      if(!user) throw new Error("Silakan login menggunakan akun Super Admin atau HRD.");
+      const {data:profile,error:profileError}=await supabase.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();
+      if(profileError) throw profileError;
+      if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role)) throw new Error("Akses ditolak. Modul Organisasi hanya untuk Super Admin dan HRD.");
+
+      const [deptResult,posResult,empResult]=await Promise.all([
+        supabase.from("departments").select("id,code,name,is_active,created_at").order("name"),
+        supabase.from("positions").select("id,code,name,employee_group,is_active,created_at").order("name"),
+        supabase.from("employees").select("department_id,position_id")
+      ]);
+      if(deptResult.error) throw deptResult.error;
+      if(posResult.error) throw posResult.error;
+      if(empResult.error) throw empResult.error;
+      setDepartments((deptResult.data||[]) as Department[]);
+      setPositions((posResult.data||[]) as Position[]);
+      const counts:Record<string,number>={};
+      (empResult.data||[]).forEach((emp:{department_id:string|null;position_id:string|null})=>{
+        if(emp.department_id) counts[`department:${emp.department_id}`]=(counts[`department:${emp.department_id}`]||0)+1;
+        if(emp.position_id) counts[`position:${emp.position_id}`]=(counts[`position:${emp.position_id}`]||0)+1;
+      });
+      setEmployeeCounts(counts);
+    } catch(err) {
+      setError(err instanceof Error?err.message:"Data organisasi gagal dimuat.");
+    } finally {setLoading(false);}
+  }
+
+  useEffect(()=>{void load();},[]);
+
+  const filteredDepartments=useMemo(()=>{
+    const q=search.trim().toLowerCase();
+    return departments.filter(d=>!q||d.code.toLowerCase().includes(q)||d.name.toLowerCase().includes(q));
+  },[departments,search]);
+  const filteredPositions=useMemo(()=>{
+    const q=search.trim().toLowerCase();
+    return positions.filter(p=>!q||p.code.toLowerCase().includes(q)||p.name.toLowerCase().includes(q)||groupLabels[p.employee_group].toLowerCase().includes(q));
+  },[positions,search]);
+
+  function openNew(){
+    setEditingId(null);setError("");setNotice("");
+    if(tab==="departments") setDepartmentDraft(emptyDepartment());
+    else setPositionDraft(emptyPosition());
+    setModal(true);
+  }
+  function openEditDepartment(d:Department){setEditingId(d.id);setDepartmentDraft({code:d.code,name:d.name,is_active:d.is_active});setError("");setNotice("");setModal(true);}
+  function openEditPosition(p:Position){setEditingId(p.id);setPositionDraft({code:p.code,name:p.name,employee_group:p.employee_group,is_active:p.is_active});setError("");setNotice("");setModal(true);}
+
+  async function save() {
+    const supabase=createClient();
+    setSaving(true);setError("");setNotice("");
+    try {
+      if(tab==="departments") {
+        const payload={code:departmentDraft.code.trim().toUpperCase(),name:departmentDraft.name.trim(),is_active:departmentDraft.is_active};
+        if(!payload.code||!payload.name) throw new Error("Kode dan nama departemen wajib diisi.");
+        const result=editingId?await supabase.from("departments").update(payload).eq("id",editingId):await supabase.from("departments").insert(payload);
+        if(result.error) throw result.error;
+      } else {
+        const payload={code:positionDraft.code.trim().toUpperCase(),name:positionDraft.name.trim(),employee_group:positionDraft.employee_group,is_active:positionDraft.is_active};
+        if(!payload.code||!payload.name) throw new Error("Kode dan nama jabatan wajib diisi.");
+        const result=editingId?await supabase.from("positions").update(payload).eq("id",editingId):await supabase.from("positions").insert(payload);
+        if(result.error) throw result.error;
+      }
+      setModal(false);
+      setNotice(tab==="departments"?(editingId?"Departemen berhasil diperbarui.":"Departemen berhasil ditambahkan."):(editingId?"Jabatan berhasil diperbarui.":"Jabatan berhasil ditambahkan."));
+      await load();
+    } catch(err) {
+      setError(err instanceof Error?err.message:"Data organisasi gagal disimpan.");
+    } finally {setSaving(false);}
+  }
+
+  async function toggleActive(kind:Tab,id:string,active:boolean,name:string) {
+    const ok=window.confirm(active? `Nonaktifkan ${name}? Data karyawan lama tetap tersimpan.` : `Aktifkan kembali ${name}?`);
+    if(!ok) return;
+    setError("");setNotice("");
+    const table=kind==="departments"?"departments":"positions";
+    const {error:updateError}=await createClient().from(table).update({is_active:!active}).eq("id",id);
+    if(updateError) setError(updateError.message);
+    else {setNotice(`${name} berhasil ${active?"dinonaktifkan":"diaktifkan"}.`);await load();}
+  }
+
+  const activeDepartments=departments.filter(d=>d.is_active).length;
+  const activePositions=positions.filter(p=>p.is_active).length;
+  const field="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none focus:border-emerald-600";
+  const label="block text-xs font-medium text-slate-600";
+
+  return <div className="space-y-6">
+    <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+      <div><p className="text-xs font-semibold tracking-[0.18em] text-emerald-700">ORGANIZATION MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Organisasi</h1><p className="mt-2 text-sm text-slate-500">Kelola struktur departemen dan jabatan perusahaan.</p></div>
+      <div className="flex gap-2"><button onClick={()=>void load()} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600"><RefreshCw size={15}/> Muat Ulang</button><button onClick={openNew} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white"><Plus size={16}/> Tambah {tab==="departments"?"Departemen":"Jabatan"}</button></div>
+    </header>
+
+    <div className="grid gap-3 sm:grid-cols-3">
+      <Stat label="Total Departemen" value={departments.length} icon={<Building2 size={18}/>}/>
+      <Stat label="Departemen Aktif" value={activeDepartments} icon={<Building2 size={18}/>}/>
+      <Stat label="Jabatan Aktif" value={activePositions} icon={<BriefcaseBusiness size={18}/>}/>
+    </div>
+
+    <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center">
+      <div className="flex rounded-xl bg-slate-100 p-1">
+        <button onClick={()=>{setTab("departments");setSearch("");setNotice("");setError("");}} className={`rounded-lg px-4 py-2 text-sm font-medium ${tab==="departments"?"bg-white text-emerald-800 shadow-sm":"text-slate-500"}`}>Departemen ({departments.length})</button>
+        <button onClick={()=>{setTab("positions");setSearch("");setNotice("");setError("");}} className={`rounded-lg px-4 py-2 text-sm font-medium ${tab==="positions"?"bg-white text-emerald-800 shadow-sm":"text-slate-500"}`}>Jabatan ({positions.length})</button>
+      </div>
+      <div className="relative flex-1"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder={tab==="departments"?"Cari kode atau nama departemen...":"Cari kode, jabatan, atau kelompok..."} className="h-10 w-full rounded-xl border border-slate-200 pl-9 pr-3 text-sm outline-none focus:border-emerald-600"/></div>
+    </div>
+
+    {error&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
+    {notice&&!modal&&<div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 size={17}/>{notice}</div>}
+
+    {tab==="departments"?(
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Daftar Departemen</h2><p className="mt-1 text-xs text-slate-500">Menampilkan {filteredDepartments.length} dari {departments.length} departemen.</p></div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">Kode</th><th className="px-4 py-3">Nama Departemen</th><th className="px-4 py-3">Jumlah Karyawan</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">
+          {loading?<tr><td colSpan={5} className="p-10 text-center text-slate-500">Memuat...</td></tr>:filteredDepartments.length===0?<tr><td colSpan={5} className="p-10 text-center text-slate-500">Belum ada data departemen.</td></tr>:filteredDepartments.map(d=><tr key={d.id} className="hover:bg-slate-50"><td className="px-4 py-3 font-semibold text-slate-800">{d.code}</td><td className="px-4 py-3 font-medium text-slate-800">{d.name}</td><td className="px-4 py-3 text-slate-600">{employeeCounts[`department:${d.id}`]||0}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${d.is_active?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-500"}`}>{d.is_active?"Aktif":"Nonaktif"}</span></td><td className="px-4 py-3 text-right"><div className="inline-flex gap-1"><button onClick={()=>openEditDepartment(d)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Pencil size={15}/></button><button onClick={()=>void toggleActive("departments",d.id,d.is_active,d.name)} title={d.is_active?"Nonaktifkan":"Aktifkan"} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">{d.is_active?<Trash2 size={15}/>:<RefreshCw size={15}/>}</button></div></td></tr>)}
+        </tbody></table></div>
+      </section>
+    ):(
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Daftar Jabatan</h2><p className="mt-1 text-xs text-slate-500">Kelompok jabatan membantu klasifikasi penggajian harian dan bulanan.</p></div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[660px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">Kode</th><th className="px-4 py-3">Nama Jabatan</th><th className="px-4 py-3">Kelompok</th><th className="px-4 py-3">Jumlah Karyawan</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">
+          {loading?<tr><td colSpan={6} className="p-10 text-center text-slate-500">Memuat...</td></tr>:filteredPositions.length===0?<tr><td colSpan={6} className="p-10 text-center text-slate-500">Belum ada data jabatan.</td></tr>:filteredPositions.map(p=><tr key={p.id} className="hover:bg-slate-50"><td className="px-4 py-3 font-semibold text-slate-800">{p.code}</td><td className="px-4 py-3 font-medium text-slate-800">{p.name}</td><td className="px-4 py-3 text-slate-600">{groupLabels[p.employee_group]}</td><td className="px-4 py-3 text-slate-600">{employeeCounts[`position:${p.id}`]||0}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${p.is_active?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-500"}`}>{p.is_active?"Aktif":"Nonaktif"}</span></td><td className="px-4 py-3 text-right"><div className="inline-flex gap-1"><button onClick={()=>openEditPosition(p)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Pencil size={15}/></button><button onClick={()=>void toggleActive("positions",p.id,p.is_active,p.name)} title={p.is_active?"Nonaktifkan":"Aktifkan"} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">{p.is_active?<Trash2 size={15}/>:<RefreshCw size={15}/>}</button></div></td></tr>)}
+        </tbody></table></div>
+      </section>
+    )}
+
+    {modal&&<div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><div className="my-6 w-full max-w-xl rounded-2xl bg-white shadow-2xl">
+      <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">{editingId?"Edit":"Tambah"} {tab==="departments"?"Departemen":"Jabatan"}</h2><p className="mt-1 text-xs text-slate-500">Isi kode dan nama secara konsisten agar mudah digunakan di data karyawan.</p></div><button onClick={()=>setModal(false)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X size={18}/></button></div>
+      <div className="space-y-4 p-5">
+        {tab==="departments"?<>
+          <label className={label}>Kode departemen *<input value={departmentDraft.code} onChange={e=>setDepartmentDraft({...departmentDraft,code:e.target.value})} className={field} placeholder="Contoh: PROD"/></label>
+          <label className={label}>Nama departemen *<input value={departmentDraft.name} onChange={e=>setDepartmentDraft({...departmentDraft,name:e.target.value})} className={field} placeholder="Contoh: Produksi"/></label>
+          <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={departmentDraft.is_active} onChange={e=>setDepartmentDraft({...departmentDraft,is_active:e.target.checked})}/> Aktif</label>
+        </>:<>
+          <label className={label}>Kode jabatan *<input value={positionDraft.code} onChange={e=>setPositionDraft({...positionDraft,code:e.target.value})} className={field} placeholder="Contoh: OP-01"/></label>
+          <label className={label}>Nama jabatan *<input value={positionDraft.name} onChange={e=>setPositionDraft({...positionDraft,name:e.target.value})} className={field} placeholder="Contoh: Operator Produksi"/></label>
+          <label className={label}>Kelompok jabatan<select value={positionDraft.employee_group} onChange={e=>setPositionDraft({...positionDraft,employee_group:e.target.value as DraftPosition["employee_group"]})} className={field}>{Object.entries(groupLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+          <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={positionDraft.is_active} onChange={e=>setPositionDraft({...positionDraft,is_active:e.target.checked})}/> Aktif</label>
+        </>}
+        {error&&<p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+      </div>
+      <div className="flex flex-col-reverse gap-2 border-t border-slate-100 px-5 py-4 sm:flex-row sm:justify-end"><button onClick={()=>setModal(false)} className="h-10 rounded-xl border border-slate-200 px-4 text-sm text-slate-600">Batal</button><button onClick={()=>void save()} disabled={saving} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#176044] px-5 text-sm font-semibold text-white disabled:opacity-50"><Save size={15}/>{saving?"Menyimpan...":"Simpan"}</button></div>
+    </div></div>}
+  </div>;
+}
+
+function Stat({label,value,icon}:{label:string;value:number;icon:React.ReactNode}) {
+  return <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex items-center justify-between gap-3"><p className="text-xs text-slate-500">{label}</p><span className="text-emerald-700">{icon}</span></div><p className="mt-3 text-2xl font-semibold text-slate-900">{value}</p></section>;
+}
