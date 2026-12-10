@@ -4,6 +4,7 @@ import { ModulePageClient } from "@/components/module-page-client";
 import { EmployeeMaster } from "@/components/employee-master";
 import { Sidebar } from "@/components/sidebar";
 import { AccessManagement } from "@/components/access-management";
+import { OrganizationMaster } from "@/components/organization-master";
 
 export const dynamicParams = false;
 
@@ -18,6 +19,9 @@ export default async function ModulePage({ params }: { params: Promise<{ module:
   if (!entry) notFound();
   if (path === "/employees") {
     return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses HRM" userRole="Verifikasi akun" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><EmployeeMaster/></div></main></div>;
+  }
+  if (path === "/organization") {
+    return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses HRM" userRole="Verifikasi akun" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><OrganizationMaster/></div></main></div>;
   }
   if (path === "/access-management") {
     return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses HRM" userRole="Verifikasi akun" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><AccessManagement/></div></main></div>;
