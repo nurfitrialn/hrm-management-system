@@ -96,14 +96,21 @@ export default function ProfilePage() {
         } else setEmployee(null);
       } else setEmployee(null);
     } catch(err) {
-      const dbError = err as { message?: string; code?: string; details?: string; hint?: string };
+      const toText = (value: unknown): string => {
+        if (value === null || value === undefined) return "";
+        if (typeof value === "string") return value;
+        if (typeof value === "number" || typeof value === "boolean") return String(value);
+        if (value instanceof Error) return value.message || value.name;
+        try { return JSON.stringify(value); } catch { return String(value); }
+      };
+      const dbError = err as { message?: unknown; code?: unknown; details?: unknown; hint?: unknown };
       const detail = [
-        dbError?.message,
-        dbError?.code ? `Kode: ${dbError.code}` : "",
-        dbError?.details,
-        dbError?.hint ? `Petunjuk: ${dbError.hint}` : ""
+        toText(dbError?.message),
+        dbError?.code ? `Kode: ${toText(dbError.code)}` : "",
+        toText(dbError?.details),
+        dbError?.hint ? `Petunjuk: ${toText(dbError.hint)}` : ""
       ].filter(Boolean).join(" — ");
-      setError(detail || (err instanceof Error ? err.message : "Profil gagal dimuat. Periksa koneksi akun dan database Supabase."));
+      setError(detail || toText(err) || "Profil gagal dimuat. Periksa koneksi akun dan database Supabase.");
       console.error("[HRM profile] gagal memuat profil:", err);
     } finally {
       setLoading(false);
