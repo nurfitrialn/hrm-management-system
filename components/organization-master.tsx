@@ -18,6 +18,13 @@ const groupLabels:Record<Position["employee_group"],string> = {
 };
 const emptyDepartment=():DraftDepartment=>({code:"",name:"",is_active:true});
 const emptyPosition=():DraftPosition=>({code:"",name:"",employee_group:"OPERATOR",is_active:true});
+function errorMessage(err:unknown,fallback:string){
+  if(err&&typeof err==="object"&&"message" in err&&typeof (err as {message?:unknown}).message==="string"){
+    const detail=(err as {message:string}).message;
+    return detail;
+  }
+  return fallback;
+}
 
 export function OrganizationMaster() {
   const [tab,setTab]=useState<Tab>("departments");
@@ -62,7 +69,7 @@ export function OrganizationMaster() {
       });
       setEmployeeCounts(counts);
     } catch(err) {
-      setError(err instanceof Error?err.message:"Data organisasi gagal dimuat.");
+      setError(errorMessage(err,"Data organisasi gagal dimuat."));
     } finally {setLoading(false);}
   }
 
@@ -105,7 +112,7 @@ export function OrganizationMaster() {
       setNotice(tab==="departments"?(editingId?"Departemen berhasil diperbarui.":"Departemen berhasil ditambahkan."):(editingId?"Jabatan berhasil diperbarui.":"Jabatan berhasil ditambahkan."));
       await load();
     } catch(err) {
-      setError(err instanceof Error?err.message:"Data organisasi gagal disimpan.");
+      setError(errorMessage(err,"Data organisasi gagal disimpan."));
     } finally {setSaving(false);}
   }
 
