@@ -31,9 +31,9 @@ const groups = [
   ]}
 ];
 
-type SidebarProps = { userName?: string; userRole?: string };
+type SidebarProps = { userName?: string; userRole?: string; authenticated?: boolean };
 
-export function Sidebar({ userName = "Pengguna HRM", userRole = "USER" }: SidebarProps) {
+export function Sidebar({ userName = "Pengguna HRM", userRole = "USER", authenticated = true }: SidebarProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const pathname = usePathname();
@@ -54,7 +54,7 @@ export function Sidebar({ userName = "Pengguna HRM", userRole = "USER" }: Sideba
       <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-6">
         {groups.map(group => <section key={group.title}><p className="mb-2 px-3 text-[10px] font-semibold tracking-[0.18em] text-slate-500">{group.title}</p><div className="space-y-1">{group.items.map(item => { const Icon = item.icon; const selected = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href); return <Link key={item.href} href={item.href} onClick={() => setOpen(false)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${selected ? "bg-brand-600 font-medium text-white shadow" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}><Icon size={17}/><span>{item.label}</span></Link>; })}</div></section>)}
       </nav>
-      <div className="border-t border-white/10 p-3"><div className="mb-2 flex items-center gap-3 rounded-xl bg-white/5 p-3"><div className="grid h-9 w-9 place-items-center rounded-full bg-brand-500 text-sm font-semibold text-white"><ShieldCheck size={17}/></div><div className="min-w-0"><p className="truncate text-sm font-medium text-white">{userName}</p><p className="text-xs text-slate-400">{userRole}</p></div></div><button onClick={handleLogout} disabled={busy} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm text-slate-400 hover:bg-white/5 hover:text-white disabled:opacity-50"><LogOut size={17}/> {busy ? "Keluar..." : "Keluar"}</button></div>
+      <div className="border-t border-white/10 p-3"><div className="mb-2 flex items-center gap-3 rounded-xl bg-white/5 p-3"><div className="grid h-9 w-9 place-items-center rounded-full bg-brand-500 text-sm font-semibold text-white"><ShieldCheck size={17}/></div><div className="min-w-0"><p className="truncate text-sm font-medium text-white">{userName}</p><p className="text-xs text-slate-400">{userRole}</p></div></div>{authenticated ? <button onClick={handleLogout} disabled={busy} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm text-slate-400 hover:bg-white/5 hover:text-white disabled:opacity-50"><LogOut size={17}/> {busy ? "Keluar..." : "Keluar"}</button> : <Link href="/login" className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-emerald-300 hover:bg-white/5"><ShieldCheck size={17}/> Masuk ke HRM</Link>}</div>
     </aside>
   </>;
 }
