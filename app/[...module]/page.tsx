@@ -5,6 +5,7 @@ import { EmployeeMaster } from "@/components/employee-master";
 import { Sidebar } from "@/components/sidebar";
 import { AccessManagement } from "@/components/access-management";
 import { OrganizationMaster } from "@/components/organization-master";
+import { AttendanceDaily } from "@/components/attendance-daily";
 
 export const dynamicParams = false;
 
@@ -25,6 +26,9 @@ export default async function ModulePage({ params }: { params: Promise<{ module:
   }
   if (path === "/access-management") {
     return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses HRM" userRole="Verifikasi akun" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><AccessManagement/></div></main></div>;
+  }
+  if (path === "/attendance") {
+    return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses HRM" userRole="Verifikasi akun" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><AttendanceDaily/></div></main></div>;
   }
   return <ModulePageClient title={entry.title} description={entry.description}/>;
 }
