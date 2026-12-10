@@ -15,5 +15,6 @@ export const hrmModules: HrmModule[] = [
   { title: "Lembur", description: "Pengajuan dan persetujuan jam lembur.", href: "/overtime", group: "Time Management" },
   { title: "Payroll", description: "Proses penggajian harian dan bulanan.", href: "/payroll", group: "Compensation" },
   { title: "Slip Gaji", description: "Dokumen slip gaji yang dipublikasikan.", href: "/payslips", group: "Compensation" },
-  { title: "Laporan HR", description: "Rekap SDM, absensi, cuti, lembur, dan payroll.", href: "/reports", group: "Analytics" }
+  { title: "Laporan HR", description: "Rekap SDM, absensi, cuti, lembur, dan payroll.", href: "/reports", group: "Analytics" },
+  { title: "Manajemen Akses", description: "Kelola akun pengguna dan persetujuan hak akses HRM.", href: "/access-management", group: "Administration" }
 ];
