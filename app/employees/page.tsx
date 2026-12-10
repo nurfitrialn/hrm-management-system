@@ -1,15 +1,7 @@
-import { Sidebar } from "@/components/sidebar";
-import { EmployeeMaster } from "@/components/employee-master";
+import { notFound } from "next/navigation";
 
+// /employees is rendered by the catch-all static module route.
+// Keep this explicit route out of the build to avoid competing static paths.
 export default function EmployeesPage() {
-  return (
-    <div className="min-h-screen bg-[#f5f7fb]">
-      <Sidebar userName="Akses umum" userRole="HRM Workspace" authenticated={false}/>
-      <main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10">
-        <div className="mx-auto max-w-[1500px]">
-          <EmployeeMaster/>
-        </div>
-      </main>
-    </div>
-  );
+  notFound();
 }
