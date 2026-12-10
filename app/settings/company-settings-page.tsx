@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Building2, Save, Plus, Trash2, ArrowLeft, CheckCircle2, MapPin, Phone, FileText, Settings2 } from "lucide-react";
 import { Sidebar } from "@/components/sidebar";
+import { createClient } from "@/lib/supabase/client";
 
 type Company = {
   id: string; name: string; legalName: string; logoText: string; industry: string;
@@ -58,12 +59,45 @@ export default function CompanySettingsPage() {
   const [tab, setTab] = useState<Tab>("general");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [canEdit, setCanEdit] = useState(false);
 
   useEffect(() => {
-    const saved = readCompanies();
-    const selected = localStorage.getItem(ACTIVE_KEY) || saved[0].id;
-    setCompanies(saved); setActiveId(selected);
-    setDraft(saved.find(c => c.id === selected) || saved[0]);
+    let mounted = true;
+    async function loadSharedSettings() {
+      try {
+        const supabase = createClient();
+        const { data: auth } = await supabase.auth.getUser();
+        if (!auth.user) throw new Error("Silakan masuk ke HRM terlebih dahulu.");
+        const { data: profile, error: profileError } = await supabase
+          .from("user_profiles").select("role,is_active").eq("id", auth.user.id).maybeSingle();
+        if (profileError) throw profileError;
+        if (!profile?.is_active) throw new Error("Akun HRM belum aktif.");
+        const isSuperAdmin = profile.role === "SUPER_ADMIN";
+        const { data, error: settingsError } = await supabase
+          .from("company_settings").select("settings").eq("id", "default").maybeSingle();
+        if (settingsError) throw settingsError;
+        const stored = data?.settings as { companies?: Company[]; activeId?: string } | null;
+        const legacy = !stored?.companies?.length ? readCompanies() : stored.companies;
+        const saved = legacy.map(item => ({ ...DEFAULT_COMPANY, ...item }));
+        const selected = stored?.activeId || saved[0].id;
+        if (!mounted) return;
+        setCanEdit(isSuperAdmin);
+        setCompanies(saved); setActiveId(selected);
+        setDraft(saved.find(company => company.id === selected) || saved[0]);
+        if (!stored?.companies?.length && isSuperAdmin) {
+          const { error: migrateError } = await supabase.from("company_settings").upsert({
+            id: "default", settings: { companies: saved, activeId: selected }, updated_by: auth.user.id
+          });
+          if (migrateError) throw migrateError;
+        }
+        setNotice("Data perusahaan dimuat dari database bersama.");
+      } catch (err) {
+        if (mounted) setError(err instanceof Error ? err.message : "Data perusahaan gagal dimuat.");
+      } finally { if (mounted) setLoading(false); }
+    }
+    loadSharedSettings();
+    return () => { mounted = false; };
   }, []);
 
   function update<K extends keyof Company>(key: K, value: Company[K]) {
@@ -73,45 +107,60 @@ export default function CompanySettingsPage() {
     const selected = companies.find(c => c.id === id);
     if (!selected) return;
     setActiveId(id); setDraft(selected);
-    localStorage.setItem(ACTIVE_KEY, id);
     window.dispatchEvent(new Event("hrm-company-changed"));
-    setNotice("Identitas perusahaan dipilih pada browser ini."); setError("");
+    setNotice("Perusahaan dipilih."); setError("");
   }
-  function saveCompany() {
+  async function saveCompany() {
     if (!draft.name.trim() || !draft.logoText.trim() || !draft.industry.trim()) {
       setError("Nama tampilan, singkatan, dan jenis usaha wajib diisi.");
       setNotice(""); setTab("general"); return;
     }
-    const updated = companies.map(c => c.id === draft.id ? draft : c);
-    setCompanies(updated); localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-    localStorage.setItem(ACTIVE_KEY, draft.id);
-    window.dispatchEvent(new Event("hrm-company-changed"));
-    setActiveId(draft.id); setNotice("Identitas perusahaan berhasil disimpan pada browser ini."); setError("");
+    if (!canEdit) { setError("Hanya Super Admin yang dapat mengubah identitas perusahaan."); return; }
+    try {
+      const supabase = createClient();
+      const { data: auth } = await supabase.auth.getUser();
+      if (!auth.user) throw new Error("Sesi login berakhir. Silakan masuk kembali.");
+      const updated = companies.map(c => c.id === draft.id ? draft : c);
+      const { error: saveError } = await supabase.from("company_settings").upsert({
+        id: "default", settings: { companies: updated, activeId: draft.id }, updated_by: auth.user.id
+      });
+      if (saveError) throw saveError;
+      setCompanies(updated); setActiveId(draft.id);
+      window.dispatchEvent(new Event("hrm-company-changed"));
+      setNotice("Identitas perusahaan tersimpan di database dan akan tersedia di HP maupun komputer."); setError("");
+    } catch (err) { setError(err instanceof Error ? err.message : "Identitas perusahaan gagal disimpan."); setNotice(""); }
   }
-  function addCompany() {
+  async function addCompany() {
     const company: Company = { ...DEFAULT_COMPANY, id: `company-${Date.now()}`, name: "Perusahaan Baru",
       legalName: "", logoText: "HR", industry: "", headOfficeAddress: "", plant1Address: "", plant2Address: "" };
     const updated = [...companies, company];
+    if (!canEdit) { setError("Hanya Super Admin yang dapat menambah perusahaan."); return; }
     setCompanies(updated); setDraft(company); setActiveId(company.id);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated)); localStorage.setItem(ACTIVE_KEY, company.id);
-    window.dispatchEvent(new Event("hrm-company-changed"));
-    setTab("general"); setNotice("Perusahaan baru ditambahkan. Lengkapi identitas lalu simpan.");
+    setTab("general"); setNotice("Perusahaan baru ditambahkan. Simpan identitas untuk menyinkronkannya.");
   }
-  function deleteCompany(id: string) {
+  async function deleteCompany(id: string) {
     if (companies.length === 1) { setError("Minimal harus ada satu identitas perusahaan."); return; }
     const updated = companies.filter(c => c.id !== id);
-    setCompanies(updated); localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-    if (activeId === id) {
-      setActiveId(updated[0].id); setDraft(updated[0]); localStorage.setItem(ACTIVE_KEY, updated[0].id);
-      window.dispatchEvent(new Event("hrm-company-changed"));
-    }
-    setNotice("Opsi perusahaan dihapus dari daftar browser ini. Data database tidak dihapus."); setError("");
+    if (!canEdit) { setError("Hanya Super Admin yang dapat menghapus perusahaan."); return; }
+    try {
+      const nextActiveId = activeId === id ? updated[0].id : activeId;
+      const supabase = createClient();
+      const { data: auth } = await supabase.auth.getUser();
+      if (!auth.user) throw new Error("Sesi login berakhir. Silakan masuk kembali.");
+      const { error: saveError } = await supabase.from("company_settings").upsert({
+        id: "default", settings: { companies: updated, activeId: nextActiveId }, updated_by: auth.user.id
+      });
+      if (saveError) throw saveError;
+      setCompanies(updated);
+      if (activeId === id) { setActiveId(nextActiveId); setDraft(updated[0]); }
+      setNotice("Perusahaan dihapus dari database bersama."); setError("");
+    } catch (err) { setError(err instanceof Error ? err.message : "Perusahaan gagal dihapus."); }
   }
 
   const field = (label: string, key: keyof Company, placeholder = "", optional = false) => (
     <label className="block" key={String(key)}>
       <span className="mb-1.5 block text-xs font-medium text-slate-600">{label}{optional && <span className="ml-1 font-normal text-slate-400">· Opsional</span>}</span>
-      <input value={String(draft[key] ?? "")} onChange={e => update(key, e.target.value as never)} placeholder={placeholder}
+      <input value={String(draft[key] ?? "")} disabled={!canEdit || loading} onChange={e => update(key, e.target.value as never)} placeholder={placeholder}
         className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-emerald-600" />
     </label>
   );
@@ -126,9 +175,9 @@ export default function CompanySettingsPage() {
           <div className="mb-6 flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-2xl bg-emerald-50 text-emerald-700"><Building2 size={23}/></span><div><p className="text-[10px] font-semibold tracking-[0.16em] text-emerald-700">WORKSPACE CONFIGURATION</p><h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Identitas Perusahaan</h1><p className="mt-1 text-xs text-slate-500">Kelola identitas, lokasi, kontak, dan aturan dasar HR perusahaan.</p></div></div>
 
           <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="mb-3 flex items-center justify-between gap-3"><h2 className="text-sm font-semibold text-slate-900">Daftar perusahaan</h2><button onClick={addCompany} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white"><Plus size={13} className="mr-1 inline"/>Tambah</button></div>
+            <div className="mb-3 flex items-center justify-between gap-3"><h2 className="text-sm font-semibold text-slate-900">Daftar perusahaan</h2><button onClick={addCompany} disabled={!canEdit || loading} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"><Plus size={13} className="mr-1 inline"/>Tambah</button></div>
             <div className="space-y-2">{companies.map(c=><div key={c.id} className={`flex items-center gap-2 rounded-xl border p-3 ${activeId===c.id?"border-emerald-300 bg-emerald-50":"border-slate-200"}`}><button onClick={()=>selectCompany(c.id)} className="min-w-0 flex-1 text-left"><span className="block truncate text-sm font-semibold text-slate-800">{c.name}</span><span className="block text-xs text-slate-500">{c.industry || "Jenis usaha belum diisi"}</span></button>{companies.length>1 && <button aria-label="Hapus opsi perusahaan" onClick={()=>deleteCompany(c.id)} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"><Trash2 size={15}/></button>}</div>)}</div>
-            <p className="mt-3 text-[11px] leading-5 text-slate-400">Daftar perusahaan masih tersimpan di browser perangkat ini, belum menjadi data bersama di Supabase.</p>
+            <p className="mt-3 text-[11px] leading-5 text-slate-500">{loading ? "Memuat data perusahaan..." : "Data perusahaan tersimpan terpusat di Supabase dan dapat diakses lintas perangkat."} {!canEdit && !loading ? "Akun HRD hanya dapat melihat data ini." : ""}</p>
           </section>
 
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -141,10 +190,10 @@ export default function CompanySettingsPage() {
               {tab==="hr" && <>{heading("Pengaturan HR","Nilai awal mengikuti aturan operasional HR PT APP.")}<div className="grid gap-4 sm:grid-cols-2">{field("Zona waktu","timezone","Asia/Jakarta")}{field("Mata uang","currency","IDR")}{field("Format tanggal","dateFormat","DD/MM/YYYY")}{field("Periode payroll","payrollCutoff","29–28")}{field("Tanggal pembayaran gaji","payrollPaymentDay","5")}</div><p className="mt-3 text-[11px] text-slate-400">Penerapan nilai ini pada perhitungan absensi dan payroll memerlukan integrasi di modul terkait.</p></>}
               {error && <p role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-xs text-red-700">{error}</p>}
               {notice && <p role="status" className="mt-4 flex items-start gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs text-emerald-800"><CheckCircle2 size={15} className="mt-0.5 shrink-0"/>{notice}</p>}
-              <div className="mt-6 flex justify-end border-t border-slate-100 pt-4"><button onClick={saveCompany} className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#176044] px-5 text-sm font-semibold text-white hover:bg-[#124d37] sm:w-auto"><Save size={16}/> Simpan identitas</button></div>
+              <div className="mt-6 flex justify-end border-t border-slate-100 pt-4"><button onClick={saveCompany} disabled={!canEdit || loading} className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#176044] px-5 text-sm font-semibold text-white hover:bg-[#124d37] sm:w-auto"><Save size={16}/> {canEdit ? "Simpan identitas" : "Hanya dapat dilihat"}</button></div>
             </div>
           </section>
-          <section className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4"><h3 className="text-sm font-semibold text-amber-900">Catatan penyimpanan</h3><p className="mt-1 text-xs leading-5 text-amber-800">Saat ini perubahan masih disimpan pada browser perangkat ini. Agar identitas dan alamat digunakan bersama oleh semua pengguna, perlu tahap integrasi Supabase dan pembatasan perubahan khusus Super Admin.</p></section>
+          <section className="mt-5 rounded-xl border border-emerald-100 bg-emerald-50 p-4"><h3 className="text-sm font-semibold text-emerald-900">Sinkronisasi perangkat</h3><p className="mt-1 text-xs leading-5 text-emerald-800">Identitas perusahaan dibaca dan disimpan di database Supabase. Perubahan yang disimpan Super Admin dapat dilihat pengguna berwenang dari HP maupun komputer setelah memuat ulang halaman.</p></section>
         </div>
       </main>
     </div>
