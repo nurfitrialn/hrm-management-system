@@ -3,38 +3,89 @@
 import { FormEvent, Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail } from "lucide-react";
+import {
+  ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, KeyRound,
+  LockKeyhole, Mail, RefreshCw
+} from "lucide-react";
+
+type AuthMode = "login" | "verify" | "forgot";
 
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const [mode, setMode] = useState<AuthMode>("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  function changeMode(nextMode: AuthMode) {
+    setMode(nextMode);
+    setError("");
+    setNotice("");
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError("");
+    setNotice("");
 
     try {
       const supabase = createClient();
-      const { error: signInError } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password
-      });
+      const cleanEmail = email.trim();
 
-      if (signInError) throw signInError;
-      router.replace(searchParams.get("next") || "/");
-      router.refresh();
+      if (mode === "login") {
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password
+        });
+        if (signInError) {
+          if (signInError.message.toLowerCase().includes("email not confirmed")) {
+            setError("Email Anda belum diverifikasi. Gunakan menu Kirim ulang verifikasi email.");
+            setMode("verify");
+            return;
+          }
+          throw signInError;
+        }
+        router.replace(searchParams.get("next") || "/");
+        router.refresh();
+        return;
+      }
+
+      if (mode === "verify") {
+        const { error: resendError } = await supabase.auth.resend({
+          type: "signup",
+          email: cleanEmail,
+          options: {
+            emailRedirectTo: `${window.location.origin}/auth/callback?next=/login`
+          }
+        });
+        if (resendError) throw resendError;
+        setNotice("Permintaan verifikasi diproses. Periksa kotak masuk atau folder spam Gmail Anda.");
+        return;
+      }
+
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`
+      });
+      if (resetError) throw resetError;
+      setNotice("Jika alamat email terdaftar, tautan untuk mengatur ulang password akan dikirim. Periksa kotak masuk atau folder spam.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Login gagal. Periksa email dan password.");
+      setError(err instanceof Error ? err.message : "Permintaan tidak dapat diproses. Silakan coba kembali.");
     } finally {
       setBusy(false);
     }
   }
+
+  const heading = mode === "login" ? "Sign in" : mode === "verify" ? "Verifikasi email" : "Lupa password";
+  const description = mode === "login"
+    ? "Masuk menggunakan akun yang telah dibuat oleh administrator."
+    : mode === "verify"
+      ? "Kirim ulang tautan verifikasi ke alamat email akun Anda."
+      : "Masukkan email akun HRM untuk menerima tautan pengaturan password baru.";
 
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#101c2c] px-4 py-10">
@@ -60,10 +111,11 @@ function LoginContent() {
             <p className="font-semibold text-slate-900">HRM SYSTEM</p>
             <p className="text-[10px] tracking-[0.2em] text-slate-400">PEOPLE & OPERATIONS</p>
           </div>
+
           <div className="mb-8">
-            <p className="text-xs font-semibold tracking-[0.16em] text-emerald-700">WELCOME BACK</p>
-            <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">Sign in</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-500">Masuk menggunakan akun yang telah dibuat oleh administrator.</p>
+            <p className="text-xs font-semibold tracking-[0.16em] text-emerald-700">ACCOUNT ACCESS</p>
+            <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">{heading}</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-500">{description}</p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-5">
@@ -71,22 +123,41 @@ function LoginContent() {
               <label htmlFor="email" className="mb-2 block text-sm font-medium text-slate-700">Email</label>
               <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 focus-within:border-emerald-600 focus-within:bg-white">
                 <Mail size={18} className="text-slate-400" />
-                <input id="email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="nama@perusahaan.com" className="h-12 w-full bg-transparent text-sm outline-none placeholder:text-slate-400" />
+                <input id="email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="nama@gmail.com" className="h-12 w-full bg-transparent text-sm outline-none placeholder:text-slate-400" />
               </div>
             </div>
-            <div>
-              <label htmlFor="password" className="mb-2 block text-sm font-medium text-slate-700">Password</label>
-              <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 focus-within:border-emerald-600 focus-within:bg-white">
-                <LockKeyhole size={18} className="text-slate-400" />
-                <input id="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="Masukkan password" className="h-12 w-full bg-transparent text-sm outline-none placeholder:text-slate-400" />
-                <button type="button" aria-label={showPassword ? "Sembunyikan password" : "Tampilkan password"} onClick={() => setShowPassword(!showPassword)} className="text-slate-400 hover:text-slate-700">{showPassword ? <EyeOff size={18}/> : <Eye size={18}/>}</button>
+
+            {mode === "login" && (
+              <div>
+                <label htmlFor="password" className="mb-2 block text-sm font-medium text-slate-700">Password</label>
+                <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 focus-within:border-emerald-600 focus-within:bg-white">
+                  <LockKeyhole size={18} className="text-slate-400" />
+                  <input id="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="Masukkan password" className="h-12 w-full bg-transparent text-sm outline-none placeholder:text-slate-400" />
+                  <button type="button" aria-label={showPassword ? "Sembunyikan password" : "Tampilkan password"} onClick={() => setShowPassword(!showPassword)} className="text-slate-400 hover:text-slate-700">{showPassword ? <EyeOff size={18}/> : <Eye size={18}/>}</button>
+                </div>
+                <div className="mt-2 text-right">
+                  <button type="button" onClick={() => changeMode("forgot")} className="text-xs font-semibold text-emerald-700 hover:text-emerald-900">Lupa password?</button>
+                </div>
               </div>
-            </div>
+            )}
+
             {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+            {notice && <div role="status" className="flex gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800"><CheckCircle2 size={18} className="mt-0.5 shrink-0"/><span>{notice}</span></div>}
+
             <button disabled={busy} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#176044] px-5 text-sm font-semibold text-white shadow-lg shadow-emerald-900/10 transition hover:bg-[#124d37] disabled:cursor-not-allowed disabled:opacity-60">
-              {busy ? "Memproses..." : "Masuk ke HRM"} {!busy && <ArrowRight size={17}/>}
+              {busy ? "Memproses..." : mode === "login" ? "Masuk ke HRM" : mode === "verify" ? "Kirim ulang verifikasi" : "Kirim tautan reset password"}
+              {!busy && (mode === "verify" ? <RefreshCw size={16}/> : mode === "forgot" ? <KeyRound size={16}/> : <ArrowRight size={17}/>)}
             </button>
           </form>
+
+          <div className="mt-6 flex flex-col items-center gap-3 text-center">
+            {mode !== "login" ? (
+              <button type="button" onClick={() => changeMode("login")} className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 hover:text-emerald-900"><ArrowLeft size={15}/> Kembali ke login</button>
+            ) : (
+              <button type="button" onClick={() => changeMode("verify")} className="text-sm font-semibold text-emerald-700 hover:text-emerald-900">Kirim ulang verifikasi email</button>
+            )}
+          </div>
+
           <p className="mt-8 text-center text-xs leading-5 text-slate-400">Akses terbatas untuk pengguna yang telah diotorisasi. Hubungi administrator jika Anda belum memiliki akun.</p>
         </div>
       </section>
@@ -96,13 +167,7 @@ function LoginContent() {
 
 export default function LoginPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen flex items-center justify-center">
-          Memuat halaman login...
-        </div>
-      }
-    >
+    <Suspense fallback={<div className="flex min-h-screen items-center justify-center">Memuat halaman login...</div>}>
       <LoginContent />
     </Suspense>
   );
