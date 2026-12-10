@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { Sidebar } from "@/components/sidebar";
+import { useEffect, useState } from "react";
 import {
-  Users, UserCheck, ClipboardCheck, Wallet, CalendarCheck,
+  Users, UserCheck, ClipboardCheck, Wallet, CalendarCheck, Building2,
   FileSpreadsheet, CalendarDays, Clock3, ArrowUpRight,
   ShieldCheck, BriefcaseBusiness, CheckCircle2, ArrowRight,
   Building2, ClipboardList, ChartNoAxesCombined
@@ -23,6 +24,15 @@ const modules = [
 ];
 
 export default function HomePage() {
+  const [companyName, setCompanyName] = useState("HRM Management System");
+  useEffect(() => {
+    try {
+      const list = JSON.parse(localStorage.getItem("hrm-company-list-v1") || "[]");
+      const active = localStorage.getItem("hrm-active-company-v1");
+      const company = Array.isArray(list) ? list.find((item: {id:string;name:string}) => item.id === active) : null;
+      if (company?.name) setCompanyName(company.name);
+    } catch { /* Keep the product-neutral default identity. */ }
+  }, []);
   const today = new Intl.DateTimeFormat("id-ID", {
     weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta"
   }).format(new Date());
@@ -35,7 +45,7 @@ export default function HomePage() {
       <main className="min-h-screen lg:pl-[264px]">
         <header className="sticky top-0 z-20 flex min-h-[76px] items-center justify-between border-b border-slate-200/80 bg-white/95 px-5 pl-20 backdrop-blur sm:px-8 lg:px-10">
           <div><p className="text-xs text-slate-400">HRM / Workspace</p><p className="mt-1 text-sm font-semibold text-slate-800">Dashboard Overview</p></div>
-          <div className="text-right"><p className="text-sm font-semibold text-slate-800">PT Abdi Putra Pratama</p><p className="text-xs text-slate-500">{today}</p></div>
+          <div className="text-right"><p className="text-sm font-semibold text-slate-800">{companyName}</p><p className="text-xs text-slate-500">{today}</p></div>
         </header>
 
         <div className="mx-auto max-w-[1600px] space-y-8 p-5 sm:p-8 lg:p-10">
@@ -74,7 +84,7 @@ export default function HomePage() {
             <div className="flex items-center justify-between"><div><h2 className="font-semibold text-slate-900">Modul HRM</h2><p className="mt-1 text-sm text-slate-500">Pilih menu untuk membuka halaman modul.</p></div><span className="inline-flex items-center gap-1 text-xs text-slate-400"><CheckCircle2 size={14}/> Navigasi tersedia</span></div>
             {groups.map(group=><div key={group} className="space-y-3"><h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">{group}</h3><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{modules.filter(m=>m.group===group).map(({title,description,href,icon:Icon})=><Link key={href} href={href} className="group flex gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-emerald-400 hover:shadow-md"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><Icon size={20}/></span><span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-slate-800">{title}</span><span className="mt-1 block text-xs leading-5 text-slate-500">{description}</span><span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">Buka modul <ArrowUpRight size={13}/></span></span></Link>)}</div></div>)}
           </section>
-          <p className="text-center text-xs text-slate-400">PT Abdi Putra Pratama · HRM Management System</p>
+          <p className="text-center text-xs text-slate-400">{companyName} · HRM Management System</p>
         </div>
       </main>
     </div>
