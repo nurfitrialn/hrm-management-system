@@ -51,6 +51,28 @@ function LoginContent() {
           }
           throw signInError;
         }
+
+        // A valid Supabase Auth account is not automatically authorized for HRM.
+        // Only an active SUPER_ADMIN or HRD profile may proceed into the workspace.
+        const { data: { user }, error: userError } = await supabase.auth.getUser();
+        if (userError) throw userError;
+        if (!user) throw new Error("Sesi login tidak dapat diverifikasi. Silakan coba kembali.");
+
+        const { data: accessProfile, error: accessError } = await supabase
+          .from("user_profiles")
+          .select("role,is_active")
+          .eq("id", user.id)
+          .maybeSingle();
+
+        if (accessError) {
+          await supabase.auth.signOut();
+          throw new Error("Akun berhasil diverifikasi, tetapi status akses HRM gagal diperiksa. Hubungi Super Admin.");
+        }
+        if (!accessProfile || !accessProfile.is_active || !["SUPER_ADMIN", "HRD"].includes(accessProfile.role)) {
+          await supabase.auth.signOut();
+          throw new Error("Akses HRM belum disetujui. Hanya akun aktif dengan peran SUPER_ADMIN atau HRD yang dapat masuk.");
+        }
+
         // GitHub Pages serves this app below /hrm-management-system.
         // Use a full navigation after sign-in so the browser loads the exported
         // static route with the basePath and the persisted Supabase session.
