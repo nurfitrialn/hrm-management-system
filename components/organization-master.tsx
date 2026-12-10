@@ -121,9 +121,36 @@ export function OrganizationMaster() {
     if(!ok) return;
     setError("");setNotice("");
     const table=kind==="departments"?"departments":"positions";
-    const {error:updateError}=await createClient().from(table).update({is_active:!active}).eq("id",id);
-    if(updateError) setError(updateError.message);
-    else {setNotice(`${name} berhasil ${active?"dinonaktifkan":"diaktifkan"}.`);await load();}
+    try {
+      const {error:updateError}=await createClient().from(table).update({is_active:!active}).eq("id",id);
+      if(updateError) throw updateError;
+      setNotice(`${name} berhasil ${active?"dinonaktifkan":"diaktifkan"}.`);
+      await load();
+    } catch(err) {
+      setError(errorMessage(err,"Status data gagal diperbarui."));
+    }
+  }
+
+  async function deleteRecord(kind:Tab,id:string,name:string) {
+    const table=kind==="departments"?"departments":"positions";
+    setError("");setNotice("");
+    try {
+      const supabase=createClient();
+      const employeeColumn=kind==="departments"?"department_id":"position_id";
+      const {count,error:countError}=await supabase.from("employees").select("id",{count:"exact",head:true}).eq(employeeColumn,id);
+      if(countError) throw countError;
+      if((count||0)>0) {
+        throw new Error(`${name} tidak dapat dihapus permanen karena masih digunakan oleh ${count} data karyawan. Nonaktifkan saja agar riwayat tetap aman.`);
+      }
+      const confirmed=window.confirm(`HAPUS PERMANEN ${name}? Tindakan ini tidak dapat dibatalkan.`);
+      if(!confirmed) return;
+      const {error:deleteError}=await supabase.from(table).delete().eq("id",id);
+      if(deleteError) throw deleteError;
+      setNotice(`${name} berhasil dihapus permanen.`);
+      await load();
+    } catch(err) {
+      setError(errorMessage(err,"Data gagal dihapus. Pastikan tidak sedang digunakan."));
+    }
   }
 
   const activeDepartments=departments.filter(d=>d.is_active).length;
@@ -158,14 +185,14 @@ export function OrganizationMaster() {
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Daftar Departemen</h2><p className="mt-1 text-xs text-slate-500">Menampilkan {filteredDepartments.length} dari {departments.length} departemen.</p></div>
         <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">Kode</th><th className="px-4 py-3">Nama Departemen</th><th className="px-4 py-3">Jumlah Karyawan</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">
-          {loading?<tr><td colSpan={5} className="p-10 text-center text-slate-500">Memuat...</td></tr>:filteredDepartments.length===0?<tr><td colSpan={5} className="p-10 text-center text-slate-500">Belum ada data departemen.</td></tr>:filteredDepartments.map(d=><tr key={d.id} className="hover:bg-slate-50"><td className="px-4 py-3 font-semibold text-slate-800">{d.code}</td><td className="px-4 py-3 font-medium text-slate-800">{d.name}</td><td className="px-4 py-3 text-slate-600">{employeeCounts[`department:${d.id}`]||0}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${d.is_active?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-500"}`}>{d.is_active?"Aktif":"Nonaktif"}</span></td><td className="px-4 py-3 text-right"><div className="inline-flex gap-1"><button onClick={()=>openEditDepartment(d)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Pencil size={15}/></button><button onClick={()=>void toggleActive("departments",d.id,d.is_active,d.name)} title={d.is_active?"Nonaktifkan":"Aktifkan"} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">{d.is_active?<Trash2 size={15}/>:<RefreshCw size={15}/>}</button></div></td></tr>)}
+          {loading?<tr><td colSpan={5} className="p-10 text-center text-slate-500">Memuat...</td></tr>:filteredDepartments.length===0?<tr><td colSpan={5} className="p-10 text-center text-slate-500">Belum ada data departemen.</td></tr>:filteredDepartments.map(d=><tr key={d.id} className="hover:bg-slate-50"><td className="px-4 py-3 font-semibold text-slate-800">{d.code}</td><td className="px-4 py-3 font-medium text-slate-800">{d.name}</td><td className="px-4 py-3 text-slate-600">{employeeCounts[`department:${d.id}`]||0}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${d.is_active?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-500"}`}>{d.is_active?"Aktif":"Nonaktif"}</span></td><td className="px-4 py-3 text-right"><div className="inline-flex gap-1"><button onClick={()=>openEditDepartment(d)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Pencil size={15}/></button><button onClick={()=>void toggleActive("departments",d.id,d.is_active,d.name)} title={d.is_active?"Nonaktifkan":"Aktifkan kembali"} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">{d.is_active?<Trash2 size={15}/>:<RefreshCw size={15}/>}</button><button onClick={()=>void deleteRecord("departments",d.id,d.name)} title="Hapus permanen" className="rounded-lg p-2 text-rose-600 hover:bg-rose-50"><X size={15}/></button></div></td></tr>)}
         </tbody></table></div>
       </section>
     ):(
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Daftar Jabatan</h2><p className="mt-1 text-xs text-slate-500">Kelompok jabatan membantu klasifikasi penggajian harian dan bulanan.</p></div>
         <div className="overflow-x-auto"><table className="w-full min-w-[660px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">Kode</th><th className="px-4 py-3">Nama Jabatan</th><th className="px-4 py-3">Kelompok</th><th className="px-4 py-3">Jumlah Karyawan</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">
-          {loading?<tr><td colSpan={6} className="p-10 text-center text-slate-500">Memuat...</td></tr>:filteredPositions.length===0?<tr><td colSpan={6} className="p-10 text-center text-slate-500">Belum ada data jabatan.</td></tr>:filteredPositions.map(p=><tr key={p.id} className="hover:bg-slate-50"><td className="px-4 py-3 font-semibold text-slate-800">{p.code}</td><td className="px-4 py-3 font-medium text-slate-800">{p.name}</td><td className="px-4 py-3 text-slate-600">{groupLabels[p.employee_group]}</td><td className="px-4 py-3 text-slate-600">{employeeCounts[`position:${p.id}`]||0}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${p.is_active?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-500"}`}>{p.is_active?"Aktif":"Nonaktif"}</span></td><td className="px-4 py-3 text-right"><div className="inline-flex gap-1"><button onClick={()=>openEditPosition(p)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Pencil size={15}/></button><button onClick={()=>void toggleActive("positions",p.id,p.is_active,p.name)} title={p.is_active?"Nonaktifkan":"Aktifkan"} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">{p.is_active?<Trash2 size={15}/>:<RefreshCw size={15}/>}</button></div></td></tr>)}
+          {loading?<tr><td colSpan={6} className="p-10 text-center text-slate-500">Memuat...</td></tr>:filteredPositions.length===0?<tr><td colSpan={6} className="p-10 text-center text-slate-500">Belum ada data jabatan.</td></tr>:filteredPositions.map(p=><tr key={p.id} className="hover:bg-slate-50"><td className="px-4 py-3 font-semibold text-slate-800">{p.code}</td><td className="px-4 py-3 font-medium text-slate-800">{p.name}</td><td className="px-4 py-3 text-slate-600">{groupLabels[p.employee_group]}</td><td className="px-4 py-3 text-slate-600">{employeeCounts[`position:${p.id}`]||0}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${p.is_active?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-500"}`}>{p.is_active?"Aktif":"Nonaktif"}</span></td><td className="px-4 py-3 text-right"><div className="inline-flex gap-1"><button onClick={()=>openEditPosition(p)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Pencil size={15}/></button><button onClick={()=>void toggleActive("positions",p.id,p.is_active,p.name)} title={p.is_active?"Nonaktifkan":"Aktifkan kembali"} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">{p.is_active?<Trash2 size={15}/>:<RefreshCw size={15}/>}</button><button onClick={()=>void deleteRecord("positions",p.id,p.name)} title="Hapus permanen" className="rounded-lg p-2 text-rose-600 hover:bg-rose-50"><X size={15}/></button></div></td></tr>)}
         </tbody></table></div>
       </section>
     )}
