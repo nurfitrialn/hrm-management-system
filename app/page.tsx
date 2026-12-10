@@ -4,9 +4,11 @@ import { Sidebar } from "@/components/sidebar";
 import { hrmModules } from "@/lib/hrm/navigation";
 import {
   Users, UserCheck, CalendarClock, Wallet, ArrowUpRight, Clock3,
-  CalendarCheck, ShieldCheck, Activity, TrendingUp, UserMinus,
+  CalendarCheck, ShieldCheck, Activity, UserMinus,
   ClipboardCheck, CalendarDays, FileSpreadsheet, CircleAlert,
-  CheckCircle2, Timer, BriefcaseBusiness, ChevronRight
+  CheckCircle2, Timer, BriefcaseBusiness, ChevronRight,
+  Building2, Factory, ClipboardList, CalendarRange, Settings2,
+  ArrowRight, Info, BadgeCheck, UserCog, ChartNoAxesCombined
 } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -103,7 +105,7 @@ export default async function HomePage() {
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500"/> HUMAN RESOURCES MANAGEMENT
               </div>
               <h1 className="text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">People & Operations</h1>
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">Pusat kendali pengelolaan karyawan, kehadiran, dan penggajian PT Abdi Putra Pratama.</p>
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">Pusat kendali pengelolaan sumber daya manusia, kehadiran, waktu kerja, dan penggajian PT Abdi Putra Pratama.</p>
             </div>
             <div className="flex w-fit items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
               <span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><CalendarCheck size={19}/></span>
