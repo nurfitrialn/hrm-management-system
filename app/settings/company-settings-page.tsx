@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Building2, Save, Plus, Trash2, ArrowLeft, CheckCircle2 } from "lucide-react";
 import { Sidebar } from "@/components/sidebar";
@@ -34,6 +35,7 @@ export default function CompanySettingsPage() {
   const [activeId, setActiveId] = useState(DEFAULT_COMPANY.id);
   const [draft, setDraft] = useState<Company>(DEFAULT_COMPANY);
   const [notice, setNotice] = useState("");
+  const router = useRouter();
 
   useEffect(() => {
     const saved = readCompanies();
@@ -49,6 +51,7 @@ export default function CompanySettingsPage() {
     setActiveId(id);
     setDraft(selected);
     localStorage.setItem(ACTIVE_KEY, id);
+    window.dispatchEvent(new Event("hrm-company-changed"));
     setNotice("Identitas perusahaan aktif telah dipilih pada browser ini.");
   }
 
@@ -61,6 +64,7 @@ export default function CompanySettingsPage() {
     setCompanies(updated);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
     localStorage.setItem(ACTIVE_KEY, draft.id);
+    window.dispatchEvent(new Event("hrm-company-changed"));
     setActiveId(draft.id);
     setNotice("Identitas perusahaan berhasil disimpan pada browser ini.");
   }
@@ -80,6 +84,7 @@ export default function CompanySettingsPage() {
     setActiveId(company.id);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
     localStorage.setItem(ACTIVE_KEY, company.id);
+    window.dispatchEvent(new Event("hrm-company-changed"));
     setNotice("Opsi perusahaan baru ditambahkan. Lengkapi identitasnya lalu simpan.");
   }
 
@@ -91,7 +96,12 @@ export default function CompanySettingsPage() {
     const updated = companies.filter(company => company.id !== id);
     setCompanies(updated);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-    if (activeId === id) selectCompany(updated[0].id);
+    if (activeId === id) {
+      setActiveId(updated[0].id);
+      setDraft(updated[0]);
+      localStorage.setItem(ACTIVE_KEY, updated[0].id);
+      window.dispatchEvent(new Event("hrm-company-changed"));
+    }
     setNotice("Opsi perusahaan dihapus dari daftar browser ini. Data database tidak dihapus.");
   }
 
