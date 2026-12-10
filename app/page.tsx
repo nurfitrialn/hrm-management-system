@@ -33,6 +33,11 @@ export default function HomePage() {
       if (company?.name) setCompanyName(company.name);
     } catch { /* Keep the product-neutral default identity. */ }
   }, []);
+  const [systemSettings, setSystemSettings] = useState({attendanceSource:"Fingerprint Solution",shift1Start:"08:00",shift1End:"16:00",shift2Start:"16:00",shift2End:"00:00",breakMinutes:50,payrollCutoffStart:29,payrollCutoffEnd:28,paymentDay:5});
+  useEffect(() => {
+    const load = () => { try { const saved = localStorage.getItem("hrm-system-settings-v1"); if (saved) setSystemSettings(current => ({...current,...JSON.parse(saved)})); } catch { /* Keep defaults. */ } };
+    load(); window.addEventListener("hrm-system-settings-changed", load); return () => window.removeEventListener("hrm-system-settings-changed", load);
+  }, []);
   const today = new Intl.DateTimeFormat("id-ID", {
     weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta"
   }).format(new Date());
@@ -75,7 +80,7 @@ export default function HomePage() {
             <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm">
               <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><ShieldCheck size={20}/></span><div><h2 className="font-semibold text-slate-900">Informasi Sistem</h2><p className="text-xs text-slate-400">Konfigurasi operasional</p></div></div>
               <div className="mt-6 space-y-4 text-sm">
-                {[["Hosting","GitHub Pages"],["Database","Supabase"],["Sumber absensi","Fingerprint Solution"],["Shift 1","08.00–16.00"],["Shift 2","16.00–00.00"],["Istirahat","50 menit"],["Cut-off payroll","Tanggal 29–28"],["Pembayaran","Tanggal 5"]].map(([label,value])=><div key={label} className="flex items-center justify-between gap-4 border-b border-slate-100 pb-3 last:border-0"><span className="text-slate-500">{label}</span><span className="text-right text-xs font-medium text-slate-700">{value}</span></div>)}
+                {[["Hosting","GitHub Pages"],["Database","Supabase"],["Sumber absensi",systemSettings.attendanceSource],["Shift 1",systemSettings.shift1Start+"–"+systemSettings.shift1End],["Shift 2",systemSettings.shift2Start+"–"+systemSettings.shift2End],["Istirahat",systemSettings.breakMinutes+" menit"],["Cut-off payroll","Tanggal "+systemSettings.payrollCutoffStart+"–"+systemSettings.payrollCutoffEnd],["Pembayaran","Tanggal "+systemSettings.paymentDay]].map(([label,value])=><div key={label} className="flex items-center justify-between gap-4 border-b border-slate-100 pb-3 last:border-0"><span className="text-slate-500">{label}</span><span className="text-right text-xs font-medium text-slate-700">{value}</span></div>)}
               </div>
             </div>
           </section>
