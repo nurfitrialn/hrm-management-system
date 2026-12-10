@@ -55,8 +55,22 @@ export default function ProfilePage() {
     setError("");
     try {
       const supabase = createClient();
+      // In static GitHub Pages, recover the persisted browser session first.
+      // getSession reads local storage; getUser then validates it with Auth.
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      const sessionUser = sessionData.session?.user;
+      if (!sessionUser) {
+        setProfile(null);
+        setEmployee(null);
+        setEmail("");
+        setUserId("");
+        setError("Sesi login tidak ditemukan di browser ini. Silakan masuk kembali melalui halaman login.");
+        return;
+      }
       const {data:{user},error:authError} = await supabase.auth.getUser();
       if(authError) throw authError;
+      if (!user) throw new Error("Sesi ditemukan tetapi tidak dapat diverifikasi. Silakan masuk kembali.");
       if(!user) {
         setProfile(null);
         setEmployee(null);
@@ -70,7 +84,9 @@ export default function ProfilePage() {
         .select("full_name,role,is_active,employee_id")
         .eq("id",user.id)
         .maybeSingle();
-      if(profileError) throw profileError;
+      if(profileError) {
+        throw new Error(`Gagal membaca profil HRM dari Supabase. ${profileError.message} (kode ${profileError.code || "tanpa kode"}).`);
+      }
       if(!account) {
         setProfile(null);
         setEmployee(null);
