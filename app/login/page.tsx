@@ -91,7 +91,10 @@ function LoginContent() {
         </div>
       </section>
     </main>
- export default function LoginPage() {
+  );
+}
+
+export default function LoginPage() {
   return (
     <Suspense
       fallback={
