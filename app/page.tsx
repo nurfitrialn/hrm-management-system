@@ -33,11 +33,6 @@ export default function HomePage() {
       if (company?.name) setCompanyName(company.name);
     } catch { /* Keep the product-neutral default identity. */ }
   }, []);
-  const [systemSettings, setSystemSettings] = useState({attendanceSource:"Fingerprint Solution",shift1Start:"08:00",shift1End:"16:00",shift2Start:"16:00",shift2End:"00:00",breakMinutes:50,payrollCutoffStart:29,payrollCutoffEnd:28,paymentDay:5});
-  useEffect(() => {
-    const load = () => { try { const saved = localStorage.getItem("hrm-system-settings-v1"); if (saved) setSystemSettings(current => ({...current,...JSON.parse(saved)})); } catch { /* Keep defaults. */ } };
-    load(); window.addEventListener("hrm-system-settings-changed", load); return () => window.removeEventListener("hrm-system-settings-changed", load);
-  }, []);
   const today = new Intl.DateTimeFormat("id-ID", {
     weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta"
   }).format(new Date());
@@ -76,12 +71,6 @@ export default function HomePage() {
             <div className="overflow-hidden rounded-3xl bg-gradient-to-br from-[#101c2c] via-[#172f42] to-[#176044] p-6 text-white shadow-lg sm:p-8">
               <div className="flex items-start justify-between gap-5"><div className="max-w-2xl"><p className="text-[10px] font-bold tracking-[0.22em] text-emerald-300">HRM MANAGEMENT SYSTEM</p><h2 className="mt-4 text-2xl font-semibold leading-tight sm:text-3xl">Satu workspace untuk mengelola seluruh siklus SDM.</h2><p className="mt-3 max-w-xl text-sm leading-6 text-slate-300">Pilih modul pada menu untuk melihat ruang kerja dan proses yang disiapkan untuk tim HRD.</p></div><BriefcaseBusiness size={28} className="hidden text-emerald-200 sm:block"/></div>
               <div className="mt-8 grid gap-3 sm:grid-cols-3">{[["PEOPLE","Employee records"],["TIME","Attendance control"],["PAYROLL","Compensation"]].map(([tag,label]) => <div key={tag} className="rounded-xl border border-white/10 bg-white/[0.06] p-3"><p className="text-[9px] font-bold tracking-[0.18em] text-emerald-300">{tag}</p><p className="mt-1.5 text-xs font-medium text-slate-100">{label}</p></div>)}</div>
-            </div>
-            <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm">
-              <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><ShieldCheck size={20}/></span><div><h2 className="font-semibold text-slate-900">Informasi Sistem</h2><p className="text-xs text-slate-400">Konfigurasi operasional</p></div></div>
-              <div className="mt-6 space-y-4 text-sm">
-                {[["Hosting","GitHub Pages"],["Database","Supabase"],["Sumber absensi",systemSettings.attendanceSource],["Shift 1",systemSettings.shift1Start+"–"+systemSettings.shift1End],["Shift 2",systemSettings.shift2Start+"–"+systemSettings.shift2End],["Istirahat",systemSettings.breakMinutes+" menit"],["Cut-off payroll","Tanggal "+systemSettings.payrollCutoffStart+"–"+systemSettings.payrollCutoffEnd],["Pembayaran","Tanggal "+systemSettings.paymentDay]].map(([label,value])=><div key={label} className="flex items-center justify-between gap-4 border-b border-slate-100 pb-3 last:border-0"><span className="text-slate-500">{label}</span><span className="text-right text-xs font-medium text-slate-700">{value}</span></div>)}
-              </div>
             </div>
           </section>
 
