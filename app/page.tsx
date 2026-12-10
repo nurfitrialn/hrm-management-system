@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Sidebar } from "@/components/sidebar";
 import { useEffect, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
 import {
   Users, UserCheck, ClipboardCheck, Wallet, CalendarCheck,
   FileSpreadsheet, CalendarDays, Clock3, ArrowUpRight,
@@ -25,7 +26,26 @@ const modules = [
 
 export default function HomePage() {
   const [companyName, setCompanyName] = useState("HRM Management System");
+  const [accessState, setAccessState] = useState<"checking"|"allowed"|"denied">("checking");
   useEffect(() => {
+    let active = true;
+    async function checkAccess() {
+      try {
+        const supabase = createClient();
+        const { data: { user }, error: authError } = await supabase.auth.getUser();
+        if (authError || !user) { if(active) window.location.replace("/hrm-management-system/login/"); return; }
+        const { data: profile, error: profileError } = await supabase.from("user_profiles").select("role,is_active").eq("id", user.id).maybeSingle();
+        if (profileError || !profile?.is_active || !["SUPER_ADMIN","HRD"].includes(profile.role)) {
+          await supabase.auth.signOut();
+          if(active) window.location.replace("/hrm-management-system/login/");
+          return;
+        }
+        if(active) setAccessState("allowed");
+      } catch {
+        if(active) setAccessState("denied");
+      }
+    }
+    void checkAccess();
     try {
       const list = JSON.parse(localStorage.getItem("hrm-company-list-v1") || "[]");
       const active = localStorage.getItem("hrm-active-company-v1");
@@ -39,9 +59,11 @@ export default function HomePage() {
 
   const groups = ["People", "Time Management", "Compensation", "Analytics"];
 
+  if (accessState !== "allowed") return <main className="grid min-h-screen place-items-center bg-[#f5f7fb] p-6"><p className="text-sm text-slate-600">{accessState === "checking" ? "Memverifikasi akses HRM..." : "Akses HRM tidak tersedia. Silakan login kembali."}</p></main>;
+
   return (
     <div className="min-h-screen bg-[#f5f7fb]">
-      <Sidebar userName="Akses umum" userRole="HRM Workspace" authenticated={false}/>
+      <Sidebar userName="HRM User" userRole="HRM" authenticated={true}/>
       <main className="min-h-screen lg:pl-[264px]">
         <header className="sticky top-0 z-20 flex min-h-[76px] items-center justify-between border-b border-slate-200/80 bg-white/95 px-5 pl-20 backdrop-blur sm:px-8 lg:px-10">
           <div><p className="text-xs text-slate-400">HRM / Workspace</p><p className="mt-1 text-sm font-semibold text-slate-800">Dashboard Overview</p></div>
