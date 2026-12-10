@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard, Users, CalendarCheck, Clock3, CalendarDays, Wallet,
   FileText, ChartNoAxesCombined, Menu, X, Building2, LogOut, Settings,
-  UserCircle2, ChevronUp, ShieldCheck
+  UserCircle2, ChevronUp, ShieldCheck, Shield,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -32,6 +32,8 @@ const groups = [
     { label: "Laporan HR", href: "/reports", icon: ChartNoAxesCombined }
   ]}
 ];
+
+const accessManagementItem = { label: "Manajemen Akses", href: "/access-management", icon: Shield };
 
 type SidebarProps = { userName?: string; userRole?: string; authenticated?: boolean };
 
@@ -105,6 +107,7 @@ export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
       <div className="border-b border-white/10 px-6 py-6"><div className="flex items-center gap-3"><div className="grid h-10 w-10 place-items-center rounded-xl bg-brand-500 text-lg font-bold text-white">H</div><div><p className="font-semibold tracking-wide text-white">HRM SYSTEM</p><p className="mt-0.5 text-[10px] tracking-[0.2em] text-slate-400">PEOPLE & OPERATIONS</p></div></div></div>
       <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-6">
         {authorized && groups.map(group => <section key={group.title}><p className="mb-2 px-3 text-[10px] font-semibold tracking-[0.18em] text-slate-500">{group.title}</p><div className="space-y-1">{group.items.map(item => { const Icon = item.icon; const selected = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href); return <Link key={item.href} href={item.href} onClick={() => setOpen(false)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${selected ? "bg-brand-600 font-medium text-white shadow" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}><Icon size={17}/><span>{item.label}</span></Link>; })}</div></section>)}
+        {authorized && displayRole === "SUPER_ADMIN" && <section><p className="mb-2 px-3 text-[10px] font-semibold tracking-[0.18em] text-slate-500">ADMINISTRATION</p><div className="space-y-1"><Link href={accessManagementItem.href} onClick={() => setOpen(false)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${pathname.startsWith(accessManagementItem.href) ? "bg-brand-600 font-medium text-white shadow" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}><Shield size={17}/><span>{accessManagementItem.label}</span></Link></div></section>}
         {signedIn && !authorized && <div className="mx-2 rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-xs leading-5 text-amber-100">Akun belum mendapat persetujuan akses HRM. Hubungi Super Admin.</div>}
       </nav>
       <div className="relative border-t border-white/10 p-3">
