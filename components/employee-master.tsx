@@ -12,7 +12,7 @@ type Employee = {
   department_id: string | null; position_id: string | null; employment_type: string | null;
   employment_status: "ACTIVE"|"INACTIVE"|"RESIGNED"|"CONTRACT_ENDED";
   join_date: string; end_date: string | null;
-  departments?: { name: string } | null; positions?: { name: string } | null;
+  departments?: { name: string }[] | null; positions?: { name: string }[] | null;
 };
 type Lookup = { id: string; name: string };
 type Draft = {
@@ -67,7 +67,7 @@ export function EmployeeMaster() {
 
   const filtered=useMemo(()=>rows.filter(row=>{
     const q=search.trim().toLowerCase();
-    const matchSearch=!q||[row.npk,row.full_name,row.email||"",row.phone||"",row.departments?.name||"",row.positions?.name||""].some(v=>v.toLowerCase().includes(q));
+    const matchSearch=!q||[row.npk,row.full_name,row.email||"",row.phone||"",row.departments?.[0]?.name||"",row.positions?.[0]?.name||""].some(v=>v.toLowerCase().includes(q));
     return matchSearch&&(statusFilter==="ALL"||row.employment_status===statusFilter);
   }),[rows,search,statusFilter]);
 
@@ -98,7 +98,7 @@ export function EmployeeMaster() {
 
   function exportCsv(){
     const header=["NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Jenis Penggajian","Status","Tanggal Masuk","Tanggal Akhir"];
-    const lines=filtered.map(r=>[r.npk,r.full_name,r.email||"",r.phone||"",r.departments?.name||"",r.positions?.name||"",r.employment_type||"",statusLabels[r.employment_status],r.join_date,r.end_date||""].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(","));
+    const lines=filtered.map(r=>[r.npk,r.full_name,r.email||"",r.phone||"",r.departments?.[0]?.name||"",r.positions?.[0]?.name||"",r.employment_type||"",statusLabels[r.employment_status],r.join_date,r.end_date||""].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(","));
     const csv="\uFEFF"+[header.join(","),...lines].join("\r\n");
     const blob=new Blob([csv],{type:"text/csv;charset=utf-8"});
     const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="data-karyawan.csv";a.click();URL.revokeObjectURL(url);
@@ -121,7 +121,7 @@ export function EmployeeMaster() {
 
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">Daftar Karyawan</h2><p className="mt-1 text-xs text-slate-500">Menampilkan {filtered.length} dari {rows.length} data</p></div><FileSpreadsheet size={19} className="text-slate-400"/></div><div className="overflow-x-auto">
       <table className="w-full min-w-[1050px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3 font-semibold">NPK</th><th className="px-4 py-3 font-semibold">Nama Karyawan</th><th className="px-4 py-3 font-semibold">Departemen</th><th className="px-4 py-3 font-semibold">Jabatan</th><th className="px-4 py-3 font-semibold">Jenis Penggajian</th><th className="px-4 py-3 font-semibold">Tanggal Masuk</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 text-right font-semibold">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">
-        {loading?<tr><td colSpan={8} className="px-4 py-12 text-center text-slate-500">Memuat data karyawan...</td></tr>:filtered.length===0?<tr><td colSpan={8} className="px-4 py-12 text-center text-slate-500">{error?"Tidak ada data yang dapat ditampilkan.":"Belum ada data karyawan atau tidak ada hasil pencarian."}</td></tr>:filtered.map(row=><tr key={row.id} className="hover:bg-slate-50"><td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-800">{row.npk}</td><td className="px-4 py-3"><p className="font-medium text-slate-800">{row.full_name}</p><p className="mt-0.5 text-xs text-slate-400">{row.email||row.phone||"—"}</p></td><td className="px-4 py-3 text-slate-600">{row.departments?.name||"—"}</td><td className="px-4 py-3 text-slate-600">{row.positions?.name||"—"}</td><td className="px-4 py-3 text-slate-600">{row.employment_type==="DAILY"?"Harian":row.employment_type==="MONTHLY"?"Bulanan":row.employment_type||"—"}</td><td className="whitespace-nowrap px-4 py-3 text-slate-600">{row.join_date}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${row.employment_status==="ACTIVE"?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-600"}`}>{statusLabels[row.employment_status]}</span></td><td className="px-4 py-3 text-right"><button onClick={()=>openEdit(row)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-emerald-300 hover:text-emerald-700"><Pencil size={13}/> Edit</button></td></tr>)}
+        {loading?<tr><td colSpan={8} className="px-4 py-12 text-center text-slate-500">Memuat data karyawan...</td></tr>:filtered.length===0?<tr><td colSpan={8} className="px-4 py-12 text-center text-slate-500">{error?"Tidak ada data yang dapat ditampilkan.":"Belum ada data karyawan atau tidak ada hasil pencarian."}</td></tr>:filtered.map(row=><tr key={row.id} className="hover:bg-slate-50"><td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-800">{row.npk}</td><td className="px-4 py-3"><p className="font-medium text-slate-800">{row.full_name}</p><p className="mt-0.5 text-xs text-slate-400">{row.email||row.phone||"—"}</p></td><td className="px-4 py-3 text-slate-600">{row.departments?.[0]?.name||"—"}</td><td className="px-4 py-3 text-slate-600">{row.positions?.[0]?.name||"—"}</td><td className="px-4 py-3 text-slate-600">{row.employment_type==="DAILY"?"Harian":row.employment_type==="MONTHLY"?"Bulanan":row.employment_type||"—"}</td><td className="whitespace-nowrap px-4 py-3 text-slate-600">{row.join_date}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${row.employment_status==="ACTIVE"?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-600"}`}>{statusLabels[row.employment_status]}</span></td><td className="px-4 py-3 text-right"><button onClick={()=>openEdit(row)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-emerald-300 hover:text-emerald-700"><Pencil size={13}/> Edit</button></td></tr>)}
       </tbody></table>
     </div></div>
 
