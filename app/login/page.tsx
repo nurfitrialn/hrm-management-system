@@ -10,6 +10,8 @@ import {
 
 type AuthMode = "login" | "verify" | "forgot";
 
+const APP_BASE_PATH = "/hrm-management-system";
+
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -60,7 +62,7 @@ function LoginContent() {
           type: "signup",
           email: cleanEmail,
           options: {
-            emailRedirectTo: `${window.location.origin}/auth/callback?next=/login`
+            emailRedirectTo: `${window.location.origin}${APP_BASE_PATH}/auth/callback/?next=/login`
           }
         });
         if (resendError) throw resendError;
@@ -69,7 +71,7 @@ function LoginContent() {
       }
 
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
-        redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`
+        redirectTo: `${window.location.origin}${APP_BASE_PATH}/auth/callback/?next=/reset-password`
       });
       if (resetError) throw resetError;
       setNotice("Jika alamat email terdaftar, tautan untuk mengatur ulang password akan dikirim. Periksa kotak masuk atau folder spam.");
