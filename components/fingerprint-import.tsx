@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Upload, FileSpreadsheet, Download, CheckCircle2, AlertCircle, History, Save, UserRoundCheck } from "lucide-react";
 
 type Employee = { id:string; npk:string; full_name:string; department_id:string|null; departments?:{name:string}|null };
-type RawRow = { sourceLine:number; department:string; name:string; location:string; jam:string; keterangan:string; scanAt:string|null; signature:string };
+type RawRow = { sourceLine:number; department:string; name:string; location:string; jam:string; keterangan:string; scanAt:string|null; };
 type RowStatus = "MATCHED"|"REVIEW"|"UNMATCHED";
 type MatchRow = RawRow & { employeeId:string|null; npk:string|null; employeeName:string|null; status:RowStatus; reason:string; duplicate:boolean };
 type ImportHistory = { id:string; file_name:string; imported_at:string; total_rows:number; accepted_rows:number; rejected_rows:number; status:string };
@@ -96,7 +96,7 @@ export function FingerprintImport(){
    const duplicate=!!person&&seen.has(key);
    if(person&&key)seen.add(key);
    if(duplicate){status="REVIEW";reason="Duplikat pada file yang sedang diunggah.";}
-   return {...r,scanAt:timestamp,employeeId:person?.id||null,npk:person?.npk||null,employeeName:person?.full_name||null,status,reason,duplicate};
+   return {...r,signature:r.department+"|"+r.name+"|"+r.location+"|"+r.jam+"|"+r.keterangan,scanAt:timestamp,employeeId:person?.id||null,npk:person?.npk||null,employeeName:person?.full_name||null,status,reason,duplicate};
   });
  }
  async function onFile(f:File|null){
