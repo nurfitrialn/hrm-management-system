@@ -4,9 +4,10 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard, Users, CalendarCheck, Clock3, CalendarDays, Wallet,
-  FileText, ChartNoAxesCombined, Menu, X, Building2, LogOut, ShieldCheck, Settings, UserCircle2
+  FileText, ChartNoAxesCombined, Menu, X, Building2, LogOut, Settings,
+  UserCircle2, ChevronUp, ShieldCheck
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 const groups = [
@@ -34,18 +35,64 @@ const groups = [
 
 type SidebarProps = { userName?: string; userRole?: string; authenticated?: boolean };
 
-export function Sidebar({ userName = "Pengguna HRM", userRole = "USER", authenticated = true }: SidebarProps) {
+export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
   const [open, setOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [displayName, setDisplayName] = useState(userName || "Pengguna HRM");
+  const [displayRole, setDisplayRole] = useState(userRole || "Akun HRM");
+  const [signedIn, setSignedIn] = useState(Boolean(authenticated));
   const pathname = usePathname();
   const router = useRouter();
+
+  useEffect(() => {
+    let active = true;
+    const supabase = createClient();
+
+    async function loadAccount() {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!active) return;
+      setSignedIn(Boolean(user));
+      if (!user) {
+        setDisplayName("Masuk ke HRM");
+        setDisplayRole("Belum login");
+        return;
+      }
+      const { data: profile } = await supabase
+        .from("user_profiles")
+        .select("full_name,role")
+        .eq("id", user.id)
+        .maybeSingle();
+      if (!active) return;
+      setDisplayName(profile?.full_name || user.user_metadata?.full_name || user.email || "Pengguna HRM");
+      setDisplayRole(profile?.role || "Pengguna HRM");
+    }
+
+    void loadAccount();
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(() => {
+      void loadAccount();
+    });
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   async function handleLogout() {
     if (busy) return;
     setBusy(true);
-    await createClient().auth.signOut();
-    router.replace("/login");
+    const { error } = await createClient().auth.signOut();
+    if (error) {
+      setBusy(false);
+      return;
+    }
+    setSignedIn(false);
+    setAccountOpen(false);
+    window.location.assign("/hrm-management-system/login/");
   }
+
+  const profileHref = "/profile/";
+  const settingsHref = "/settings/";
 
   return <>
     <button aria-label="Buka menu" onClick={() => setOpen(!open)} className="fixed left-4 top-4 z-50 rounded-xl bg-navy-900 p-2 text-white shadow-lg lg:hidden">{open ? <X size={20}/> : <Menu size={20}/>}</button>
@@ -55,7 +102,21 @@ export function Sidebar({ userName = "Pengguna HRM", userRole = "USER", authenti
       <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-6">
         {groups.map(group => <section key={group.title}><p className="mb-2 px-3 text-[10px] font-semibold tracking-[0.18em] text-slate-500">{group.title}</p><div className="space-y-1">{group.items.map(item => { const Icon = item.icon; const selected = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href); return <Link key={item.href} href={item.href} onClick={() => setOpen(false)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${selected ? "bg-brand-600 font-medium text-white shadow" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}><Icon size={17}/><span>{item.label}</span></Link>; })}</div></section>)}
       </nav>
-      <div className="border-t border-white/10 p-3"><div className="mb-2 flex items-center gap-3 rounded-xl bg-white/5 p-3"><div className="grid h-9 w-9 place-items-center rounded-full bg-brand-500 text-sm font-semibold text-white"><ShieldCheck size={17}/></div><div className="min-w-0"><p className="truncate text-sm font-medium text-white">{userName}</p><p className="text-xs text-slate-400">{userRole}</p></div></div><div className="mb-2 grid grid-cols-2 gap-2"><Link href="/profile" className={`flex items-center justify-center gap-2 rounded-lg px-2 py-2.5 text-xs font-medium transition ${pathname.startsWith("/profile") ? "bg-brand-600 text-white" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}><UserCircle2 size={15}/> Profil</Link><Link href="/settings" className={`flex items-center justify-center gap-2 rounded-lg px-2 py-2.5 text-xs font-medium transition ${pathname.startsWith("/settings") ? "bg-brand-600 text-white" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}><Settings size={15}/> Pengaturan</Link></div>{authenticated ? <button onClick={handleLogout} disabled={busy} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm text-slate-400 hover:bg-white/5 hover:text-white disabled:opacity-50"><LogOut size={15}/> {busy ? "Keluar..." : "Keluar"}</button> : <Link href="/login" className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium text-emerald-300 hover:bg-white/5"><ShieldCheck size={15}/> Masuk ke HRM</Link>}</div>
+      <div className="relative border-t border-white/10 p-3">
+        {accountOpen && <div className="absolute bottom-[calc(100%-4px)] left-3 right-3 overflow-hidden rounded-xl border border-white/10 bg-[#1b2b40] p-1.5 shadow-2xl">
+          {signedIn ? <>
+            <Link href={profileHref} onClick={() => {setAccountOpen(false);setOpen(false);}} className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition ${pathname.startsWith("/profile") ? "bg-brand-600 text-white" : "text-slate-200 hover:bg-white/10"}`}><UserCircle2 size={17}/> Profil</Link>
+            <Link href={settingsHref} onClick={() => {setAccountOpen(false);setOpen(false);}} className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition ${pathname.startsWith("/settings") ? "bg-brand-600 text-white" : "text-slate-200 hover:bg-white/10"}`}><Settings size={17}/> Pengaturan</Link>
+            <div className="my-1 border-t border-white/10"/>
+            <button onClick={() => void handleLogout()} disabled={busy} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm text-rose-300 transition hover:bg-rose-500/10 disabled:opacity-50"><LogOut size={17}/>{busy ? "Keluar..." : "Keluar"}</button>
+          </> : <Link href="/login/" onClick={() => {setAccountOpen(false);setOpen(false);}} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm text-emerald-300 hover:bg-white/10"><ShieldCheck size={17}/> Masuk ke HRM</Link>}
+        </div>}
+        <button type="button" aria-expanded={accountOpen} onClick={() => setAccountOpen(v => !v)} className="flex w-full items-center gap-3 rounded-xl bg-white/5 p-3 text-left transition hover:bg-white/10">
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-500 text-sm font-semibold text-white"><UserCircle2 size={18}/></div>
+          <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-white">{displayName}</p><p className="truncate text-xs text-slate-400">{displayRole}</p></div>
+          <ChevronUp size={16} className={`shrink-0 text-slate-400 transition-transform ${accountOpen ? "rotate-180" : ""}`}/>
+        </button>
+      </div>
     </aside>
   </>;
 }
