@@ -1,12 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { Sidebar } from "@/components/sidebar";
 import { useEffect, useState } from "react";
 import {
   Users, UserCheck, ClipboardCheck, Wallet, CalendarCheck,
   FileSpreadsheet, CalendarDays, Clock3, ArrowUpRight,
-  ShieldCheck, BriefcaseBusiness, CheckCircle2, ArrowRight,
+  ShieldCheck, BriefcaseBusiness, CheckCircle2,
   Building2, ClipboardList, ChartNoAxesCombined
 } from "lucide-react";
 
@@ -55,7 +54,7 @@ export default function HomePage() {
               <h1 className="text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">People & Operations</h1>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">Pusat informasi dan workspace untuk pengelolaan SDM, absensi, jadwal kerja, cuti, lembur, dan penggajian.</p>
             </div>
-            <Link href="/login" className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#176044] px-5 text-sm font-semibold text-white shadow-sm hover:bg-[#124d37]">Masuk ke HRM <ArrowRight size={16}/></Link>
+
           </section>
 
           <section className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-4">
