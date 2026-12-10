@@ -42,6 +42,7 @@ export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
   const [displayName, setDisplayName] = useState(userName || "Pengguna HRM");
   const [displayRole, setDisplayRole] = useState(userRole || "Akun HRM");
   const [signedIn, setSignedIn] = useState(Boolean(authenticated));
+  const [authorized, setAuthorized] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
 
@@ -54,6 +55,7 @@ export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
       if (!active) return;
       setSignedIn(Boolean(user));
       if (!user) {
+        setAuthorized(false);
         setDisplayName("Masuk ke HRM");
         setDisplayRole("Belum login");
         return;
@@ -64,8 +66,10 @@ export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
         .eq("id", user.id)
         .maybeSingle();
       if (!active) return;
+      const allowed = Boolean(profile && ["SUPER_ADMIN", "HRD"].includes(profile.role));
+      setAuthorized(allowed);
       setDisplayName(profile?.full_name || user.user_metadata?.full_name || user.email || "Pengguna HRM");
-      setDisplayRole(profile?.role || "Pengguna HRM");
+      setDisplayRole(profile?.role || "Menunggu persetujuan");
     }
 
     void loadAccount();
@@ -100,16 +104,17 @@ export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
     <aside className={`fixed inset-y-0 left-0 z-40 flex w-[264px] flex-col bg-navy-950 text-slate-200 transition-transform lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
       <div className="border-b border-white/10 px-6 py-6"><div className="flex items-center gap-3"><div className="grid h-10 w-10 place-items-center rounded-xl bg-brand-500 text-lg font-bold text-white">H</div><div><p className="font-semibold tracking-wide text-white">HRM SYSTEM</p><p className="mt-0.5 text-[10px] tracking-[0.2em] text-slate-400">PEOPLE & OPERATIONS</p></div></div></div>
       <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-6">
-        {groups.map(group => <section key={group.title}><p className="mb-2 px-3 text-[10px] font-semibold tracking-[0.18em] text-slate-500">{group.title}</p><div className="space-y-1">{group.items.map(item => { const Icon = item.icon; const selected = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href); return <Link key={item.href} href={item.href} onClick={() => setOpen(false)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${selected ? "bg-brand-600 font-medium text-white shadow" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}><Icon size={17}/><span>{item.label}</span></Link>; })}</div></section>)}
+        {authorized && groups.map(group => <section key={group.title}><p className="mb-2 px-3 text-[10px] font-semibold tracking-[0.18em] text-slate-500">{group.title}</p><div className="space-y-1">{group.items.map(item => { const Icon = item.icon; const selected = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href); return <Link key={item.href} href={item.href} onClick={() => setOpen(false)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${selected ? "bg-brand-600 font-medium text-white shadow" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}><Icon size={17}/><span>{item.label}</span></Link>; })}</div></section>)}
+        {signedIn && !authorized && <div className="mx-2 rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-xs leading-5 text-amber-100">Akun belum mendapat persetujuan akses HRM. Hubungi Super Admin.</div>}
       </nav>
       <div className="relative border-t border-white/10 p-3">
         {accountOpen && <div className="absolute bottom-[calc(100%-4px)] left-3 right-3 overflow-hidden rounded-xl border border-white/10 bg-[#1b2b40] p-1.5 shadow-2xl">
-          {signedIn ? <>
+          {signedIn && authorized ? <>
             <Link href={profileHref} onClick={() => {setAccountOpen(false);setOpen(false);}} className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition ${pathname.startsWith("/profile") ? "bg-brand-600 text-white" : "text-slate-200 hover:bg-white/10"}`}><UserCircle2 size={17}/> Profil</Link>
             <Link href={settingsHref} onClick={() => {setAccountOpen(false);setOpen(false);}} className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition ${pathname.startsWith("/settings") ? "bg-brand-600 text-white" : "text-slate-200 hover:bg-white/10"}`}><Settings size={17}/> Pengaturan</Link>
             <div className="my-1 border-t border-white/10"/>
             <button onClick={() => void handleLogout()} disabled={busy} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm text-rose-300 transition hover:bg-rose-500/10 disabled:opacity-50"><LogOut size={17}/>{busy ? "Keluar..." : "Keluar"}</button>
-          </> : <Link href="/login/" onClick={() => {setAccountOpen(false);setOpen(false);}} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm text-emerald-300 hover:bg-white/10"><ShieldCheck size={17}/> Masuk ke HRM</Link>}
+          </> : signedIn ? <div className="px-3 py-3 text-xs leading-5 text-amber-100">Akses menunggu persetujuan Super Admin.</div> : <Link href="/login/" onClick={() => {setAccountOpen(false);setOpen(false);}} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm text-emerald-300 hover:bg-white/10"><ShieldCheck size={17}/> Masuk ke HRM</Link>}
         </div>}
         <button type="button" aria-expanded={accountOpen} onClick={() => setAccountOpen(v => !v)} className="flex w-full items-center gap-3 rounded-xl bg-white/5 p-3 text-left transition hover:bg-white/10">
           <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-500 text-sm font-semibold text-white"><UserCircle2 size={18}/></div>
