@@ -43,10 +43,10 @@ export function EmployeeMaster() {
       const supabase=createClient();
       const {data:{user},error:authError}=await supabase.auth.getUser();
       if(authError) throw authError;
-      if(!user) {setRows([]);setError("Silakan masuk menggunakan akun HRD/Admin untuk mengakses data karyawan.");return;}
+      if(!user) {setRows([]);setError("Silakan masuk menggunakan akun Super Admin/HRD untuk mengakses data karyawan.");return;}
       const {data:profile,error:profileError}=await supabase.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();
       if(profileError) throw profileError;
-      if(!profile?.is_active||!["SUPER_ADMIN","ADMIN","HRD"].includes(profile.role)){setRows([]);setError("Akses ditolak. Menu Data Karyawan hanya dapat dikelola oleh Super Admin, Admin, atau HRD.");return;}
+      if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role)){setRows([]);setError("Akses ditolak. Menu Data Karyawan hanya dapat dikelola oleh Super Admin atau HRD.");return;}
       const [employeesResult,departmentsResult,positionsResult]=await Promise.all([
         supabase.from("employees").select("id,npk,full_name,email,phone,department_id,position_id,employment_type,employment_status,join_date,end_date,departments(name),positions(name)").order("full_name"),
         supabase.from("departments").select("id,name").eq("is_active",true).order("name"),
