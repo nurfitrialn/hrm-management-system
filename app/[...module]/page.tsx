@@ -3,7 +3,6 @@ import { hrmModules } from "@/lib/hrm/navigation";
 import { ModulePageClient } from "@/components/module-page-client";
 import { EmployeeMaster } from "@/components/employee-master";
 import { Sidebar } from "@/components/sidebar";
-import { redirect } from "next/navigation";
 
 export const dynamicParams = false;
 
