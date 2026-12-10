@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Building2, Save, Plus, Trash2, ArrowLeft, CheckCircle2 } from "lucide-react";
+import { Building2, Save, Plus, Trash2, ArrowLeft, CheckCircle2, Clock3 } from "lucide-react";
 import { Sidebar } from "@/components/sidebar";
 
 type Company = { id: string; name: string; legalName: string; logoText: string; industry: string; active: boolean };
@@ -111,6 +111,7 @@ export default function CompanySettingsPage() {
       <main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10">
         <div className="mx-auto max-w-5xl">
           <Link href="/" className="mb-5 inline-flex items-center gap-2 text-sm text-slate-500 hover:text-emerald-700"><ArrowLeft size={16}/> Kembali ke dashboard</Link>
+          <div className="mb-5"><Link href="/settings/system" className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"><Clock3 size={16}/> Informasi Sistem</Link></div>
           <div className="mb-7 flex items-center gap-3"><span className="grid h-12 w-12 place-items-center rounded-2xl bg-emerald-50 text-emerald-700"><Building2 size={24}/></span><div><p className="text-xs font-semibold tracking-[0.16em] text-emerald-700">WORKSPACE CONFIGURATION</p><h1 className="text-3xl font-semibold tracking-tight text-slate-900">Identitas Perusahaan</h1><p className="mt-1 text-sm text-slate-500">Pilih dan atur nama perusahaan untuk tampilan workspace HRM.</p></div></div>
 
           <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
