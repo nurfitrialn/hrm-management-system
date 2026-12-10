@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { ArrowRight, CheckCircle2, Eye, EyeOff, LockKeyhole, Mail, UserRound } from "lucide-react";
 
+const APP_BASE_PATH = "/hrm-management-system";
+
 export default function SignUpPage() {
   const router = useRouter();
   const [fullName, setFullName] = useState("");
@@ -42,7 +44,7 @@ export default function SignUpPage() {
         password,
         options: {
           data: { full_name: fullName.trim() },
-          emailRedirectTo: `${window.location.origin}/auth/callback?next=/login`
+          emailRedirectTo: `${window.location.origin}${APP_BASE_PATH}/auth/callback/?next=/login`
         }
       });
 
