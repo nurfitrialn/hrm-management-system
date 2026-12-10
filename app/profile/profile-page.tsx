@@ -96,8 +96,14 @@ export default function ProfilePage() {
         } else setEmployee(null);
       } else setEmployee(null);
     } catch(err) {
-      const detail = err instanceof Error ? err.message : String(err);
-      setError(detail || "Profil gagal dimuat. Periksa koneksi akun dan database Supabase.");
+      const dbError = err as { message?: string; code?: string; details?: string; hint?: string };
+      const detail = [
+        dbError?.message,
+        dbError?.code ? `Kode: ${dbError.code}` : "",
+        dbError?.details,
+        dbError?.hint ? `Petunjuk: ${dbError.hint}` : ""
+      ].filter(Boolean).join(" — ");
+      setError(detail || (err instanceof Error ? err.message : "Profil gagal dimuat. Periksa koneksi akun dan database Supabase."));
       console.error("[HRM profile] gagal memuat profil:", err);
     } finally {
       setLoading(false);
