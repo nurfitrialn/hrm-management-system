@@ -96,7 +96,9 @@ export default function ProfilePage() {
         } else setEmployee(null);
       } else setEmployee(null);
     } catch(err) {
-      setError(err instanceof Error ? err.message : "Profil belum dapat dimuat.");
+      const detail = err instanceof Error ? err.message : String(err);
+      setError(detail || "Profil gagal dimuat. Periksa koneksi akun dan database Supabase.");
+      console.error("[HRM profile] gagal memuat profil:", err);
     } finally {
       setLoading(false);
     }
