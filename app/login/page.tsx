@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, Suspense, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import {
   ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, KeyRound,
@@ -13,7 +13,6 @@ type AuthMode = "login" | "verify" | "forgot";
 const APP_BASE_PATH = "/hrm-management-system";
 
 function LoginContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const [mode, setMode] = useState<AuthMode>("login");
   const [email, setEmail] = useState("");
@@ -52,8 +51,15 @@ function LoginContent() {
           }
           throw signInError;
         }
-        router.replace(searchParams.get("next") || "/");
-        router.refresh();
+        // GitHub Pages serves this app below /hrm-management-system.
+        // Use a full navigation after sign-in so the browser loads the exported
+        // static route with the basePath and the persisted Supabase session.
+        const requestedNext = searchParams.get("next") || "/";
+        const safeNext = requestedNext.startsWith("/") && !requestedNext.startsWith("//")
+          ? requestedNext
+          : "/";
+        const normalizedNext = safeNext.endsWith("/") ? safeNext : safeNext + "/";
+        window.location.assign(`${APP_BASE_PATH}${normalizedNext}`);
         return;
       }
 
