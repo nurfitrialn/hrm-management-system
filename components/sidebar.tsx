@@ -1,36 +1,40 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, Users, CalendarCheck, Clock3, CalendarDays, Wallet,
-  FileText, ChartNoAxesCombined, Settings, Menu, X, Building2, ChevronDown
+  FileText, ChartNoAxesCombined, Settings, Menu, X, Building2, LogOut, ShieldCheck
 } from "lucide-react";
+import { useState } from "react";
 
 const groups = [
   { title: "WORKSPACE", items: [
-    { label: "Dashboard", icon: LayoutDashboard },
-    { label: "Data Karyawan", icon: Users },
-    { label: "Organisasi", icon: Building2 }
+    { label: "Dashboard", href: "/", icon: LayoutDashboard },
+    { label: "Data Karyawan", href: "/employees", icon: Users },
+    { label: "Organisasi", href: "/organization", icon: Building2 }
   ]},
   { title: "TIME MANAGEMENT", items: [
-    { label: "Absensi Harian", icon: CalendarCheck },
-    { label: "Import Fingerprint", icon: FileText },
-    { label: "Shift & Jadwal", icon: Clock3 },
-    { label: "Cuti & Izin", icon: CalendarDays },
-    { label: "Lembur", icon: Clock3 }
+    { label: "Absensi Harian", href: "/attendance", icon: CalendarCheck },
+    { label: "Import Fingerprint", href: "/attendance/import", icon: FileText },
+    { label: "Shift & Jadwal", href: "/schedules", icon: Clock3 },
+    { label: "Cuti & Izin", href: "/leave", icon: CalendarDays },
+    { label: "Lembur", href: "/overtime", icon: Clock3 }
   ]},
   { title: "COMPENSATION", items: [
-    { label: "Payroll", icon: Wallet },
-    { label: "Slip Gaji", icon: FileText }
+    { label: "Payroll", href: "/payroll", icon: Wallet },
+    { label: "Slip Gaji", href: "/payslips", icon: FileText }
   ]},
   { title: "ANALYTICS", items: [
-    { label: "Laporan HR", icon: ChartNoAxesCombined }
+    { label: "Laporan HR", href: "/reports", icon: ChartNoAxesCombined }
   ]}
 ];
 
-export function Sidebar() {
-  const [active, setActive] = useState("Dashboard");
+type SidebarProps = { userName?: string; userRole?: string };
+
+export function Sidebar({ userName = "Pengguna HRM", userRole = "USER" }: SidebarProps) {
   const [open, setOpen] = useState(false);
+  const pathname = usePathname();
 
   return <>
     <button aria-label="Buka menu" onClick={() => setOpen(!open)} className="fixed left-4 top-4 z-50 rounded-xl bg-navy-900 p-2 text-white shadow-lg lg:hidden">
@@ -49,19 +53,21 @@ export function Sidebar() {
           <p className="mb-2 px-3 text-[10px] font-semibold tracking-[0.18em] text-slate-500">{group.title}</p>
           <div className="space-y-1">{group.items.map(item => {
             const Icon = item.icon;
-            const selected = active === item.label;
-            return <button key={item.label} onClick={() => { setActive(item.label); setOpen(false); }} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${selected ? "bg-brand-600 font-medium text-white shadow" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}>
-              <Icon size={17}/><span>{item.label}</span>{item.label === "Payroll" && <ChevronDown className="ml-auto" size={14}/>}
-            </button>;
+            const selected = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+            return <Link key={item.href} href={item.href} onClick={() => setOpen(false)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${selected ? "bg-brand-600 font-medium text-white shadow" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}>
+              <Icon size={17}/><span>{item.label}</span>
+            </Link>;
           })}</div>
         </section>)}
       </nav>
       <div className="border-t border-white/10 p-3">
-        <button onClick={() => setActive("Pengaturan")} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm text-slate-400 hover:bg-white/5 hover:text-white"><Settings size={17}/> Pengaturan</button>
-        <div className="mt-2 flex items-center gap-3 rounded-xl bg-white/5 p-3">
-          <div className="grid h-9 w-9 place-items-center rounded-full bg-brand-500 text-sm font-semibold text-white">HR</div>
-          <div><p className="text-sm font-medium text-white">Administrator</p><p className="text-xs text-slate-400">HR Management</p></div>
+        <div className="mb-2 flex items-center gap-3 rounded-xl bg-white/5 p-3">
+          <div className="grid h-9 w-9 place-items-center rounded-full bg-brand-500 text-sm font-semibold text-white"><ShieldCheck size={17}/></div>
+          <div className="min-w-0"><p className="truncate text-sm font-medium text-white">{userName}</p><p className="text-xs text-slate-400">{userRole}</p></div>
         </div>
+        <form action="/api/auth/logout" method="post">
+          <button className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm text-slate-400 hover:bg-white/5 hover:text-white"><LogOut size={17}/> Keluar</button>
+        </form>
       </div>
     </aside>
   </>;
