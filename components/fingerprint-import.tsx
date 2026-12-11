@@ -26,11 +26,15 @@ function csvRows(text:string){
   if(indexes.some(i=>i<0))throw new Error("Header wajib: Departemen, Nama, Lokasi, Jam, Keterangan. Silakan gunakan template Excel.");
   return lines.slice(1).map((line,i)=>{const cells=parse(line);return {sourceLine:i+2,department:cells[indexes[0]]||"",name:cells[indexes[1]]||"",location:cells[indexes[2]]||"",jam:cells[indexes[3]]||"",keterangan:cells[indexes[4]]||""};});
 }
-function parseJam(jam:string):string|null{
+function parseJam(jam:string,workDate:string):string|null{
   const s=jam.trim(); if(!s)return null;
-  const d=new Date(s); if(!Number.isNaN(d.getTime())&&(/[0-9]{4}/.test(s)||/[T ]/.test(s)))return d.toISOString();
-  const m=s.match(/^(\d{1,2})[:.]([0-5]\d)(?:[:.]([0-5]\d))?$/); if(!m)return null;
-  const now=new Date();now.setHours(+m[1],+m[2],+(m[3]||0),0);return now.toISOString();
+  const d=new Date(s);
+  if(!Number.isNaN(d.getTime())&&(/[0-9]{4}/.test(s)||/[T ]/.test(s)))return d.toISOString();
+  const m=s.match(/^(\d{1,2})[:.]([0-5]\d)(?:[:.]([0-5]\d))?$/);
+  if(!m||!workDate)return null;
+  const [year,month,day]=workDate.split("-").map(Number);
+  const local=new Date(year,month-1,day,+m[1],+m[2],+(m[3]||0),0);
+  return Number.isNaN(local.getTime())?null:local.toISOString();
 }
 function excelSerialToIso(value:number):string|null{
   if(!Number.isFinite(value))return null;
@@ -60,7 +64,8 @@ export function FingerprintImport(){
  const [selectedHistory,setSelectedHistory]=useState<string>("");
  const [manual,setManual]=useState<Record<number,string>>({});
  const [notes,setNotes]=useState<Record<number,string>>({});
- const [tab,setTab]=useState<"IMPORT"|"HISTORY"|"CORRECTIONS">("IMPORT");\n const [workDate,setWorkDate]=useState("");
+ const [tab,setTab]=useState<"IMPORT"|"HISTORY"|"CORRECTIONS">("IMPORT");
+ const [workDate,setWorkDate]=useState("");\n const [workDate,setWorkDate]=useState("");
 
  async function load(){
   setLoading(true);setError("");
@@ -83,15 +88,17 @@ export function FingerprintImport(){
  function matchRows(rows:ReturnType<typeof csvRows>){
   const seen=new Set<string>();
   return rows.map(r=>{
-   const timestamp=parseJam(r.jam);
-   const candidates=employees.filter(e=>exactName(e.full_name)===exactName(r.name));
+   const timestamp=parseJam(r.jam,workDate);
+   const fullCandidates=employees.filter(e=>exactName(e.full_name)===exactName(r.name));
+   const candidates=fullCandidates.length?fullCandidates:employees.filter(e=>norm(e.full_name).startsWith(norm(r.name)+" "));
    const deptCandidates=candidates.filter(e=>norm(e.departments?.name||"")===norm(r.department));
    let person:Employee|undefined;let status:RowStatus="UNMATCHED";let reason="Nama tidak ditemukan di Master Data Karyawan.";
-   if(!timestamp)reason="Format kolom Jam tidak valid; gunakan tanggal dan jam lengkap atau HH:MM dengan tanggal kerja.";
-   else if(deptCandidates.length===1){person=deptCandidates[0];status="MATCHED";reason="Nama dan departemen cocok.";}
-   else if(deptCandidates.length>1){status="REVIEW";reason="Ada lebih dari satu karyawan dengan nama dan departemen yang sama.";}
-   else if(candidates.length===1){person=candidates[0];status="REVIEW";reason="Nama ditemukan, tetapi departemen berbeda.";}
-   else if(candidates.length>1){status="REVIEW";reason="Nama digunakan beberapa karyawan. Periksa inisial A/B/C/D dan pilih manual.";}
+   if(!timestamp)reason=/^\d{1,2}[:.][0-5]\d/.test(r.jam.trim())&&!workDate?"Jam hanya berisi waktu. Tentukan tanggal kerja sebelum import.":"Format kolom Jam tidak valid; gunakan tanggal dan jam lengkap atau HH:MM dengan tanggal kerja.";
+   else if(fullCandidates.length===1&&deptCandidates.length===1){person=deptCandidates[0];status="MATCHED";reason="Nama lengkap dan departemen cocok.";}
+   else if(fullCandidates.length===1){status="REVIEW";reason="Nama lengkap ditemukan, tetapi departemen perlu diperiksa.";}
+   else if(fullCandidates.length>1){status="REVIEW";reason="Nama lengkap digunakan lebih dari satu karyawan. Pilih manual.";}
+   else if(deptCandidates.length===1){status="REVIEW";reason="Nama file hanya cocok sebagian. Konfirmasi karyawan secara manual.";}
+   else if(candidates.length>1){status="REVIEW";reason="Nama mirip digunakan beberapa karyawan. Pilih secara manual.";}
    const key=(person?.npk||"")+ "|" +(timestamp||"");
    const duplicate=!!person&&seen.has(key);
    if(person&&key)seen.add(key);
@@ -151,7 +158,7 @@ export function FingerprintImport(){
   <div className="grid gap-3 sm:grid-cols-3"><Stat title="Riwayat Import" value={history.length}/><Stat title="Baris Cocok" value={preview.filter(r=>r.status==="MATCHED").length}/><Stat title="Perlu Pemeriksaan / Belum Cocok" value={preview.filter(r=>r.status!=="MATCHED").length}/></div>
   <div className="flex flex-wrap gap-2 border-b border-slate-200"><Tab active={tab==="IMPORT"} onClick={()=>setTab("IMPORT")}>Import & Pencocokan</Tab><Tab active={tab==="HISTORY"} onClick={()=>setTab("HISTORY")}>Riwayat Import</Tab><Tab active={tab==="CORRECTIONS"} onClick={()=>setTab("CORRECTIONS")}>Riwayat Koreksi</Tab></div>
   {tab==="IMPORT"&&<>
-   <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="font-semibold text-slate-900">1. Pilih File Fingerprint</h2><p className="mt-1 text-xs text-slate-500">Format .xlsx, .xls, atau .csv · Maksimum 10 MB. Kolom wajib: Departemen, Nama, Lokasi, Jam, Keterangan.</p><label className="mt-4 block max-w-xs text-xs font-medium text-slate-600">Tanggal kerja (wajib apabila kolom Jam hanya berisi HH:MM)<input type="date" value={workDate} onChange={e=>{setWorkDate(e.target.value);setPreview([]);}} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"/></label><label className="mt-4 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center hover:border-emerald-500"><Upload size={25} className="text-emerald-700"/><span className="mt-2 text-sm font-semibold text-slate-800">{file?file.name:"Pilih file dari perangkat"}</span><span className="mt-1 text-xs text-slate-500">Excel / CSV · Maksimum 10 MB</span><input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={e=>void onFile(e.target.files?.[0]||null)}/></label>{busy&&<p className="mt-3 text-sm text-slate-500">Memproses dan mencocokkan data...</p>}</section>
+   <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="font-semibold text-slate-900">1. Pilih File Fingerprint</h2><p className="mt-1 text-xs text-slate-500">Format .xlsx, .xls, atau .csv · Maksimum 10 MB. Kolom wajib: Departemen, Nama, Lokasi, Jam, Keterangan.</p><label className="mt-4 block max-w-xs text-xs font-medium text-slate-600">Tanggal kerja (wajib apabila kolom Jam hanya berisi HH:MM)<input type="date" value={workDate} onChange={e=>{setWorkDate(e.target.value);setPreview([]);}} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"/></label><label className="mt-4 block max-w-xs text-xs font-medium text-slate-600">Tanggal kerja (wajib apabila kolom Jam hanya berisi HH:MM)<input type="date" value={workDate} onChange={e=>{setWorkDate(e.target.value);setPreview([]);}} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"/></label><label className="mt-4 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center hover:border-emerald-500"><Upload size={25} className="text-emerald-700"/><span className="mt-2 text-sm font-semibold text-slate-800">{file?file.name:"Pilih file dari perangkat"}</span><span className="mt-1 text-xs text-slate-500">Excel / CSV · Maksimum 10 MB</span><input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={e=>void onFile(e.target.files?.[0]||null)}/></label>{busy&&<p className="mt-3 text-sm text-slate-500">Memproses dan mencocokkan data...</p>}</section>
    {preview.length>0&&<section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="flex flex-col justify-between gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center"><div><h2 className="font-semibold text-slate-900">2. Pemeriksaan & Pencocokan</h2><p className="mt-1 text-xs text-slate-500">{ready.length} siap disimpan · {preview.length-ready.length} ditahan untuk pemeriksaan</p></div><div className="flex flex-wrap gap-2"><select value={filter} onChange={e=>setFilter(e.target.value as typeof filter)} className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="ALL">Semua Status</option><option value="MATCHED">Cocok</option><option value="REVIEW">Perlu Diperiksa</option><option value="UNMATCHED">Belum Cocok</option></select><button onClick={()=>void save()} disabled={!ready.length||busy} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50"><Save size={15}/>{busy?"Menyimpan...":"Simpan "+ready.length+" Baris Cocok"}</button></div></div><div className="overflow-x-auto"><table className="w-full min-w-[1100px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-3 py-3">Baris</th><th className="px-3 py-3">Departemen</th><th className="px-3 py-3">Nama dari File</th><th className="px-3 py-3">Lokasi</th><th className="px-3 py-3">Jam</th><th className="px-3 py-3">Hasil Pencocokan</th><th className="px-3 py-3">Status / Koreksi</th></tr></thead><tbody className="divide-y divide-slate-100">{filtered.slice(0,1000).map(r=><tr key={r.sourceLine}><td className="px-3 py-3">{r.sourceLine}</td><td className="px-3 py-3">{r.department}</td><td className="px-3 py-3 font-medium">{r.name}</td><td className="px-3 py-3">{r.location}</td><td className="px-3 py-3">{r.jam}</td><td className="px-3 py-3"><select value={manual[r.sourceLine]??r.employeeId??""} onChange={e=>setManualMatch(r.sourceLine,e.target.value)} className="h-9 max-w-[270px] rounded-lg border border-slate-200 bg-white px-2 text-xs"><option value="">Pilih karyawan jika perlu koreksi</option>{employees.map(e=><option key={e.id} value={e.id}>{e.full_name} · {e.npk} · {e.departments?.name||"Tanpa departemen"}</option>)}</select><p className="mt-1 text-[11px] text-slate-500">{r.employeeName||"Belum dipetakan"} {r.npk?"· "+r.npk:""}</p></td><td className="px-3 py-3"><span className={r.status==="MATCHED"?"font-medium text-emerald-700":r.status==="REVIEW"?"font-medium text-amber-700":"font-medium text-rose-700"}>{r.status==="MATCHED"?"Cocok":r.status==="REVIEW"?"Perlu Diperiksa":"Belum Cocok"}</span><p className="mt-1 max-w-[260px] text-[11px] text-slate-500">{r.reason}</p><input value={notes[r.sourceLine]??""} onChange={e=>setNotes(x=>({...x,[r.sourceLine]:e.target.value}))} placeholder="Catatan koreksi (opsional)" className="mt-1 h-8 w-full rounded-lg border border-slate-200 px-2 text-xs"/></td></tr>)}</tbody></table>{filtered.length>1000&&<p className="p-3 text-xs text-slate-500">Tampilan dibatasi 1.000 baris.</p>}</div><p className="border-t border-slate-100 p-3 text-xs text-slate-500">Baris yang belum cocok atau perlu diperiksa tidak disimpan ke log scan. Pilih karyawan yang benar untuk menyelesaikan pencocokan manual.</p></section>}
   </>}
   {tab==="HISTORY"&&<section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="border-b border-slate-100 p-4 font-semibold">Riwayat Import</div><div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">Nama File</th><th className="p-3">Waktu</th><th className="p-3">Total</th><th className="p-3">Diterima</th><th className="p-3">Ditahan</th><th className="p-3">Status</th><th className="p-3">Detail</th></tr></thead><tbody className="divide-y divide-slate-100">{history.map(h=><tr key={h.id}><td className="p-3">{h.file_name}</td><td className="p-3">{new Date(h.imported_at).toLocaleString("id-ID")}</td><td className="p-3">{h.total_rows}</td><td className="p-3 text-emerald-700">{h.accepted_rows}</td><td className="p-3 text-amber-700">{h.rejected_rows}</td><td className="p-3">{h.status}</td><td className="p-3"><button onClick={()=>void loadCorrections(h.id)} className="text-emerald-700 underline">Lihat koreksi</button></td></tr>)}</tbody></table>{!history.length&&<p className="p-6 text-center text-sm text-slate-500">Belum ada riwayat import.</p>}</div></section>}
