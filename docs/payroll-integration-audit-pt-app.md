@@ -5,9 +5,9 @@
 - Periode: tanggal 29 bulan sebelumnya sampai tanggal 28 bulan berjalan.
 - Pembayaran: tanggal 5 setelah periode berakhir.
 - Lembur: kebijakan perusahaan dengan metode tarif per jam. Nilai tarif nominal dan aturan perhitungan masih menunggu konfirmasi HRD/Manajemen.
-- PPh 21: EXCLUDED dari kalkulasi HRM (ditangani di luar sistem).
+- PPh 21: akan dihitung di HRM setelah total penghasilan bruto ditentukan. Metode dan data wajib pajak per karyawan masih perlu dilengkapi dan diverifikasi sebelum mesin pajak diaktifkan.
 
-Migration `025_company_payroll_policy_baseline.sql` menyimpan kebijakan dasar. Migration `026_confirm_hourly_overtime_method.sql` mencatat metode lembur tarif per jam. Keduanya tidak mengaktifkan kalkulasi payroll dan tidak mengarang tarif nominal atau formula lembur.
+Migration `025_company_payroll_policy_baseline.sql` menyimpan kebijakan dasar, `026_confirm_hourly_overtime_method.sql` mencatat metode lembur tarif per jam, dan `027_confirm_pph21_after_gross.sql` mencatat pilihan PPh 21 dihitung setelah penghasilan bruto. Perubahan konfigurasi ini tidak mengaktifkan mesin payroll atau pajak; tarif lembur, formula gaji, dan parameter pajak tetap harus divalidasi.
 
 ## Audit berdasarkan kode yang diperiksa
 
