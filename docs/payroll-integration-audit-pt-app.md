@@ -43,10 +43,16 @@ Metode yang dipilih adalah tarif per jam. HRD/Manajemen masih harus mengonfirmas
 6. Apakah approved_minutes dari overtime_records merupakan sumber final atau perlu verifikasi tambahan.
 7. Apakah lembur dibayar di payroll periode yang sama atau periode berikutnya.
 
-### C. PPh 21
-- Dikecualikan dari kalkulasi HRM sesuai keputusan saat ini.
-- Perlu ditentukan apakah slip menampilkan baris PPh 21 = 0/tidak ditampilkan, atau menampilkan catatan "dikelola di luar sistem".
-- Jangan menambahkan potongan pajak otomatis.
+### C. PPh 21 — dihitung setelah penghasilan bruto
+1. Konfirmasi status pegawai untuk keperluan pajak (pegawai tetap/tidak tetap) dan masa pajak.
+2. Data NPWP/NIK dan status PTKP/tanggungan per karyawan yang tervalidasi.
+3. Konfirmasi komponen yang termasuk penghasilan bruto kena pajak, termasuk tunjangan, lembur, natura/kenikmatan, serta premi yang dibayar perusahaan bila berlaku.
+4. Konfirmasi metode yang dipakai untuk setiap kategori pegawai dan periode: TER bulanan/harian bila sesuai, serta rekonsiliasi masa pajak terakhir sesuai ketentuan.
+5. Data akumulasi penghasilan dan PPh 21 yang telah dipotong pada tahun berjalan, termasuk penghasilan/potongan pemberi kerja sebelumnya bila relevan.
+6. Perlakuan iuran/pengurang yang diperbolehkan, pembulatan, dan proses bukti potong.
+7. Tentukan apakah HRM hanya menghitung estimasi payroll atau menjadi sumber resmi pemotongan dan bukti potong.
+
+PPh 21 tidak boleh dihitung sebagai persentase tetap dari total gross tanpa parameter pajak yang benar. DJP menjelaskan bahwa untuk pegawai tetap, masa selain masa pajak terakhir menggunakan penghasilan bruto bulanan dikalikan TER bulanan, sedangkan masa pajak terakhir memakai rekonsiliasi pajak setahun dikurangi pemotongan sebelumnya. Rujukan: PMK 168/2023 dan panduan DJP.
 
 ### D. Proses dan otorisasi
 1. Siapa pemeriksa payroll, pemberi persetujuan akhir, dan petugas pencatat pembayaran.
