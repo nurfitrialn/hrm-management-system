@@ -157,7 +157,9 @@ export function AttendanceDaily(){
         const maxExit=shift2?localStamp(nextKey,6,0):localStamp(date,23,59);
         const outScans=allScans.filter(s=>s.direction==="OUT"&&s.stamp>entry&&s.stamp<=maxExit)
           .sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
-        const exit=outScans.length?outScans[outScans.length-1].stamp:null;
+        // Multiple OUT events can include breaks or repeated scans. Keep the first
+        // exit candidate and force HRD review instead of silently taking the last scan.
+        const exit=outScans.length===1?outScans[0].stamp:null;
         const included=allScans.filter(s=>s.stamp>=entry&&s.stamp<=(exit||maxExit));
         const scanCount=inScans.filter(s=>s.stamp<=maxExit).length+outScans.length+unknownScans.filter(s=>s.stamp>=entry&&s.stamp<=(exit||maxExit)).length;
         const workday=new Date(date+"T00:00:00");
@@ -171,12 +173,13 @@ export function AttendanceDaily(){
         const cap=dow===6?rule.saturday:rule.weekday;
         const elapsed=exit?Math.max(0,Math.round((exit.getTime()-entry.getTime())/60000)):0;
         const effective=exit?Math.max(0,Math.min(cap,elapsed-rule.breakMinutes)):0;
-        const needsReview=!exit||scanCount!==2||inScans.length>1||unknownScans.length>0;
+        const needsReview=!exit||scanCount!==2||inScans.length>1||outScans.length!==1||unknownScans.length>0;
         const notes=[
           "Draft dari fingerprint Solution ("+shift+").",
           "Masuk: scan IN pertama; pulang: scan OUT terakhir setelah masuk.",
           "Jumlah scan terkait: "+scanCount+".",
-          scanCount>2?"Terdapat scan tambahan; scan tengah tidak dihitung sebagai istirahat.":null,
+          scanCount>2?"Terdapat scan tambahan; sistem tidak mengambil scan pulang terakhir secara otomatis.":null,
+          outScans.length>1?"Terdapat beberapa scan keluar; jam pulang perlu dipilih HRD.":null,
           inScans.length>1?"Terdapat lebih dari satu scan masuk.":null,
           unknownScans.length?"Terdapat scan dengan keterangan tidak dikenali.":null,
           !exit?"Scan pulang belum ditemukan dalam rentang shift.":null,
