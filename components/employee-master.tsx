@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
   Search, Plus, RefreshCw, Pencil, X, Save, Users, UserCheck,
-  UserX, FileSpreadsheet, Download, AlertCircle, CheckCircle2
+  UserX, FileSpreadsheet, Download, AlertCircle, CheckCircle2, Upload
 } from "lucide-react";
 
 type Employee = {
@@ -15,6 +15,7 @@ type Employee = {
   departments?: { name: string }[] | null; positions?: { name: string }[] | null;
 };
 type Lookup = { id: string; name: string };
+type ImportRow={line:number;npk:string;full_name:string;email:string;phone:string;department:string;position:string;employment_type:string;employment_status:Employee["employment_status"];join_date:string;end_date:string;department_id:string|null;position_id:string|null;issue:string};
 type Draft = {
   npk:string; full_name:string; email:string; phone:string; department_id:string;
   position_id:string; employment_type:string; employment_status:Employee["employment_status"];
@@ -36,6 +37,10 @@ export function EmployeeMaster() {
   const [saving,setSaving]=useState(false);
   const [editingId,setEditingId]=useState<string|null>(null);
   const [draft,setDraft]=useState<Draft>(emptyDraft());
+  const [importFile,setImportFile]=useState<File|null>(null);
+  const [importRows,setImportRows]=useState<ImportRow[]>([]);
+  const [importing,setImporting]=useState(false);
+  const [importMessage,setImportMessage]=useState("");
 
   async function load() {
     setLoading(true);setError("");setNotice("");
@@ -96,6 +101,79 @@ export function EmployeeMaster() {
     finally{setSaving(false);}
   }
 
+  function parseImportCsv(text:string){
+    const lines=text.replace(/^\\uFEFF/,"").split(/\\r?\\n/).filter(line=>line.trim());
+    if(lines.length<2)throw new Error("File tidak memiliki baris data.");
+    const delimiter=(lines[0].match(/;/g)||[]).length>(lines[0].match(/,/g)||[]).length?";":",";
+    const parse=(line:string)=>{const values:string[]=[];let current="",quoted=false;for(let i=0;i<line.length;i++){const ch=line[i];if(ch==='"'){if(quoted&&line[i+1]==='"'){current+='"';i++;}else quoted=!quoted;}else if(ch===delimiter&&!quoted){values.push(current.trim());current="";}else current+=ch;}values.push(current.trim());return values;};
+    const normalize=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,"");
+    const headers=parse(lines[0]).map(normalize);
+    const aliases=[["npk","nomorpokok"],["namalengkap","nama","fullname"],["email"],["telepon","nomortelepon","phone"],["departemen","department"],["jabatan","position"],["jenispenggajian","employmenttype"],["status","statuskaryawan"],["tanggalmasuk","joindate"],["tanggalakhir","tanggalakhickerja","enddate"]];
+    const indexes=aliases.map(a=>headers.findIndex(h=>a.includes(h)));
+    if(indexes.slice(0,2).some(i=>i<0))throw new Error("Kolom wajib minimal: NPK dan Nama Lengkap. Unduh template untuk format lengkap.");
+    const get=(cells:string[],i:number)=>i<0?"":(cells[i]||"").trim();
+    return lines.slice(1).map((line,index)=>{const cells=parse(line);return {line:index+2,npk:get(cells,indexes[0]).toUpperCase(),full_name:get(cells,indexes[1]),email:get(cells,indexes[2]),phone:get(cells,indexes[3]),department:get(cells,indexes[4]),position:get(cells,indexes[5]),employment_type:get(cells,indexes[6]).toUpperCase(),employment_status:get(cells,indexes[7]).toUpperCase(),join_date:get(cells,indexes[8]),end_date:get(cells,indexes[9])};});
+  }
+  function downloadImportTemplate(){
+    const headers=["NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Jenis Penggajian","Status","Tanggal Masuk","Tanggal Akhir"];
+    const sample=["APP001","Contoh Nama","nama@email.com","08123456789","FINISHING","OPERATOR","DAILY","ACTIVE","2026-01-01",""];
+    const csv="\\uFEFF"+[headers,sample].map(row=>row.map(v=>'"'+v.replace(/"/g,'""')+'"').join(",")).join("\\r\\n");
+    const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="template-import-data-karyawan.csv";a.click();URL.revokeObjectURL(url);
+  }
+  async function previewImport(file:File|null){
+    setImportFile(file);setImportRows([]);setImportMessage("");setError("");if(!file)return;
+    if(file.size>5*1024*1024){setImportMessage("Ukuran file maksimal 5 MB.");return;}
+    try{
+      let parsed:Array<{line:number;npk:string;full_name:string;email:string;phone:string;department:string;position:string;employment_type:string;employment_status:string;join_date:string;end_date:string}>;
+      if(/\\.csv$/i.test(file.name))parsed=parseImportCsv(await file.text());
+      else{
+        if(!/\\.(xlsx|xls)$/i.test(file.name))throw new Error("Gunakan file .xlsx, .xls, atau .csv.");
+        const XLSX=await import("xlsx");
+        const workbook=XLSX.read(new Uint8Array(await file.arrayBuffer()),{type:"array",cellDates:false});
+        const sheet=workbook.Sheets[workbook.SheetNames[0]];if(!sheet)throw new Error("Worksheet tidak ditemukan.");
+        const matrix=XLSX.utils.sheet_to_json<unknown[]>(sheet,{header:1,defval:"",raw:false});
+        if(matrix.length<2)throw new Error("File tidak memiliki baris data.");
+        parsed=parseImportCsv(matrix.map(row=>(row as unknown[]).map(v=>String(v??"").replace(/"/g,'""')).map(v=>v.includes(",")?'"'+v+'"':v).join(",")).join("\\n"));
+      }
+      const deptMap=new Map(departments.map(d=>[d.name.toLowerCase(),d.id]));
+      const posMap=new Map(positions.map(p=>[p.name.toLowerCase(),p.id]));
+      const existingNpk=new Set(rows.map(r=>r.npk.toUpperCase()));
+      const seen=new Set<string>();
+      const mapped=parsed.map(r=>{
+        const department_id=deptMap.get(r.department.toLowerCase())||null;
+        const position_id=posMap.get(r.position.toLowerCase())||null;
+        const status=(r.employment_status||"ACTIVE") as Employee["employment_status"];
+        const validStatus=["ACTIVE","INACTIVE","RESIGNED","CONTRACT_ENDED"].includes(status);
+        const validType=["DAILY","MONTHLY"].includes(r.employment_type||"DAILY");
+        const dateOk=/^\\d{4}-\\d{2}-\\d{2}$/.test(r.join_date)&&!Number.isNaN(new Date(r.join_date+"T00:00:00").getTime());
+        const issues:string[]=[];
+        if(!r.npk)issues.push("NPK wajib");else if(existingNpk.has(r.npk)||seen.has(r.npk))issues.push("NPK duplikat");
+        if(!r.full_name)issues.push("Nama wajib");
+        if(!department_id)issues.push("Departemen tidak ditemukan");
+        if(!position_id)issues.push("Jabatan tidak ditemukan");
+        if(!dateOk)issues.push("Tanggal masuk wajib format YYYY-MM-DD");
+        if(!validStatus)issues.push("Status tidak valid");
+        if(!validType)issues.push("Jenis penggajian harus DAILY/MONTHLY");
+        if(["INACTIVE","RESIGNED","CONTRACT_ENDED"].includes(status)&&!r.end_date)issues.push("Tanggal akhir wajib untuk status nonaktif");
+        if(r.end_date&&r.join_date&&r.end_date<r.join_date)issues.push("Tanggal akhir sebelum tanggal masuk");
+        if(r.npk)seen.add(r.npk);
+        return {...r,employment_type:r.employment_type||"DAILY",employment_status:validStatus?status:"ACTIVE",department_id,position_id,issue:issues.join("; ")};
+      });
+      setImportRows(mapped);setImportMessage(mapped.filter(r=>!r.issue).length+" baris siap diimpor; "+mapped.filter(r=>r.issue).length+" baris perlu diperbaiki.");
+    }catch(e){setImportMessage(e instanceof Error?e.message:"File gagal dibaca.");}
+  }
+  async function saveImport(){
+    const ready=importRows.filter(r=>!r.issue);if(!ready.length)return;
+    setImporting(true);setImportMessage("");
+    try{
+      const db=createClient();const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
+      const payload=ready.map(r=>({npk:r.npk,full_name:r.full_name,email:r.email||null,phone:r.phone||null,department_id:r.department_id,position_id:r.position_id,employment_type:r.employment_type,employment_status:r.employment_status,join_date:r.join_date,end_date:r.end_date||null}));
+      const {error:e}=await db.from("employees").insert(payload);if(e)throw e;
+      setImportMessage(ready.length+" karyawan berhasil diimpor.");setImportFile(null);setImportRows([]);await load();
+    }catch(e){setImportMessage(e instanceof Error?e.message:"Import gagal disimpan.");}
+    finally{setImporting(false);}
+  }
+
   function exportCsv(){
     const header=["NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Jenis Penggajian","Status","Tanggal Masuk","Tanggal Akhir"];
     const lines=filtered.map(r=>[r.npk,r.full_name,r.email||"",r.phone||"",r.departments?.[0]?.name||"",r.positions?.[0]?.name||"",r.employment_type||"",statusLabels[r.employment_status],r.join_date,r.end_date||""].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(","));
@@ -110,9 +188,9 @@ export function EmployeeMaster() {
   const label="block text-xs font-medium text-slate-600";
 
   return <div className="space-y-6">
-    <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">PEOPLE MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Data Karyawan</h1><p className="mt-2 text-sm text-slate-500">Kelola master data, status kerja, dan informasi dasar karyawan.</p></div><div className="flex flex-wrap gap-2"><button onClick={exportCsv} disabled={!filtered.length} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 disabled:opacity-40"><Download size={16}/> Ekspor CSV</button><button onClick={openNew} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white hover:bg-[#124d37]"><Plus size={16}/> Tambah Karyawan</button></div></div>
+    <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">PEOPLE MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Data Karyawan</h1><p className="mt-2 text-sm text-slate-500">Kelola master data, status kerja, dan informasi dasar karyawan.</p></div><div className="flex flex-wrap gap-2"><button onClick={downloadImportTemplate} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700"><Download size={16}/> Template Import</button><label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700"><Upload size={16}/> Import Excel/CSV<input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={e=>void previewImport(e.target.files?.[0]||null)}/></label><button onClick={exportCsv} disabled={!filtered.length} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 disabled:opacity-40"><Download size={16}/> Ekspor CSV</button><button onClick={openNew} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white hover:bg-[#124d37]"><Plus size={16}/> Tambah Karyawan</button></div></div>
 
-    <div className="grid gap-3 sm:grid-cols-3"><div className="rounded-2xl border border-slate-200 bg-white p-4"><div className="flex items-center gap-2 text-sm text-slate-500"><Users size={17}/> Total Karyawan</div><p className="mt-2 text-2xl font-semibold text-slate-900">{loading?"—":rows.length}</p></div><div className="rounded-2xl border border-slate-200 bg-white p-4"><div className="flex items-center gap-2 text-sm text-emerald-700"><UserCheck size={17}/> Karyawan Aktif</div><p className="mt-2 text-2xl font-semibold text-slate-900">{loading?"—":activeCount}</p></div><div className="rounded-2xl border border-slate-200 bg-white p-4"><div className="flex items-center gap-2 text-sm text-slate-500"><UserX size={17}/> Tidak Aktif / Keluar</div><p className="mt-2 text-2xl font-semibold text-slate-900">{loading?"—":inactiveCount}</p></div></div>
+    {importFile&&<section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex items-center justify-between gap-2"><div><h2 className="font-semibold text-slate-900">Pratinjau Import Karyawan</h2><p className="mt-1 text-xs text-slate-500">{importFile.name} · {importRows.length} baris</p></div><button onClick={()=>{setImportFile(null);setImportRows([]);setImportMessage("");}} className="rounded-lg p-2 text-slate-400"><X size={17}/></button></div>{importMessage&&<p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{importMessage}</p>}{importRows.length>0&&<><div className="mt-3 max-h-[360px] overflow-auto"><table className="w-full min-w-[900px] text-left text-xs"><thead className="sticky top-0 bg-slate-50 text-slate-500"><tr><th className="p-2">Baris</th><th className="p-2">NPK</th><th className="p-2">Nama</th><th className="p-2">Departemen</th><th className="p-2">Jabatan</th><th className="p-2">Jenis Gaji</th><th className="p-2">Status</th><th className="p-2">Validasi</th></tr></thead><tbody>{importRows.map(r=><tr key={r.line} className="border-b border-slate-100"><td className="p-2">{r.line}</td><td className="p-2">{r.npk}</td><td className="p-2">{r.full_name}</td><td className="p-2">{r.department||"—"}</td><td className="p-2">{r.position||"—"}</td><td className="p-2">{r.employment_type||"DAILY"}</td><td className="p-2">{r.employment_status||"ACTIVE"}</td><td className={"p-2 "+(r.issue?"text-rose-700":"text-emerald-700")}>{r.issue||"Siap"}</td></tr>)}</tbody></table></div><div className="mt-3 flex justify-end"><button onClick={()=>void saveImport()} disabled={importing||!importRows.some(r=>!r.issue)} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{importing?"Menyimpan...":"Impor "+importRows.filter(r=>!r.issue).length+" Karyawan"}</button></div></>}</section>}<div className="grid gap-3 sm:grid-cols-3"><div className="rounded-2xl border border-slate-200 bg-white p-4"><div className="flex items-center gap-2 text-sm text-slate-500"><Users size={17}/> Total Karyawan</div><p className="mt-2 text-2xl font-semibold text-slate-900">{loading?"—":rows.length}</p></div><div className="rounded-2xl border border-slate-200 bg-white p-4"><div className="flex items-center gap-2 text-sm text-emerald-700"><UserCheck size={17}/> Karyawan Aktif</div><p className="mt-2 text-2xl font-semibold text-slate-900">{loading?"—":activeCount}</p></div><div className="rounded-2xl border border-slate-200 bg-white p-4"><div className="flex items-center gap-2 text-sm text-slate-500"><UserX size={17}/> Tidak Aktif / Keluar</div><p className="mt-2 text-2xl font-semibold text-slate-900">{loading?"—":inactiveCount}</p></div></div>
 
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex flex-col gap-3 lg:flex-row"><div className="relative flex-1"><Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Cari NPK, nama, departemen, atau jabatan..." className="h-10 w-full rounded-xl border border-slate-200 pl-10 pr-3 text-sm outline-none focus:border-emerald-600"/></div><select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)} className="h-10 rounded-xl border border-slate-200 px-3 text-sm"><option value="ALL">Semua Status</option><option value="ACTIVE">Aktif</option><option value="INACTIVE">Tidak Aktif</option><option value="RESIGNED">Resign</option><option value="CONTRACT_ENDED">Kontrak Berakhir</option></select><button onClick={()=>void load()} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 text-sm text-slate-600"><RefreshCw size={15}/> Muat Ulang</button></div></div>
 
