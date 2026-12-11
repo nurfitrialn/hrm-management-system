@@ -170,7 +170,7 @@ export function FingerprintImport(){
     rows=raw.map((r,i)=>{
       const get=(index:number)=>index<0?"":String(r[keys[index]]??"");
       const statusText=get(indexes[4]);const ns=norm(statusText);
-      const direction=ns.includes("masuk")||ns==="cin"?"IN":ns.includes("keluar")||ns==="cout"?"OUT":"UNKNOWN";
+      const direction:RawRow["direction"]=ns.includes("masuk")||ns==="cin"?"IN":ns.includes("keluar")||ns==="cout"?"OUT":"UNKNOWN";
       return {sourceLine:i+2,department:get(indexes[0]),name:get(indexes[1]),deviceId:get(indexes[2]),jam:get(indexes[3]),statusText,locationId:get(indexes[5]),pin:get(indexes[6]),workCode:get(indexes[7]),verifyCode:get(indexes[8]),cardNo:get(indexes[9]),direction,scanAt:null};
     });
    }
