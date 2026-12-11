@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { CalendarDays, RefreshCw, CheckCircle2, XCircle, Clock3, AlertCircle, Eye, Plus, Upload, FileText } from "lucide-react";
+import { CalendarDays, RefreshCw, CheckCircle2, XCircle, Clock3, AlertCircle, Eye, Plus, Upload, FileText, Trash2 } from "lucide-react";
 
 type LeaveStatus = "SUBMITTED" | "APPROVED" | "REJECTED" | "CANCELLED";
 type Employee = { id: string; npk: string; full_name: string; employment_status: string };
@@ -156,6 +156,19 @@ export function LeaveManagement() {
     finally { setBusyId(""); }
   }
 
+  async function deleteLeaveRequest(row:LeaveRequest){
+    if(row.status==="APPROVED"){setError("Permohonan cuti yang sudah disetujui tidak dapat dihapus dari daftar. Periksa koreksi ke HRD.");return;}
+    if(!window.confirm("Hapus permohonan "+(row.employee?.full_name||"karyawan")+" tanggal "+dateLabel(row.start_date)+"–"+dateLabel(row.end_date)+"?"))return;
+    setBusyId(row.id);setError("");setNotice("");
+    try{
+      const db=createClient();const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
+      const {data:profile,error:profileError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(profileError)throw profileError;
+      if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Akses ditolak.");
+      const {error:deleteError}=await db.from("leave_requests").delete().eq("id",row.id).in("status",["SUBMITTED","REJECTED","CANCELLED"]);if(deleteError)throw deleteError;
+      setSelected(null);setNotice("Permohonan cuti/izin berhasil dihapus.");await load();
+    }catch(e){setError(errorText(e));}finally{setBusyId("");}
+  }
+
   const field = "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-emerald-600";
   const label = "mb-1.5 block text-xs font-medium text-slate-600";
   return <div className="space-y-6">
@@ -171,10 +184,10 @@ export function LeaveManagement() {
     <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex flex-col gap-3 md:flex-row"><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari NPK, nama karyawan, atau jenis cuti..." className={field + " min-w-0 flex-1"}/><select value={filter} onChange={e => setFilter(e.target.value as Filter)} className={field}><option value="SUBMITTED">Menunggu Persetujuan</option><option value="APPROVED">Disetujui</option><option value="REJECTED">Ditolak</option><option value="CANCELLED">Dibatalkan</option><option value="ALL">Semua Status</option></select></div></section>
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Daftar Permohonan</h2><p className="mt-1 text-xs text-slate-500">Menampilkan {filtered.length} dari {rows.length} permohonan.</p></div>
-      <div className="overflow-x-auto"><table className="w-full min-w-[950px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">Karyawan</th><th className="px-4 py-3">Jenis</th><th className="px-4 py-3">Tanggal</th><th className="px-4 py-3">Durasi</th><th className="px-4 py-3">Dibayar</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Detail</th></tr></thead><tbody className="divide-y divide-slate-100">
+      <div className="overflow-x-auto"><table className="w-full min-w-[950px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">Karyawan</th><th className="px-4 py-3">Jenis</th><th className="px-4 py-3">Tanggal</th><th className="px-4 py-3">Durasi</th><th className="px-4 py-3">Dibayar</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">
         {loading ? <tr><td colSpan={7} className="px-4 py-12 text-center text-slate-500">Memuat permohonan...</td></tr> : filtered.length === 0 ? <tr><td colSpan={7} className="px-4 py-12 text-center text-slate-500">Belum ada catatan permohonan. Gunakan tombol Input Pengajuan Cuti untuk mencatat formulir kertas.</td></tr> : filtered.map(row => <tr key={row.id} className="hover:bg-slate-50">
           <td className="px-4 py-3"><p className="font-medium text-slate-800">{row.employee?.full_name || "Karyawan"}</p><p className="text-xs text-slate-400">{row.employee?.npk || "—"}</p></td><td className="px-4 py-3 text-slate-700">{row.leave_type?.name || "Jenis tidak ditemukan"}</td><td className="px-4 py-3 text-slate-600">{dateLabel(row.start_date)} – {dateLabel(row.end_date)}</td><td className="px-4 py-3 text-slate-600">{row.requested_days} hari</td><td className="px-4 py-3 text-slate-600">{row.is_paid ? "Ya" : "Tidak"}</td>
-          <td className="px-4 py-3"><span className={"rounded-full px-2.5 py-1 text-xs font-medium " + (row.status === "APPROVED" ? "bg-emerald-50 text-emerald-700" : row.status === "REJECTED" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700")}>{labels[row.status]}</span></td><td className="px-4 py-3 text-right"><button onClick={() => { setSelected(row); setDecisionNote(""); }} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600"><Eye size={14}/> Tinjau</button></td></tr>)}
+          <td className="px-4 py-3"><span className={"rounded-full px-2.5 py-1 text-xs font-medium " + (row.status === "APPROVED" ? "bg-emerald-50 text-emerald-700" : row.status === "REJECTED" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700")}>{labels[row.status]}</span></td><td className="px-4 py-3 text-right"><div className="inline-flex gap-1"><button onClick={() => { setSelected(row); setDecisionNote(""); }} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600"><Eye size={14}/> Tinjau</button><button onClick={() => void deleteLeaveRequest(row)} disabled={!!busyId||row.status==="APPROVED"} title={row.status==="APPROVED"?"Permohonan disetujui tidak dapat dihapus":"Hapus permohonan"} className="rounded-lg border border-rose-200 p-1.5 text-rose-700 disabled:opacity-30"><Trash2 size={14}/></button></div></td></tr>)}
       </tbody></table></div>
     </section>
     {formOpen && <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><form onSubmit={createRequest} className="my-6 w-full max-w-2xl rounded-2xl bg-white shadow-2xl">
