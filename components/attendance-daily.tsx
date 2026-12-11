@@ -83,7 +83,6 @@ export function AttendanceDaily(){
   type DraftLog={employee_id:string;npk:string;name:string;attendance_date:string;check_in:string|null;check_out:string|null;status:string;notes:string;logs:number;late_minutes:number;effective_work_minutes:number;shift:string;review:boolean};
   const [draftLogs,setDraftLogs]=useState<DraftLog[]>([]);
   const [draftRange,setDraftRange]=useState<{from:string;to:string}|null>(null);
-  const [draftRange,setDraftRange]=useState<{from:string;to:string}|null>(null);
   const [generating,setGenerating]=useState(false);
   const [generationSummary,setGenerationSummary]=useState("");
   function localStamp(day:string,hour:number,minute:number){
