@@ -1,5 +1,7 @@
 -- Stage 1: managed mapping between Solution fingerprint IDs and HRM employees.
 -- Never assume a device ID is an NPK. HRD must explicitly map each device user ID.
+create extension if not exists btree_gist;
+
 create table if not exists public.fingerprint_employee_mappings (
   id uuid primary key default gen_random_uuid(),
   source_device text not null default 'SOLUTION',
@@ -16,12 +18,22 @@ create table if not exists public.fingerprint_employee_mappings (
   check (effective_to is null or effective_to >= effective_from)
 );
 
-create unique index if not exists uq_fingerprint_mapping_active_device
-  on public.fingerprint_employee_mappings(source_device, device_user_id)
-  where is_active = true and effective_to is null;
+-- Prevent overlapping effective periods for the same device ID at database level.
+-- Inclusive date ranges are represented as [effective_from, effective_to + 1 day).
+alter table public.fingerprint_employee_mappings
+  add constraint fingerprint_mapping_no_overlapping_device_periods
+  exclude using gist (
+    source_device with =,
+    device_user_id with =,
+    daterange(effective_from, effective_to + 1, '[)') with &&
+  )
+  deferrable initially immediate;
 
 create index if not exists idx_fingerprint_mapping_employee
   on public.fingerprint_employee_mappings(employee_id, effective_from desc);
+
+create index if not exists idx_fingerprint_mapping_device_period
+  on public.fingerprint_employee_mappings(source_device, device_user_id, effective_from, effective_to);
 
 alter table public.fingerprint_employee_mappings enable row level security;
 grant select, insert, update, delete on public.fingerprint_employee_mappings to authenticated;
