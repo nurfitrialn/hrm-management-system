@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { Clock3, RefreshCw, CheckCircle2, XCircle, AlertCircle, Eye, Plus, Search } from "lucide-react";
+import { Clock3, RefreshCw, CheckCircle2, XCircle, AlertCircle, Eye, Plus, Search, Trash2 } from "lucide-react";
 
 type Status = "SUBMITTED" | "APPROVED" | "REJECTED" | "PAID";
 type Employee = { id: string; npk: string; full_name: string };
@@ -130,6 +130,18 @@ export function OvertimeManagement() {
     } catch (e) { setError(errText(e)); }
     finally { setBusy(""); }
   }
+  async function deleteOvertime(row:Overtime){
+    if(row.status==="PAID"){setError("Catatan lembur yang sudah dibayar tidak dapat dihapus.");return;}
+    if(!window.confirm("Hapus catatan lembur "+(row.employee?.full_name||"karyawan")+" tanggal "+dayLabel(row.work_date)+"?"))return;
+    setBusy(row.id);setError("");setNotice("");
+    try{
+      const db=createClient();const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
+      const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(pError)throw pError;
+      if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Akses ditolak.");
+      const {error:delError}=await db.from("overtime_records").delete().eq("id",row.id).neq("status","PAID");if(delError)throw delError;
+      setSelected(null);setNotice("Catatan lembur berhasil dihapus.");await load();
+    }catch(e){setError(errText(e));}finally{setBusy("");}
+  }
   async function markPaid(row: Overtime) {
     setBusy(row.id); setError(""); setNotice("");
     try {
@@ -162,7 +174,7 @@ export function OvertimeManagement() {
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Daftar Lembur</h2><p className="mt-1 text-xs text-slate-500">Menampilkan {filtered.length} dari {rows.length} catatan.</p></div>
       <div className="overflow-x-auto"><table className="w-full min-w-[980px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">Karyawan</th><th className="px-4 py-3">Tanggal</th><th className="px-4 py-3">Jam</th><th className="px-4 py-3">Durasi disetujui</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">
-        {loading ? <tr><td colSpan={6} className="px-4 py-12 text-center text-slate-500">Memuat data...</td></tr> : filtered.length === 0 ? <tr><td colSpan={6} className="px-4 py-12 text-center text-slate-500">Belum ada catatan lembur. Gunakan Input Lembur untuk mencatat formulir manual.</td></tr> : filtered.map(row => <tr key={row.id}><td className="px-4 py-3"><p className="font-medium text-slate-800">{row.employee?.full_name || "Karyawan"}</p><p className="text-xs text-slate-400">{row.employee?.npk || "—"}</p></td><td className="px-4 py-3">{dayLabel(row.work_date)}</td><td className="px-4 py-3">{timeLabel(row.start_at)} – {timeLabel(row.end_at)}</td><td className="px-4 py-3">{row.approved_minutes ? row.approved_minutes + " menit" : "—"}</td><td className="px-4 py-3"><span className={"rounded-full px-2.5 py-1 text-xs " + (row.status === "APPROVED" ? "bg-emerald-50 text-emerald-700" : row.status === "REJECTED" ? "bg-rose-50 text-rose-700" : row.status === "PAID" ? "bg-sky-50 text-sky-700" : "bg-amber-50 text-amber-700")}>{labels[row.status]}</span></td><td className="px-4 py-3 text-right"><button onClick={() => { setSelected(row); setDecisionNote(""); }} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs">Detail</button>{row.status === "APPROVED" && <button onClick={() => void markPaid(row)} disabled={!!busy} className="ml-2 rounded-lg border border-sky-200 px-3 py-1.5 text-xs text-sky-700">{busy === row.id ? "..." : "Tandai Dibayar"}</button>}</td></tr>)}
+        {loading ? <tr><td colSpan={6} className="px-4 py-12 text-center text-slate-500">Memuat data...</td></tr> : filtered.length === 0 ? <tr><td colSpan={6} className="px-4 py-12 text-center text-slate-500">Belum ada catatan lembur. Gunakan Input Lembur untuk mencatat formulir manual.</td></tr> : filtered.map(row => <tr key={row.id}><td className="px-4 py-3"><p className="font-medium text-slate-800">{row.employee?.full_name || "Karyawan"}</p><p className="text-xs text-slate-400">{row.employee?.npk || "—"}</p></td><td className="px-4 py-3">{dayLabel(row.work_date)}</td><td className="px-4 py-3">{timeLabel(row.start_at)} – {timeLabel(row.end_at)}</td><td className="px-4 py-3">{row.approved_minutes ? row.approved_minutes + " menit" : "—"}</td><td className="px-4 py-3"><span className={"rounded-full px-2.5 py-1 text-xs " + (row.status === "APPROVED" ? "bg-emerald-50 text-emerald-700" : row.status === "REJECTED" ? "bg-rose-50 text-rose-700" : row.status === "PAID" ? "bg-sky-50 text-sky-700" : "bg-amber-50 text-amber-700")}>{labels[row.status]}</span></td><td className="px-4 py-3 text-right"><button onClick={() => { setSelected(row); setDecisionNote(""); }} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs">Detail</button>{row.status === "APPROVED" && <button onClick={() => void markPaid(row)} disabled={!!busy} className="ml-2 rounded-lg border border-sky-200 px-3 py-1.5 text-xs text-sky-700">{busy === row.id ? "..." : "Tandai Dibayar"}</button>}<button onClick={() => void deleteOvertime(row)} disabled={!!busy||row.status==="PAID"} title="Hapus catatan lembur" className="ml-2 inline-flex items-center rounded-lg border border-rose-200 p-1.5 text-rose-700 disabled:opacity-30"><Trash2 size={14}/></button></td></tr>)}
       </tbody></table></div>
     </section>
     {formOpen && <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><form onSubmit={createRecord} className="my-6 w-full max-w-xl rounded-2xl bg-white shadow-2xl">
