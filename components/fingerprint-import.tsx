@@ -32,7 +32,7 @@ function csvRows(text:string){
   const get=(cells:string[],i:number)=>i<0?"":(cells[i]||"").trim();
   return lines.slice(1).map((line,i)=>{
     const cells=parse(line);const statusText=get(cells,indexes[4]);const ns=norm(statusText);
-    const direction=ns.includes("masuk")||ns==="cin"?"IN":ns.includes("keluar")||ns==="cout"?"OUT":"UNKNOWN";
+    const direction:RawRow["direction"]=ns.includes("masuk")||ns==="cin"?"IN":ns.includes("keluar")||ns==="cout"?"OUT":"UNKNOWN";
     return {sourceLine:i+2,department:get(cells,indexes[0]),name:get(cells,indexes[1]),deviceId:get(cells,indexes[2]),jam:get(cells,indexes[3]),statusText,locationId:get(cells,indexes[5]),pin:get(cells,indexes[6]),workCode:get(cells,indexes[7]),verifyCode:get(cells,indexes[8]),cardNo:get(cells,indexes[9]),direction,scanAt:null};
   });
 }
