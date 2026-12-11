@@ -143,7 +143,7 @@ export function FingerprintImport(){
   return rows.map(r=>{
    const timestamp=parseJam(r.jam,workDate);
    const day=(timestamp||new Date().toISOString()).slice(0,10);
-   const mapped=machineMappings.filter(m=>m.device_user_id.trim()===r.deviceId.trim()&&m.is_active&&m.effective_from<=day&&(!m.effective_to||m.effective_to>=day));
+   const mapped=machineMappings.filter(m=>m.device_user_id.trim()===r.deviceId.trim()&&m.effective_from<=day&&(!m.effective_to||m.effective_to>=day));
    const mappedEmployee=mapped.length===1?employees.find(e=>e.id===mapped[0].employee_id):undefined;
    const fullCandidates=employees.filter(e=>exactName(e.full_name)===exactName(r.name));
    const candidates=fullCandidates.length?fullCandidates:employees.filter(e=>norm(e.full_name).startsWith(norm(r.name)+" "));
