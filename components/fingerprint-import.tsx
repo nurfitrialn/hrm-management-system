@@ -133,7 +133,8 @@ export function FingerprintImport(){
    if(e.error)throw e.error;if(h.error)throw h.error;
    if(m.error)throw new Error("Pemetaan ID mesin belum tersedia. Jalankan migration 028_fingerprint_employee_mappings.sql. Detail: "+m.error.message);
    setEmployees((e.data||[]) as unknown as Employee[]);setHistory((h.data||[]) as ImportHistory[]);
-   setMachineMappings((m.data||[]) as MachineMapping[]);
+   const mappingRows=(m.data||[]) as Array<Omit<MachineMapping,"employee">&{employee?:MachineMapping["employee"]|NonNullable<MachineMapping["employee"]>[]|null}>;
+    setMachineMappings(mappingRows.map(row=>({...row,employee:Array.isArray(row.employee)?row.employee[0]||null:row.employee||null})));
    if(c.error){setCorrections([]);setNotice("Tabel riwayat koreksi belum tersedia. Terapkan migration 012 di Supabase SQL Editor.");}else setCorrections((c.data||[]) as Correction[]);
   }catch(e){setError(errMsg(e));}finally{setLoading(false);}
  }
