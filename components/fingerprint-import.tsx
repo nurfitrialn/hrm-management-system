@@ -45,11 +45,11 @@ function parseJam(jam:string,workDate:string):string|null{
     return value.toISOString();
   };
   // Solution export: dd/mm/yyyy HH.MM.SS (also accept HH:MM:SS).
-  const dateMatch=s.match(/^(\\d{1,2})[\\/-](\\d{1,2})[\\/-](\\d{4})\\s+(\\d{1,2})[.:](\\d{2})(?:[.:](\\d{2}))?$/);
+  const dateMatch=s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})\s+(\d{1,2})[.:](\d{2})(?:[.:](\d{2}))?$/);
   if(dateMatch)return localDateTime(+dateMatch[3],+dateMatch[2],+dateMatch[1],+dateMatch[4],+dateMatch[5],+(dateMatch[6]||0));
-  const isoMatch=s.match(/^(\\d{4})-(\\d{1,2})-(\\d{1,2})[ T](\\d{1,2})[.:](\\d{2})(?:[.:](\\d{2}))?$/);
+  const isoMatch=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2})[.:](\d{2})(?:[.:](\d{2}))?$/);
   if(isoMatch)return localDateTime(+isoMatch[1],+isoMatch[2],+isoMatch[3],+isoMatch[4],+isoMatch[5],+(isoMatch[6]||0));
-  const timeMatch=s.match(/^(\\d{1,2})[.:]([0-5]\\d)(?:[.:]([0-5]\\d))?$/);
+  const timeMatch=s.match(/^(\d{1,2})[.:]([0-5]\d)(?:[.:]([0-5]\d))?$/);
   if(!timeMatch||!workDate)return null;
   const [year,month,day]=workDate.split("-").map(Number);
   return localDateTime(year,month,day,+timeMatch[1],+timeMatch[2],+(timeMatch[3]||0));
