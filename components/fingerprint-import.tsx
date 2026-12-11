@@ -225,6 +225,11 @@ export function FingerprintImport(){
   setBusy(true);setError("");setNotice("");
   try{
    const db=createClient();const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
+   const {data:existingMappings,error:checkError}=await db.from("fingerprint_employee_mappings").select("id,effective_from,effective_to").eq("source_device","SOLUTION").eq("device_user_id",deviceId);
+   if(checkError)throw checkError;
+   const endLimit=mappingEnd||"9999-12-31";
+   const overlaps=(existingMappings||[]).some(row=>row.id!==mappingId&&row.effective_from<=endLimit&&(!row.effective_to||row.effective_to>=mappingStart));
+   if(overlaps)throw new Error("Rentang tanggal No.ID ini bertumpang tindih dengan pemetaan yang sudah ada. Periksa tanggal mulai dan tanggal akhir agar satu No.ID hanya terhubung ke satu karyawan pada tanggal yang sama.");
    const payload={source_device:"SOLUTION",device_user_id:deviceId,employee_id:mappingEmployeeId,effective_from:mappingStart,effective_to:mappingEnd||null,is_active:!mappingEnd,notes:mappingNotes.trim()||null,created_by:user.id,updated_at:new Date().toISOString()};
    if(mappingId){
     const {error:e}=await db.from("fingerprint_employee_mappings").update({device_user_id:deviceId,employee_id:mappingEmployeeId,effective_from:mappingStart,effective_to:mappingEnd||null,is_active:!mappingEnd,notes:mappingNotes.trim()||null,updated_at:new Date().toISOString()}).eq("id",mappingId);
