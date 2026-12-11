@@ -28,7 +28,8 @@ export function AttendanceDaily(){
   const [employees,setEmployees]=useState<Employee[]>([]);
   const [departments,setDepartments]=useState<Lookup[]>([]);
   const [positions,setPositions]=useState<Lookup[]>([]);
-  const [date,setDate]=useState(localDate());
+  const [dateFrom,setDateFrom]=useState(localDate());
+  const [dateTo,setDateTo]=useState(localDate());
   const [search,setSearch]=useState("");
   const [statusFilter,setStatusFilter]=useState("ALL");
   const [loading,setLoading]=useState(true);
@@ -49,7 +50,7 @@ export function AttendanceDaily(){
       if(profileError)throw profileError;
       if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Akses ditolak. Absensi Harian hanya untuk Super Admin dan HRD.");
       const [attendanceResult,employeeResult,deptResult,posResult]=await Promise.all([
-        supabase.from("attendance_records").select("id,employee_id,work_schedule_id,attendance_date,check_in,check_out,late_minutes,effective_work_minutes,status,verification_status,notes").eq("attendance_date",date).order("created_at"),
+        supabase.from("attendance_records").select("id,employee_id,work_schedule_id,attendance_date,check_in,check_out,late_minutes,effective_work_minutes,status,verification_status,notes").gte("attendance_date",dateFrom).lte("attendance_date",dateTo).order("attendance_date").order("created_at"),
         supabase.from("employees").select("id,npk,full_name,department_id,position_id").order("full_name"),
         supabase.from("departments").select("id,name"),
         supabase.from("positions").select("id,name")
@@ -65,7 +66,7 @@ export function AttendanceDaily(){
     }catch(e){setError(messageOf(e));setRows([]);}
     finally{setLoading(false);}
   }
-  useEffect(()=>{void load();},[date]);
+  useEffect(()=>{void load();},[dateFrom,dateTo]);
 
   const employeeMap=useMemo(()=>new Map(employees.map(e=>[e.id,e])),[employees]);
   const deptMap=useMemo(()=>new Map(departments.map(d=>[d.id,d.name])),[departments]);
@@ -81,6 +82,8 @@ export function AttendanceDaily(){
   type RawLog={id:string;npk:string;scan_at:string;raw_payload:Record<string,unknown>};
   type DraftLog={employee_id:string;npk:string;name:string;attendance_date:string;check_in:string|null;check_out:string|null;status:string;notes:string;logs:number;late_minutes:number;effective_work_minutes:number;shift:string;review:boolean};
   const [draftLogs,setDraftLogs]=useState<DraftLog[]>([]);
+  const [draftRange,setDraftRange]=useState<{from:string;to:string}|null>(null);
+  const [draftRange,setDraftRange]=useState<{from:string;to:string}|null>(null);
   const [generating,setGenerating]=useState(false);
   const [generationSummary,setGenerationSummary]=useState("");
   function localStamp(day:string,hour:number,minute:number){
@@ -97,11 +100,16 @@ export function AttendanceDaily(){
     return "UNKNOWN";
   }
   async function prepareAttendanceDraft(){
-    setGenerating(true);setError("");setGenerationSummary("");setDraftLogs([]);
+    if(dateTo<dateFrom){setError("Tanggal akhir tidak boleh lebih awal dari tanggal awal.");return;}
+    const startDay=new Date(dateFrom+"T00:00:00");
+    const endDay=new Date(dateTo+"T00:00:00");
+    const days=Math.round((endDay.getTime()-startDay.getTime())/86400000)+1;
+    if(days>62){setError("Rentang maksimal 62 hari untuk satu proses pembentukan draft.");return;}
+    setGenerating(true);setError("");setGenerationSummary("");setDraftLogs([]);setDraftRange(null);
     try{
       const db=createClient();
-      const from=new Date(date+"T00:00:00");from.setDate(from.getDate()-1);
-      const to=new Date(date+"T23:59:59");to.setDate(to.getDate()+1);
+      const from=new Date(dateFrom+"T00:00:00");from.setDate(from.getDate()-1);
+      const to=new Date(dateTo+"T23:59:59");to.setDate(to.getDate()+1);
       const {data:logs,error:logError}=await db.from("attendance_raw_logs")
         .select("id,npk,scan_at,raw_payload")
         .gte("scan_at",from.toISOString()).lte("scan_at",to.toISOString()).order("scan_at");
@@ -135,87 +143,93 @@ export function AttendanceDaily(){
       });
       const preview:DraftLog[]=[];
       const issues:string[]=[];
-      for(const [npk,allScans] of employeeLogs){
-        const emp=empMap.get(npk);
-        if(!emp)continue;
-        const rule=emp.rule;
-        if(!rule){issues.push(emp.full_name+": jabatan belum dipilih atau aturan kerja belum disetel.");continue;}
-        const dayScans=allScans.filter(s=>dateKey(s.stamp)===date);
-        const inScans=dayScans.filter(s=>s.direction==="IN").sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
-        const unknownScans=dayScans.filter(s=>s.direction==="UNKNOWN");
-        if(!inScans.length){
-          if(dayScans.some(s=>s.direction==="OUT"))issues.push(emp.full_name+" ("+date+"): ada scan pulang tanpa scan masuk; perlu pemeriksaan HRD.");
-          else if(unknownScans.length)issues.push(emp.full_name+" ("+date+"): keterangan scan tidak dikenali; tidak dibuat otomatis.");
-          continue;
+      for(let day=startDay;day<=endDay;day.setDate(day.getDate()+1)){
+        const workDate=dateKey(day);
+        for(const [npk,allScans] of employeeLogs){
+          const emp=empMap.get(npk);
+          if(!emp)continue;
+          const rule=emp.rule;
+          if(!rule){issues.push(emp.full_name+" ("+workDate+"): jabatan belum dipilih atau aturan kerja belum disetel.");continue;}
+          const dayScans=allScans.filter(s=>dateKey(s.stamp)===workDate);
+          const inScans=dayScans.filter(s=>s.direction==="IN").sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
+          const unknownScans=dayScans.filter(s=>s.direction==="UNKNOWN");
+          if(!inScans.length){
+            if(dayScans.some(s=>s.direction==="OUT"))issues.push(emp.full_name+" ("+workDate+"): ada scan pulang tanpa scan masuk; perlu pemeriksaan HRD.");
+            else if(unknownScans.length)issues.push(emp.full_name+" ("+workDate+"): keterangan scan tidak dikenali; tidak dibuat otomatis.");
+            continue;
+          }
+          const entry=inScans[0].stamp;
+          const entryMinutes=entry.getHours()*60+entry.getMinutes();
+          const shift2=entryMinutes>=14*60;
+          const shift=shift2?"Shift 2":"Shift 1";
+          const nextDay=new Date(workDate+"T00:00:00");nextDay.setDate(nextDay.getDate()+1);
+          const nextKey=dateKey(nextDay);
+          const maxExit=shift2?localStamp(nextKey,6,0):localStamp(workDate,23,59);
+          const outScans=allScans.filter(s=>s.direction==="OUT"&&s.stamp>entry&&s.stamp<=maxExit)
+            .sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
+          const exit=outScans.length===1?outScans[0].stamp:null;
+          const scanCount=inScans.filter(s=>s.stamp<=maxExit).length+outScans.length+unknownScans.filter(s=>s.stamp>=entry&&s.stamp<=(exit||maxExit)).length;
+          const workday=new Date(workDate+"T00:00:00");
+          const dow=workday.getDay();
+          if(dow===0||(dow===6&&rule.saturday===0)){
+            issues.push(emp.full_name+" ("+workDate+"): terdapat scan pada hari yang tidak dijadwalkan; periksa manual.");
+            continue;
+          }
+          const expectedStart=localStamp(workDate,shift2?16:8,0);
+          const late=Math.max(0,Math.round((entry.getTime()-expectedStart.getTime())/60000));
+          const cap=dow===6?rule.saturday:rule.weekday;
+          const elapsed=exit?Math.max(0,Math.round((exit.getTime()-entry.getTime())/60000)):0;
+          const effective=exit?Math.max(0,Math.min(cap,elapsed-rule.breakMinutes)):0;
+          const needsReview=!exit||scanCount!==2||inScans.length>1||outScans.length!==1||unknownScans.length>0;
+          const notes=[
+            "Draft dari fingerprint Solution ("+shift+").",
+            "Masuk: scan IN pertama; pulang hanya ditetapkan bila tepat satu scan OUT tersedia.",
+            "Jumlah scan terkait: "+scanCount+".",
+            scanCount>2?"Terdapat scan tambahan; periksa rangkaian scan HRD.":null,
+            outScans.length>1?"Terdapat beberapa scan keluar; jam pulang perlu dipilih HRD.":null,
+            inScans.length>1?"Terdapat lebih dari satu scan masuk.":null,
+            unknownScans.length?"Terdapat scan dengan keterangan tidak dikenali.":null,
+            !exit?"Scan pulang belum dapat ditentukan otomatis.":null,
+            "Istirahat "+rule.breakMinutes+" menit dikurangkan dari durasi.",
+            "Wajib diverifikasi HRD."
+          ].filter(Boolean).join(" ");
+          preview.push({
+            employee_id:emp.id,npk:emp.npk,name:emp.full_name,attendance_date:workDate,
+            check_in:entry.toISOString(),check_out:exit?.toISOString()||null,
+            status:exit?"PENDING":"MISSING_OUT",notes,logs:scanCount,
+            late_minutes:late,effective_work_minutes:effective,shift,review:needsReview
+          });
         }
-        const entry=inScans[0].stamp;
-        const entryMinutes=entry.getHours()*60+entry.getMinutes();
-        const shift2=entryMinutes>=14*60;
-        const shift=shift2?"Shift 2":"Shift 1";
-        const nextDay=new Date(date+"T00:00:00");nextDay.setDate(nextDay.getDate()+1);
-        const nextKey=dateKey(nextDay);
-        const maxExit=shift2?localStamp(nextKey,6,0):localStamp(date,23,59);
-        const outScans=allScans.filter(s=>s.direction==="OUT"&&s.stamp>entry&&s.stamp<=maxExit)
-          .sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
-        const exit=outScans.length?outScans[outScans.length-1].stamp:null;
-        const included=allScans.filter(s=>s.stamp>=entry&&s.stamp<=(exit||maxExit));
-        const scanCount=inScans.filter(s=>s.stamp<=maxExit).length+outScans.length+unknownScans.filter(s=>s.stamp>=entry&&s.stamp<=(exit||maxExit)).length;
-        const workday=new Date(date+"T00:00:00");
-        const dow=workday.getDay();
-        if(dow===0||(dow===6&&rule.saturday===0)){
-          issues.push(emp.full_name+" ("+date+"): terdapat scan pada hari yang tidak dijadwalkan; periksa manual.");
-          continue;
-        }
-        const expectedStart=localStamp(date,shift2?16:8,0);
-        const late=shift2?Math.max(0,Math.round((entry.getTime()-expectedStart.getTime())/60000)):Math.max(0,Math.round((entry.getTime()-expectedStart.getTime())/60000));
-        const cap=dow===6?rule.saturday:rule.weekday;
-        const elapsed=exit?Math.max(0,Math.round((exit.getTime()-entry.getTime())/60000)):0;
-        const effective=exit?Math.max(0,Math.min(cap,elapsed-rule.breakMinutes)):0;
-        const needsReview=!exit||scanCount!==2||inScans.length>1||unknownScans.length>0;
-        const notes=[
-          "Draft dari fingerprint Solution ("+shift+").",
-          "Masuk: scan IN pertama; pulang: scan OUT terakhir setelah masuk.",
-          "Jumlah scan terkait: "+scanCount+".",
-          scanCount>2?"Terdapat scan tambahan; scan tengah tidak dihitung sebagai istirahat.":null,
-          inScans.length>1?"Terdapat lebih dari satu scan masuk.":null,
-          unknownScans.length?"Terdapat scan dengan keterangan tidak dikenali.":null,
-          !exit?"Scan pulang belum ditemukan dalam rentang shift.":null,
-          "Istirahat "+rule.breakMinutes+" menit dikurangkan dari durasi.",
-          "Wajib diverifikasi HRD."
-        ].filter(Boolean).join(" ");
-        preview.push({
-          employee_id:emp.id,npk:emp.npk,name:emp.full_name,attendance_date:date,
-          check_in:entry.toISOString(),check_out:exit?.toISOString()||null,
-          status:exit?"PENDING":"MISSING_OUT",notes,logs:scanCount,
-          late_minutes:late,effective_work_minutes:effective,shift,review:needsReview
-        });
       }
       setDraftLogs(preview);
-      setGenerationSummary("Draft "+preview.length+" karyawan disiapkan untuk "+date+". "+preview.filter(p=>p.review).length+" perlu pemeriksaan HRD; "+issues.length+" catatan scan tidak dapat dipasangkan otomatis.");
+      setDraftRange({from:dateFrom,to:dateTo});
+      setGenerationSummary("Draft "+preview.length+" karyawan-hari disiapkan untuk "+dateFrom+" s.d. "+dateTo+". "+preview.filter(p=>p.review).length+" perlu pemeriksaan HRD; "+issues.length+" catatan scan perlu ditinjau.");
       if(issues.length)setError(issues.slice(0,10).join(" | "));
     }catch(e){setError(messageOf(e));}
     finally{setGenerating(false);}
   }
   async function saveAttendanceDraft(){
-    if(!draftLogs.length)return;
+    if(!draftLogs.length||!draftRange)return;
     setSaving(true);setError("");
     try{
       const db=createClient();
       const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
       const {data:existing,error:existingError}=await db.from("attendance_records")
-        .select("id,employee_id,verification_status").eq("attendance_date",date);
+        .select("id,employee_id,attendance_date,verification_status")
+        .gte("attendance_date",draftRange.from).lte("attendance_date",draftRange.to);
       if(existingError)throw existingError;
-      const existingMap=new Map((existing||[]).map((r:{id:string;employee_id:string;verification_status:string})=>[r.employee_id,r]));
-      const inserts=draftLogs.filter(d=>!existingMap.has(d.employee_id)).map(d=>({
+      const existingMap=new Map((existing||[]).map((r:{id:string;employee_id:string;attendance_date:string;verification_status:string})=>[r.employee_id+"|"+r.attendance_date,r]));
+      const inserts=draftLogs.filter(d=>!existingMap.has(d.employee_id+"|"+d.attendance_date)).map(d=>({
         employee_id:d.employee_id,work_schedule_id:null,attendance_date:d.attendance_date,
         check_in:d.check_in,check_out:d.check_out,late_minutes:d.late_minutes,
         effective_work_minutes:d.effective_work_minutes,status:d.status,
         verification_status:"UNVERIFIED",notes:d.notes
       }));
-      const updates=draftLogs.filter(d=>existingMap.has(d.employee_id)&&existingMap.get(d.employee_id)?.verification_status==="UNVERIFIED");
+      const updates=draftLogs.filter(d=>existingMap.has(d.employee_id+"|"+d.attendance_date)&&existingMap.get(d.employee_id+"|"+d.attendance_date)?.verification_status==="UNVERIFIED");
+      const protectedCount=draftLogs.filter(d=>existingMap.has(d.employee_id+"|"+d.attendance_date)&&existingMap.get(d.employee_id+"|"+d.attendance_date)?.verification_status!=="UNVERIFIED").length;
       if(inserts.length){const {error:e}=await db.from("attendance_records").insert(inserts);if(e)throw e;}
       for(const d of updates){
-        const old=existingMap.get(d.employee_id)!;
+        const old=existingMap.get(d.employee_id+"|"+d.attendance_date)!;
         const {error:e}=await db.from("attendance_records").update({
           check_in:d.check_in,check_out:d.check_out,status:d.status,
           late_minutes:d.late_minutes,effective_work_minutes:d.effective_work_minutes,
@@ -223,9 +237,8 @@ export function AttendanceDaily(){
         }).eq("id",old.id);
         if(e)throw e;
       }
-      const protectedCount=draftLogs.filter(d=>existingMap.has(d.employee_id)&&existingMap.get(d.employee_id)?.verification_status!=="UNVERIFIED").length;
-      setGenerationSummary("Draft absensi disimpan. "+inserts.length+" baru, "+updates.length+" diperbarui, "+protectedCount+" terverifikasi/dikunci tidak diubah.");
-      setDraftLogs([]);await load();
+      setGenerationSummary("Draft absensi rentang tanggal disimpan. "+inserts.length+" baru, "+updates.length+" diperbarui, "+protectedCount+" terverifikasi/dikunci tidak diubah.");
+      setDraftLogs([]);setDraftRange(null);await load();
     }catch(e){setError(messageOf(e));}
     finally{setSaving(false);}
   }
@@ -274,13 +287,13 @@ export function AttendanceDaily(){
     const header=["Tanggal","NPK","Nama","Departemen","Jabatan","Jam Masuk","Jam Pulang","Terlambat (menit)","Jam Efektif (menit)","Status","Verifikasi","Catatan"];
     const lines=filtered.map(r=>{const e=employeeMap.get(r.employee_id);return [r.attendance_date,e?.npk||"",e?.full_name||"",deptMap.get(e?.department_id||"")||"",posMap.get(e?.position_id||"")||"",r.check_in?new Date(r.check_in).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}):"",r.check_out?new Date(r.check_out).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}):"",r.late_minutes,r.effective_work_minutes,statusLabels[r.status],verificationLabels[r.verification_status],r.notes||""].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",");});
     const blob=new Blob(["\uFEFF"+[header.join(","),...lines].join("\r\n")],{type:"text/csv;charset=utf-8"});
-    const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="absensi-harian-"+date+".csv";a.click();URL.revokeObjectURL(url);
+    const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="absensi-"+dateFrom+"-sampai-"+dateTo+".csv";a.click();URL.revokeObjectURL(url);
   }
   const field="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-emerald-600";
   const label="block text-xs font-medium text-slate-600";
   return <div className="space-y-6">
     <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold tracking-[0.18em] text-emerald-700">TIME MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Absensi Harian</h1><p className="mt-2 text-sm text-slate-500">Pantau kehadiran, jam kerja, dan verifikasi absensi karyawan.</p></div><div className="flex flex-wrap gap-2"><button onClick={exportCsv} disabled={!filtered.length} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 disabled:opacity-40"><Download size={15}/> Ekspor CSV</button><button onClick={()=>void load()} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600"><RefreshCw size={15}/> Muat Ulang</button></div></header>
-    <section className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4"><div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h2 className="font-semibold text-slate-900">Pembentukan Absensi dari Fingerprint</h2><p className="mt-1 text-xs text-slate-600">Ambil log fingerprint pada tanggal terpilih untuk membuat draft absensi. Hasil tetap Belum Diverifikasi.</p></div><button onClick={()=>void prepareAttendanceDraft()} disabled={generating} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{generating?"Memproses...":"Bentuk Draft Absensi"}</button></div>{generationSummary&&<p className="mt-3 text-sm text-emerald-800">{generationSummary}</p>}{draftLogs.length>0&&<><div className="mt-3 overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs"><thead><tr className="border-b border-emerald-100 text-slate-500"><th className="p-2">NPK</th><th className="p-2">Nama</th><th className="p-2">Masuk (kandidat)</th><th className="p-2">Pulang (kandidat)</th><th className="p-2">Jumlah Scan</th><th className="p-2">Shift</th><th className="p-2">Pemeriksaan</th><th className="p-2">Status</th></tr></thead><tbody>{draftLogs.map(d=><tr key={d.employee_id} className="border-b border-emerald-50"><td className="p-2">{d.npk}</td><td className="p-2">{d.name}</td><td className="p-2">{d.check_in?new Date(d.check_in).toLocaleTimeString("id-ID"):"—"}</td><td className="p-2">{d.check_out?new Date(d.check_out).toLocaleTimeString("id-ID"):"—"}</td><td className="p-2">{d.logs}</td><td className="p-2">{d.shift}</td><td className="p-2">{d.review?"Perlu diperiksa":"Normal"}</td><td className="p-2">{d.status==="PENDING"?"Perlu Verifikasi":"Scan Tidak Lengkap"}</td></tr>)}</tbody></table></div><div className="mt-3 flex justify-end"><button onClick={()=>void saveAttendanceDraft()} disabled={saving} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{saving?"Menyimpan...":"Simpan Draft Absensi"}</button></div></>}</section><section className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-end"><label className={label}>Tanggal absensi<input type="date" value={date} onChange={e=>setDate(e.target.value)} className={field}/></label><div className="flex-1 text-xs text-slate-500"><CalendarDays size={15} className="mb-1 inline"/> Data ditampilkan berdasarkan tanggal kerja yang dipilih.</div></section>
+    <section className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4"><div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h2 className="font-semibold text-slate-900">Pembentukan Absensi dari Fingerprint</h2><p className="mt-1 text-xs text-slate-600">Ambil log fingerprint pada tanggal terpilih untuk membuat draft absensi. Hasil tetap Belum Diverifikasi.</p></div><button onClick={()=>void prepareAttendanceDraft()} disabled={generating||dateTo<dateFrom} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{generating?"Memproses...":"Bentuk Draft Absensi"}</button></div>{generationSummary&&<p className="mt-3 text-sm text-emerald-800">{generationSummary}</p>}{draftLogs.length>0&&<><div className="mt-3 overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs"><thead><tr className="border-b border-emerald-100 text-slate-500"><th className="p-2">NPK</th><th className="p-2">Nama</th><th className="p-2">Masuk (kandidat)</th><th className="p-2">Pulang (kandidat)</th><th className="p-2">Jumlah Scan</th><th className="p-2">Shift</th><th className="p-2">Pemeriksaan</th><th className="p-2">Status</th></tr></thead><tbody>{draftLogs.map(d=><tr key={d.employee_id} className="border-b border-emerald-50"><td className="p-2">{d.npk}</td><td className="p-2">{d.name}</td><td className="p-2">{d.check_in?new Date(d.check_in).toLocaleTimeString("id-ID"):"—"}</td><td className="p-2">{d.check_out?new Date(d.check_out).toLocaleTimeString("id-ID"):"—"}</td><td className="p-2">{d.logs}</td><td className="p-2">{d.shift}</td><td className="p-2">{d.review?"Perlu diperiksa":"Normal"}</td><td className="p-2">{d.status==="PENDING"?"Perlu Verifikasi":"Scan Tidak Lengkap"}</td></tr>)}</tbody></table></div><div className="mt-3 flex justify-end"><button onClick={()=>void saveAttendanceDraft()} disabled={saving} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{saving?"Menyimpan...":"Simpan Draft Absensi"}</button></div></>}</section><section className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-end"><label className={label}>Tanggal awal<input type="date" value={dateFrom} max={dateTo} onChange={e=>{setDateFrom(e.target.value);setDraftLogs([]);setDraftRange(null);}} className={field}/></label><label className={label}>Tanggal akhir<input type="date" value={dateTo} min={dateFrom} onChange={e=>{setDateTo(e.target.value);setDraftLogs([]);setDraftRange(null);}} className={field}/></label><div className="flex-1 text-xs text-slate-500"><CalendarDays size={15} className="mb-1 inline"/> Menampilkan dan membentuk absensi untuk seluruh rentang tanggal. Maksimal 62 hari per proses.</div></section>
     <section className="grid gap-3 grid-cols-2 xl:grid-cols-4">
       <Stat label="Total Rekaman" value={rows.length} detail="Absensi tercatat" icon={<CalendarDays size={17}/>}/>
       <Stat label="Hadir" value={count("PRESENT")+count("LATE")} detail="Termasuk terlambat" icon={<CheckCircle2 size={17}/>}/>
@@ -290,7 +303,7 @@ export function AttendanceDaily(){
     <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex flex-col gap-3 lg:flex-row"><div className="relative flex-1"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Cari NPK, nama, departemen, atau jabatan..." className="h-10 w-full rounded-xl border border-slate-200 pl-9 pr-3 text-sm outline-none focus:border-emerald-600"/></div><select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)} className="h-10 rounded-xl border border-slate-200 px-3 text-sm"><option value="ALL">Semua Status</option>{statuses.map(s=><option key={s} value={s}>{statusLabels[s]}</option>)}</select></div></section>
     {error&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"><AlertCircle size={16} className="mr-2 inline"/>{error}</div>}
     {notice&&!selected&&<div role="status" className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Rekap Absensi</h2><p className="mt-1 text-xs text-slate-500">Menampilkan {filtered.length} dari {rows.length} rekaman untuk {new Date(date+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"long",year:"numeric"})}.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[1200px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">NPK</th><th className="px-4 py-3">Nama Karyawan</th><th className="px-4 py-3">Departemen</th><th className="px-4 py-3">Jabatan</th><th className="px-4 py-3">Jam Masuk</th><th className="px-4 py-3">Jam Pulang</th><th className="px-4 py-3">Terlambat</th><th className="px-4 py-3">Jam Efektif</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Verifikasi</th><th className="px-4 py-3 text-right">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">{loading?<tr><td colSpan={10} className="px-4 py-12 text-center text-slate-500">Memuat absensi...</td></tr>:filtered.length===0?<tr><td colSpan={10} className="px-4 py-12 text-center text-slate-500">Belum ada rekaman absensi pada tanggal ini. Data akan muncul setelah jadwal dan proses import fingerprint tersedia.</td></tr>:filtered.map(r=>{const e=employeeMap.get(r.employee_id);return <tr key={r.id} className="hover:bg-slate-50"><td className="px-4 py-3 font-medium text-slate-700">{e?.npk||"—"}</td><td className="px-4 py-3 font-semibold text-slate-800">{e?.full_name||"Karyawan tidak ditemukan"}</td><td className="px-4 py-3">{deptMap.get(e?.department_id||"")||"—"}</td><td className="px-4 py-3">{posMap.get(e?.position_id||"")||"—"}</td><td className="px-4 py-3 tabular-nums">{r.check_in?new Date(r.check_in).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}):"—"}</td><td className="px-4 py-3 tabular-nums">{r.check_out?new Date(r.check_out).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}):"—"}</td><td className="px-4 py-3">{minutesLabel(r.late_minutes)}</td><td className="px-4 py-3">{minutesLabel(r.effective_work_minutes)}</td><td className="px-4 py-3"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">{statusLabels[r.status]}</span></td><td className="px-4 py-3"><span className={r.verification_status==="VERIFIED"?"text-emerald-700":r.verification_status==="LOCKED"?"text-slate-500":"text-amber-700"}>{verificationLabels[r.verification_status]}</span></td><td className="px-4 py-3 text-right"><div className="inline-flex gap-1"><button onClick={()=>void verify(r)} disabled={r.verification_status==="LOCKED"} title={r.verification_status==="VERIFIED"?"Batalkan verifikasi":"Verifikasi"} className="rounded-lg border border-slate-200 p-2 text-emerald-700 disabled:opacity-40"><CheckCircle2 size={15}/></button><button onClick={()=>openEdit(r)} title="Edit absensi" className="rounded-lg border border-slate-200 p-2 text-slate-600"><Save size={15}/></button><button onClick={()=>void deleteAttendance(r)} disabled={saving||r.verification_status!=="UNVERIFIED"} title={r.verification_status==="LOCKED"?"Absensi dikunci":r.verification_status==="VERIFIED"?"Batalkan verifikasi sebelum menghapus":"Hapus absensi"} className="rounded-lg border border-rose-200 p-2 text-rose-700 disabled:opacity-30"><Trash2 size={15}/></button></div></td></tr>})}</tbody></table></div></section>
+    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Rekap Absensi</h2><p className="mt-1 text-xs text-slate-500">Menampilkan {filtered.length} dari {rows.length} rekaman untuk {dateFrom===dateTo?new Date(dateFrom+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"long",year:"numeric"}):dateFrom+" s.d. "+dateTo}.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[1200px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">NPK</th><th className="px-4 py-3">Nama Karyawan</th><th className="px-4 py-3">Departemen</th><th className="px-4 py-3">Jabatan</th><th className="px-4 py-3">Jam Masuk</th><th className="px-4 py-3">Jam Pulang</th><th className="px-4 py-3">Terlambat</th><th className="px-4 py-3">Jam Efektif</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Verifikasi</th><th className="px-4 py-3 text-right">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">{loading?<tr><td colSpan={10} className="px-4 py-12 text-center text-slate-500">Memuat absensi...</td></tr>:filtered.length===0?<tr><td colSpan={10} className="px-4 py-12 text-center text-slate-500">Belum ada rekaman absensi pada tanggal ini. Data akan muncul setelah jadwal dan proses import fingerprint tersedia.</td></tr>:filtered.map(r=>{const e=employeeMap.get(r.employee_id);return <tr key={r.id} className="hover:bg-slate-50"><td className="px-4 py-3 font-medium text-slate-700">{e?.npk||"—"}</td><td className="px-4 py-3 font-semibold text-slate-800">{e?.full_name||"Karyawan tidak ditemukan"}</td><td className="px-4 py-3">{deptMap.get(e?.department_id||"")||"—"}</td><td className="px-4 py-3">{posMap.get(e?.position_id||"")||"—"}</td><td className="px-4 py-3 tabular-nums">{r.check_in?new Date(r.check_in).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}):"—"}</td><td className="px-4 py-3 tabular-nums">{r.check_out?new Date(r.check_out).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}):"—"}</td><td className="px-4 py-3">{minutesLabel(r.late_minutes)}</td><td className="px-4 py-3">{minutesLabel(r.effective_work_minutes)}</td><td className="px-4 py-3"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">{statusLabels[r.status]}</span></td><td className="px-4 py-3"><span className={r.verification_status==="VERIFIED"?"text-emerald-700":r.verification_status==="LOCKED"?"text-slate-500":"text-amber-700"}>{verificationLabels[r.verification_status]}</span></td><td className="px-4 py-3 text-right"><div className="inline-flex gap-1"><button onClick={()=>void verify(r)} disabled={r.verification_status==="LOCKED"} title={r.verification_status==="VERIFIED"?"Batalkan verifikasi":"Verifikasi"} className="rounded-lg border border-slate-200 p-2 text-emerald-700 disabled:opacity-40"><CheckCircle2 size={15}/></button><button onClick={()=>openEdit(r)} title="Edit absensi" className="rounded-lg border border-slate-200 p-2 text-slate-600"><Save size={15}/></button><button onClick={()=>void deleteAttendance(r)} disabled={saving||r.verification_status!=="UNVERIFIED"} title={r.verification_status==="LOCKED"?"Absensi dikunci":r.verification_status==="VERIFIED"?"Batalkan verifikasi sebelum menghapus":"Hapus absensi"} className="rounded-lg border border-rose-200 p-2 text-rose-700 disabled:opacity-30"><Trash2 size={15}/></button></div></td></tr>})}</tbody></table></div></section>
     {selected&&<div className="fixed inset-0 z-[70] grid place-items-center bg-slate-950/50 p-3"><div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl"><div className="flex items-center justify-between"><div><h2 className="text-lg font-semibold">Koreksi Absensi</h2><p className="mt-1 text-xs text-slate-500">{employeeMap.get(selected.employee_id)?.full_name||"Karyawan"} · {selected.attendance_date}</p></div><button onClick={()=>setSelected(null)} className="rounded-lg p-2 text-slate-400"><X size={18}/></button></div>{error&&<p className="mt-3 rounded-lg bg-rose-50 p-2 text-sm text-rose-700">{error}</p>}<div className="mt-4 grid gap-3 sm:grid-cols-2"><label className={label}>Status<select value={draft.status} onChange={e=>setDraft(v=>({...v,status:e.target.value as AttendanceStatus}))} className={field}>{statuses.map(s=><option key={s} value={s}>{statusLabels[s]}</option>)}</select></label><label className={label}>Jam Masuk<input type="datetime-local" value={draft.check_in} onChange={e=>setDraft(v=>({...v,check_in:e.target.value}))} className={field}/></label><label className={label}>Jam Pulang<input type="datetime-local" value={draft.check_out} onChange={e=>setDraft(v=>({...v,check_out:e.target.value}))} className={field}/></label><label className={label+" sm:col-span-2"}>Catatan<textarea value={draft.notes} onChange={e=>setDraft(v=>({...v,notes:e.target.value}))} rows={3} className="mt-1.5 w-full rounded-xl border border-slate-200 p-3 text-sm outline-none focus:border-emerald-600"/></label></div><div className="mt-5 flex justify-end gap-2"><button onClick={()=>setSelected(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm">Batal</button><button onClick={()=>void save()} disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-[#176044] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"><Save size={15}/>{saving?"Menyimpan...":"Simpan Perubahan"}</button></div></div></div>}
   </div>;
 }
