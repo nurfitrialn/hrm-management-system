@@ -119,7 +119,7 @@ export function EmployeeMaster() {
   async function downloadImportTemplate(){
     const XLSX=await import("xlsx");
     const headers=["NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Jenis Penggajian","Status","Tanggal Masuk","Tanggal Akhir"];
-    const sample=["APP001","Contoh Nama","nama@email.com","08123456789","FINISHING","OPERATOR","DAILY","ACTIVE","2026-01-01",""];
+    const sample=["APP001","Contoh Nama","nama@email.com","08123456789","FINISHING","OPERATOR","DAILY","ACTIVE","01-01-2026",""];
     const ws=XLSX.utils.aoa_to_sheet([headers,sample]);
     ws["!cols"]=[{wch:16},{wch:28},{wch:28},{wch:18},{wch:22},{wch:22},{wch:20},{wch:18},{wch:18},{wch:18}];
     ws["!freeze"]={xSplit:0,ySplit:1,topLeftCell:"A2",activePane:"bottomLeft",state:"frozen"};
@@ -131,7 +131,7 @@ export function EmployeeMaster() {
       ["Departemen dan Jabatan harus sama persis dengan data pada menu Organisasi."],
       ["Jenis Penggajian: DAILY atau MONTHLY."],
       ["Status: ACTIVE, INACTIVE, RESIGNED, atau CONTRACT_ENDED."],
-      ["Format tanggal: YYYY-MM-DD, contoh 2026-01-31."],
+      ["Format tanggal: DD-MM-YYYY, contoh 31-01-2026. Format YYYY-MM-DD juga diterima."],
       ["NPK harus unik dan tidak boleh sudah terdaftar."],
       ["Kolom Email, Telepon, dan Tanggal Akhir boleh dikosongkan jika tidak diperlukan."]
     ];
@@ -184,11 +184,11 @@ export function EmployeeMaster() {
         if(!r.full_name)issues.push("Nama wajib");
         if(!department_id)issues.push("Departemen tidak ditemukan");
         if(!position_id)issues.push("Jabatan tidak ditemukan");
-        if(!dateOk)issues.push("Tanggal masuk wajib format YYYY-MM-DD");
+        if(!dateOk)issues.push("Tanggal masuk wajib format DD-MM-YYYY (contoh 31-01-2026) atau YYYY-MM-DD");
         if(!validStatus)issues.push("Status tidak valid");
         if(!validType)issues.push("Jenis penggajian harus DAILY/MONTHLY");
         if(["INACTIVE","RESIGNED","CONTRACT_ENDED"].includes(status)&&!r.end_date)issues.push("Tanggal akhir wajib untuk status nonaktif");
-        if(r.end_date&&r.join_date&&r.end_date<r.join_date)issues.push("Tanggal akhir sebelum tanggal masuk");
+        if(normalizedEndDate&&normalizedJoinDate&&normalizedEndDate<normalizedJoinDate)issues.push("Tanggal akhir sebelum tanggal masuk");
         if(r.npk)seen.add(r.npk);
         return {...r,join_date:normalizedJoinDate,end_date:normalizedEndDate,phone:r.phone.replace(/\\.0$/,""),employment_type:resolvedEmploymentType,employment_status:validStatus?status:"ACTIVE",department_id,position_id,issue:issues.join("; ")};
       });
@@ -238,7 +238,7 @@ export function EmployeeMaster() {
 
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">Daftar Karyawan</h2><p className="mt-1 text-xs text-slate-500">Menampilkan {filtered.length} dari {rows.length} data</p></div><FileSpreadsheet size={19} className="text-slate-400"/></div><div className="overflow-x-auto">
       <table className="w-full min-w-[1050px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3 font-semibold">NPK</th><th className="px-4 py-3 font-semibold">Nama Karyawan</th><th className="px-4 py-3 font-semibold">Departemen</th><th className="px-4 py-3 font-semibold">Jabatan</th><th className="px-4 py-3 font-semibold">Jenis Penggajian</th><th className="px-4 py-3 font-semibold">Tanggal Masuk</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 text-right font-semibold">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">
-        {loading?<tr><td colSpan={8} className="px-4 py-12 text-center text-slate-500">Memuat data karyawan...</td></tr>:filtered.length===0?<tr><td colSpan={8} className="px-4 py-12 text-center text-slate-500">{error?"Tidak ada data yang dapat ditampilkan.":"Belum ada data karyawan atau tidak ada hasil pencarian."}</td></tr>:filtered.map(row=><tr key={row.id} className="hover:bg-slate-50"><td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-800">{row.npk}</td><td className="px-4 py-3"><p className="font-medium text-slate-800">{row.full_name}</p><p className="mt-0.5 text-xs text-slate-400">{row.email||row.phone||"—"}</p></td><td className="px-4 py-3 text-slate-600">{row.departments?.[0]?.name||"—"}</td><td className="px-4 py-3 text-slate-600">{row.positions?.[0]?.name||"—"}</td><td className="px-4 py-3 text-slate-600">{row.employment_type==="DAILY"?"Harian":row.employment_type==="MONTHLY"?"Bulanan":row.employment_type||"—"}</td><td className="whitespace-nowrap px-4 py-3 text-slate-600">{row.join_date}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${row.employment_status==="ACTIVE"?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-600"}`}>{statusLabels[row.employment_status]}</span></td><td className="px-4 py-3 text-right"><button onClick={()=>openEdit(row)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-emerald-300 hover:text-emerald-700"><Pencil size={13}/> Edit</button></td></tr>)}
+        {loading?<tr><td colSpan={8} className="px-4 py-12 text-center text-slate-500">Memuat data karyawan...</td></tr>:filtered.length===0?<tr><td colSpan={8} className="px-4 py-12 text-center text-slate-500">{error?"Tidak ada data yang dapat ditampilkan.":"Belum ada data karyawan atau tidak ada hasil pencarian."}</td></tr>:filtered.map(row=><tr key={row.id} className="hover:bg-slate-50"><td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-800">{row.npk}</td><td className="px-4 py-3"><p className="font-medium text-slate-800">{row.full_name}</p><p className="mt-0.5 text-xs text-slate-400">{row.email||row.phone||"—"}</p></td><td className="px-4 py-3 text-slate-600">{row.departments?.[0]?.name||"—"}</td><td className="px-4 py-3 text-slate-600">{row.positions?.[0]?.name||"—"}</td><td className="px-4 py-3 text-slate-600">{row.employment_type==="DAILY"?"Harian":row.employment_type==="MONTHLY"?"Bulanan":row.employment_type||"—"}</td><td className="whitespace-nowrap px-4 py-3 text-slate-600">{row.join_date?new Date(row.join_date+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"2-digit",year:"numeric"}).replace(/\//g,"-"):"—"}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${row.employment_status==="ACTIVE"?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-600"}`}>{statusLabels[row.employment_status]}</span></td><td className="px-4 py-3 text-right"><button onClick={()=>openEdit(row)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-emerald-300 hover:text-emerald-700"><Pencil size={13}/> Edit</button></td></tr>)}
       </tbody></table>
     </div></div>
 
