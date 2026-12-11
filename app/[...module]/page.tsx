@@ -11,6 +11,7 @@ import { ShiftSchedule } from "@/components/shift-schedule";
 import { LeaveManagement } from "@/components/leave-management";
 import { OvertimeManagement } from "@/components/overtime-management";
 import { PayrollManagement } from "@/components/payroll-management";
+import { AttendanceAnalysis } from "@/components/attendance-analysis";
 
 export const dynamicParams = false;
 
@@ -49,6 +50,9 @@ export default async function ModulePage({ params }: { params: Promise<{ module:
   }
   if (path === "/payroll") {
     return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses HRM" userRole="Verifikasi akun" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><PayrollManagement/></div></main></div>;
+  }
+  if (path === "/reports/attendance") {
+    return <AttendanceAnalysis/>;
   }
   return <ModulePageClient title={entry.title} description={entry.description}/>;
 }
