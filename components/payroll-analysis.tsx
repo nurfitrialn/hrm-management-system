@@ -34,7 +34,7 @@ export function PayrollAnalysis(){
     db.from("payroll_periods").select("id,period_code,period_label,start_date,end_date,payment_date,status").order("start_date",{ascending:false}).limit(200),
     db.from("payroll_runs").select("id,payroll_period_id,run_number,status,processed_at,approved_at").order("run_number",{ascending:false}).limit(500)
    ]);
-   if(p.error)throw p.error;if(r.error)throw r.error;
+   if(p.error)throw new Error("Tidak dapat membaca payroll_periods: "+p.error.message);if(r.error)throw new Error("Tidak dapat membaca payroll_runs: "+r.error.message);
    const periodRows=(p.data||[]) as Period[],runRows=(r.data||[]) as Run[];
    setPeriods(periodRows);setRuns(runRows);
    const runIds=runRows.map(x=>x.id);
@@ -43,7 +43,7 @@ export function PayrollAnalysis(){
      db.from("payroll_details").select("id,payroll_run_id,employee_id,pay_type_snapshot,daily_rate_snapshot,monthly_salary_snapshot,payable_days,approved_paid_leave_days,sick_paid_days,overtime_amount,total_earnings,total_deductions,net_pay,employee:employees(npk,full_name,departments(name),positions(name))").in("payroll_run_id",runIds).limit(20000),
      db.from("payroll_line_items").select("id,payroll_detail_id,description,item_type,amount").limit(50000)
     ]);
-    if(d.error)throw d.error;if(li.error)throw li.error;
+    if(d.error)throw new Error("Tidak dapat membaca payroll_details: "+d.error.message);if(li.error)throw new Error("Tidak dapat membaca payroll_line_items: "+li.error.message);
     setDetails((d.data||[]) as unknown as Detail[]);setLineItems((li.data||[]) as LineItem[]);
    }else{setDetails([]);setLineItems([]);}
    if(selectedPeriod!=="ALL"&&!periodRows.some(x=>x.id===selectedPeriod))setSelectedPeriod("ALL");
