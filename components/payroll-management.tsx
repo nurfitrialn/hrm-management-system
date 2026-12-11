@@ -10,6 +10,7 @@ type Employee = { id: string; npk: string; full_name: string; employment_type: s
 type Compensation = { id: string; employee_id: string; pay_type: "DAILY" | "MONTHLY"; daily_rate: number | null; monthly_salary: number | null; effective_from: string; effective_to: string | null };
 type Component = { id: string; code: string; name: string; component_type: "EARNING" | "DEDUCTION"; calculation_method: string; is_taxable: boolean; is_active: boolean };
 type EmployeeComponent = { id: string; employee_id: string; salary_component_id: string; amount: number; effective_from: string; effective_to: string | null };
+type PayrollPolicy = { pay_basis:string; period_start_day:number; period_end_day:number; payment_day:number; overtime_method_label:string; overtime_formula_status:string; pph21_mode:string; pph21_note:string };
 const statusLabels: Record<PeriodStatus,string> = { OPEN:"Terbuka", PROCESSING:"Diproses", REVIEWED:"Ditinjau", APPROVED:"Disetujui", PAID:"Dibayar", CLOSED:"Ditutup" };
 const dateLabel = (v:string) => new Date(v+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"short",year:"numeric"});
 const today = () => { const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
@@ -35,6 +36,8 @@ export function PayrollManagement() {
   const [compensations,setCompensations]=useState<Compensation[]>([]);
   const [components,setComponents]=useState<Component[]>([]);
   const [employeeComponents,setEmployeeComponents]=useState<EmployeeComponent[]>([]);
+  const [policy,setPolicy]=useState<PayrollPolicy|null>(null);
+  const [policyNotice,setPolicyNotice]=useState("");
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
@@ -79,6 +82,9 @@ export function PayrollManagement() {
       ]);
       if(pp.error)throw pp.error;if(ee.error)throw ee.error;if(cc.error)throw cc.error;if(ss.error)throw ss.error;
       if(es.error)throw new Error("Data tunjangan belum dapat dibaca. Jalankan migration 021_fix_employee_salary_component_rls.sql pada Supabase SQL Editor. Detail: "+es.error.message);
+      const policyResult=await db.from("company_payroll_policies").select("pay_basis,period_start_day,period_end_day,payment_day,overtime_method_label,overtime_formula_status,pph21_mode,pph21_note").eq("policy_code","DEFAULT").maybeSingle();
+      if(policyResult.error){setPolicy(null);setPolicyNotice("Kebijakan payroll belum tersedia di database. Jalankan migration 025_company_payroll_policy_baseline.sql dan 026_confirm_hourly_overtime_method.sql.");}
+      else {setPolicy((policyResult.data||null) as PayrollPolicy|null);setPolicyNotice(policyResult.data?"":"Kebijakan payroll DEFAULT belum dibuat.");}
       setPeriods((pp.data||[]) as Period[]);setEmployees((ee.data||[]) as Employee[]);setCompensations((cc.data||[]) as Compensation[]);setComponents((ss.data||[]) as Component[]);setEmployeeComponents((es.data||[]) as EmployeeComponent[]);
       if(!selectedPeriod&&pp.data?.[0])setSelectedPeriod(pp.data[0].id);
     }catch(e){setError(errorText(e));}
@@ -228,7 +234,9 @@ export function PayrollManagement() {
     <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold tracking-[.18em] text-emerald-700">COMPENSATION</p><h1 className="mt-1 text-3xl font-semibold text-slate-900">Payroll Management</h1><p className="mt-2 text-sm text-slate-500">Pengaturan periode, kompensasi karyawan, dan komponen penghasilan/potongan.</p></div><button onClick={()=>void load()} className="inline-flex h-10 items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600"><RefreshCw size={15}/> Muat Ulang</button></header>
     {error&&<div role="alert" className="flex gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"><AlertCircle size={17}/>{error}</div>}
     {notice&&<div role="status" className="flex gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 size={17}/>{notice}</div>}
-    <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900"><strong>Mode persiapan payroll.</strong> Modul ini belum menghitung gaji atau menerbitkan pembayaran. Nominal lembur, pembulatan, potongan, dan formula komponen harus divalidasi sebelum kalkulasi diaktifkan.</div>
+    {policyNotice&&<div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{policyNotice}</div>}
+    {policy&&<section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold text-slate-900">Kebijakan Payroll PT APP</h2><p className="mt-1 text-xs text-slate-500">Konfigurasi perusahaan yang menjadi dasar pengembangan payroll.</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">Tersimpan</span></div><div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><PolicyItem label="Basis gaji" value={policy.pay_basis==="MIXED"?"Harian + Bulanan":policy.pay_basis}/><PolicyItem label="Periode" value={`Tanggal ${policy.period_start_day}–${policy.period_end_day}`}/><PolicyItem label="Pembayaran" value={`Tanggal ${policy.payment_day}`}/><PolicyItem label="Lembur" value={policy.overtime_method_label}/><PolicyItem label="PPh 21" value={policy.pph21_mode==="EXCLUDED"?"Di luar HRM":policy.pph21_mode}/></div><p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900">{policy.overtime_formula_status!=="VALIDATED"?"Tarif nominal per jam, aturan hari kerja/libur, pembulatan dan batas jam lembur masih menunggu konfirmasi perusahaan. ":"Formula lembur sudah divalidasi."} PPh 21 tidak dihitung dalam HRM.</p></section>}
+    <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900"><strong>Mode persiapan payroll.</strong> Modul ini belum menghitung gaji atau menerbitkan pembayaran. Rumus prorata gaji bulanan, aturan hari dibayar, nominal lembur per jam, pembulatan, dan potongan masih harus divalidasi sebelum kalkulasi diaktifkan.</div>
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <Stat label="Karyawan Aktif" value={employees.length} icon={<Users size={17}/>}/><Stat label="Periode Penggajian" value={periods.length} icon={<CalendarDays size={17}/>}/><Stat label="Kompensasi Tercatat" value={activeComp.size} icon={<Wallet size={17}/>}/><Stat label="Komponen Gaji" value={components.filter(c=>c.is_active).length} icon={<Settings2 size={17}/>}/>
     </section>
@@ -266,3 +274,5 @@ export function PayrollManagement() {
 function Stat({label,value,icon}:{label:string;value:number;icon:React.ReactNode}){return <div className="rounded-2xl border border-slate-200 bg-white p-4"><div className="flex items-center gap-2 text-sm text-slate-500">{icon}{label}</div><p className="mt-2 text-2xl font-semibold">{value}</p></div>;}
 function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:React.ReactNode}){return <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><div className="my-6 w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl"><div className="mb-4 flex items-center justify-between"><h2 className="font-semibold">{title}</h2><button type="button" onClick={onClose} className="text-sm text-slate-500">Tutup</button></div>{children}</div></div>;}
 function ModalButtons({saving,onCancel}:{saving:boolean;onCancel:()=>void}){return <div className="flex justify-end gap-2 pt-2"><button type="button" onClick={onCancel} className="h-10 rounded-xl border border-slate-200 px-4 text-sm">Batal</button><button disabled={saving} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{saving?"Menyimpan...":"Simpan"}</button></div>;}
+
+function PolicyItem({label,value}:{label:string;value:string}){return <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 text-sm font-semibold text-slate-900">{value}</p></div>;}
