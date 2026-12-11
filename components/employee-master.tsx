@@ -114,11 +114,31 @@ export function EmployeeMaster() {
     const get=(cells:string[],i:number)=>i<0?"":(cells[i]||"").trim();
     return lines.slice(1).map((line,index)=>{const cells=parse(line);return {line:index+2,npk:get(cells,indexes[0]).toUpperCase(),full_name:get(cells,indexes[1]),email:get(cells,indexes[2]),phone:get(cells,indexes[3]),department:get(cells,indexes[4]),position:get(cells,indexes[5]),employment_type:get(cells,indexes[6]).toUpperCase(),employment_status:get(cells,indexes[7]).toUpperCase(),join_date:get(cells,indexes[8]),end_date:get(cells,indexes[9])};});
   }
-  function downloadImportTemplate(){
+  async function downloadImportTemplate(){
+    const XLSX=await import("xlsx");
     const headers=["NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Jenis Penggajian","Status","Tanggal Masuk","Tanggal Akhir"];
     const sample=["APP001","Contoh Nama","nama@email.com","08123456789","FINISHING","OPERATOR","DAILY","ACTIVE","2026-01-01",""];
-    const csv="\\uFEFF"+[headers,sample].map(row=>row.map(v=>'"'+v.replace(/"/g,'""')+'"').join(",")).join("\\r\\n");
-    const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="template-import-data-karyawan.csv";a.click();URL.revokeObjectURL(url);
+    const ws=XLSX.utils.aoa_to_sheet([headers,sample]);
+    ws["!cols"]=[{wch:16},{wch:28},{wch:28},{wch:18},{wch:22},{wch:22},{wch:20},{wch:18},{wch:18},{wch:18}];
+    ws["!freeze"]={xSplit:0,ySplit:1,topLeftCell:"A2",activePane:"bottomLeft",state:"frozen"};
+    ws["!autofilter"]={ref:"A1:J2"};
+    const instructions=[
+      ["PETUNJUK IMPORT DATA KARYAWAN"],
+      ["Isi data pada sheet Template Karyawan. Hapus atau ganti baris contoh sebelum import."],
+      ["Kolom wajib: NPK, Nama Lengkap, Departemen, Jabatan, Tanggal Masuk."],
+      ["Departemen dan Jabatan harus sama persis dengan data pada menu Organisasi."],
+      ["Jenis Penggajian: DAILY atau MONTHLY."],
+      ["Status: ACTIVE, INACTIVE, RESIGNED, atau CONTRACT_ENDED."],
+      ["Format tanggal: YYYY-MM-DD, contoh 2026-01-31."],
+      ["NPK harus unik dan tidak boleh sudah terdaftar."],
+      ["Kolom Email, Telepon, dan Tanggal Akhir boleh dikosongkan jika tidak diperlukan."]
+    ];
+    const guide=XLSX.utils.aoa_to_sheet(instructions);
+    guide["!cols"]=[{wch:105}];
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,ws,"Template Karyawan");
+    XLSX.utils.book_append_sheet(wb,guide,"Petunjuk");
+    XLSX.writeFile(wb,"template-import-data-karyawan.xlsx");
   }
   async function previewImport(file:File|null){
     setImportFile(file);setImportRows([]);setImportMessage("");setError("");if(!file)return;
