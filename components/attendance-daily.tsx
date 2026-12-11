@@ -79,7 +79,7 @@ export function AttendanceDaily(){
   const verified=rows.filter(r=>r.verification_status==="VERIFIED"||r.verification_status==="LOCKED").length;
 
   type RawLog={id:string;npk:string;scan_at:string;raw_payload:Record<string,unknown>};
-  const [draftLogs,setDraftLogs]=useState<Array<{employee_id:string;npk:string;name:string;attendance_date:string;check_in:string|null;check_out:string|null;status:string;notes:string;logs:number}>>([]);
+  const [draftLogs,setDraftLogs]=useState<Array<{employee_id:string;npk:string;name:string;attendance_date:string;check_in:string|null;check_out:string|null;status:string;notes:string;logs:number;late_minutes:number;effective_work_minutes:number}>>([]);
   const [generating,setGenerating]=useState(false);
   const [generationSummary,setGenerationSummary]=useState("");
   function localStamp(day:string,hour:number,minute:number){
@@ -145,7 +145,7 @@ export function AttendanceDaily(){
         const cap=dow===6?rule.saturday:rule.weekday;
         const effective=exit?Math.max(0,Math.min(cap,elapsed-rule.breakMinutes)):0;
         const late=shift==="Shift 1"?Math.max(0,Math.round((entry.getTime()-start1.getTime())/60000)):Math.max(0,Math.round((entry.getTime()-localStamp(scanDay,16,0).getTime())/60000));
-        const note="Draft otomatis dari "+sorted.length+" log fingerprint ("+shift+"). Perlu verifikasi HRD; pasangan masuk/pulang menggunakan scan pertama/terakhir. Istirahat 50 menit dikurangkan dari durasi.";
+        const note="Draft otomatis dari "+sorted.length+" log fingerprint ("+shift+"). Perlu verifikasi HRD; pasangan masuk/pulang menggunakan scan pertama/terakhir. Istirahat "+rule.breakMinutes+" menit dikurangkan dari durasi.";
         preview.push({employee_id:employeeId,npk:emp.npk,name:emp.full_name,attendance_date:workDate,check_in:entry.toISOString(),check_out:exit?.toISOString()||null,status:sorted.length>1?"PENDING":"MISSING_OUT",notes:note,logs:sorted.length,late_minutes:late,effective_work_minutes:effective});
       }
       setDraftLogs(preview.filter(p=>p.attendance_date===date));
