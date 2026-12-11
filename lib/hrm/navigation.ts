@@ -17,5 +17,6 @@ export const hrmModules: HrmModule[] = [
   { title: "Slip Gaji", description: "Dokumen slip gaji yang dipublikasikan.", href: "/payslips", group: "Compensation" },
   { title: "Laporan HR", description: "Rekap SDM, absensi, cuti, lembur, dan payroll.", href: "/reports", group: "Analytics" },
   { title: "Laporan Absensi", description: "Analisis kehadiran, keterlambatan, dan jam kerja.", href: "/reports/attendance", group: "Analytics" },
+  { title: "Laporan Payroll", description: "Ringkasan biaya gaji, status pembayaran, dan rincian payroll.", href: "/reports/payroll", group: "Analytics" },
   { title: "Manajemen Akses", description: "Kelola akun pengguna dan persetujuan hak akses HRM.", href: "/access-management", group: "Administration" }
 ];
