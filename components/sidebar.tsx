@@ -29,7 +29,9 @@ const groups = [
     { label: "Slip Gaji", href: "/payslips", icon: FileText }
   ]},
   { title: "ANALYTICS", items: [
-    { label: "Laporan HR", href: "/reports", icon: ChartNoAxesCombined }
+    { label: "Laporan HR", href: "/reports", icon: ChartNoAxesCombined },
+    { label: "Laporan Absensi", href: "/reports/attendance", icon: CalendarCheck },
+    { label: "Laporan Payroll", href: "/reports/payroll", icon: Wallet }
   ]}
 ];
 
