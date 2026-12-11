@@ -154,7 +154,7 @@ export function EmployeeMaster() {
         const sheet=workbook.Sheets[workbook.SheetNames[0]];if(!sheet)throw new Error("Worksheet tidak ditemukan.");
         const matrix=XLSX.utils.sheet_to_json<unknown[]>(sheet,{header:1,defval:"",raw:false});
         if(matrix.length<2)throw new Error("File tidak memiliki baris data.");
-        parsed=parseImportCsv(matrix.map(row=>(row as unknown[]).map(v=>String(v??"").replace(/"/g,'""')).map(v=>v.includes(",")?'"'+v+'"':v).join(",")).join("\\n"));
+        parsed=parseImportCsv(matrix.map(row=>(row as unknown[]).map(v=>String(v??"").replace(/"/g,'""')).map(v=>v.includes(",")?'"'+v+'"':v).join(",")).join("\n"));
       }
       const deptMap=new Map(departments.map(d=>[d.name.toLowerCase(),d.id]));
       const posMap=new Map(positions.map(p=>[p.name.toLowerCase(),p.id]));
@@ -166,7 +166,16 @@ export function EmployeeMaster() {
         const status=(r.employment_status||"ACTIVE") as Employee["employment_status"];
         const validStatus=["ACTIVE","INACTIVE","RESIGNED","CONTRACT_ENDED"].includes(status);
         const validType=["DAILY","MONTHLY"].includes(r.employment_type||"DAILY");
-        const dateOk=/^\d{4}-\d{2}-\d{2}$/.test(r.join_date)&&!Number.isNaN(new Date(r.join_date+"T00:00:00").getTime());
+        const normalizeDate=(value:string)=>{
+        const v=value.trim();
+        if(/^\d{4}-\d{2}-\d{2}$/.test(v))return v;
+        const m=v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+        if(m){const day=Number(m[1]),month=Number(m[2]),year=Number(m[3]);const d=new Date(Date.UTC(year,month-1,day));if(d.getUTCFullYear()===year&&d.getUTCMonth()===month-1&&d.getUTCDate()===day)return year+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");}
+        return v;
+      };
+      const normalizedJoinDate=normalizeDate(r.join_date);
+      const normalizedEndDate=r.end_date?normalizeDate(r.end_date):"";
+      const dateOk=/^\d{4}-\d{2}-\d{2}$/.test(normalizedJoinDate)&&!Number.isNaN(new Date(normalizedJoinDate+"T00:00:00").getTime());
         const issues:string[]=[];
         if(!r.npk)issues.push("NPK wajib");else if(existingNpk.has(r.npk)||seen.has(r.npk))issues.push("NPK duplikat");
         if(!r.full_name)issues.push("Nama wajib");
@@ -178,7 +187,7 @@ export function EmployeeMaster() {
         if(["INACTIVE","RESIGNED","CONTRACT_ENDED"].includes(status)&&!r.end_date)issues.push("Tanggal akhir wajib untuk status nonaktif");
         if(r.end_date&&r.join_date&&r.end_date<r.join_date)issues.push("Tanggal akhir sebelum tanggal masuk");
         if(r.npk)seen.add(r.npk);
-        return {...r,employment_type:r.employment_type||"DAILY",employment_status:validStatus?status:"ACTIVE",department_id,position_id,issue:issues.join("; ")};
+        return {...r,join_date:normalizedJoinDate,end_date:normalizedEndDate,phone:r.phone.replace(/\\.0$/,""),employment_type:r.employment_type||"DAILY",employment_status:validStatus?status:"ACTIVE",department_id,position_id,issue:issues.join("; ")};
       });
       setImportRows(mapped);setImportMessage(mapped.filter(r=>!r.issue).length+" baris siap diimpor; "+mapped.filter(r=>r.issue).length+" baris perlu diperbaiki.");
     }catch(e){setImportMessage(e instanceof Error?e.message:"File gagal dibaca.");}
