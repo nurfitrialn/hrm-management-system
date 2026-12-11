@@ -38,13 +38,19 @@ function csvRows(text:string){
 }
 function parseJam(jam:string,workDate:string):string|null{
   const s=jam.trim(); if(!s)return null;
-  const d=new Date(s);
-  if(!Number.isNaN(d.getTime())&&(/[0-9]{4}/.test(s)||/[T ]/.test(s)))return d.toISOString();
+  const localDateTime=(y:number,mo:number,d:number,h:number,mi:number,se:number)=>{
+    const value=new Date(y,mo-1,d,h,mi,se,0);
+    if(value.getFullYear()!==y||value.getMonth()!==mo-1||value.getDate()!==d)return null;
+    return value.toISOString();
+  };
+  const idMatch=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2})[.:](\d{2})(?:[.:](\d{2}))?$/);
+  if(idMatch)return localDateTime(+idMatch[3],+idMatch[2],+idMatch[1],+idMatch[4],+idMatch[5],+(idMatch[6]||0));
+  const isoMatch=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if(isoMatch)return localDateTime(+isoMatch[1],+isoMatch[2],+isoMatch[3],+isoMatch[4],+isoMatch[5],+(isoMatch[6]||0));
   const m=s.match(/^(\d{1,2})[:.]([0-5]\d)(?:[:.]([0-5]\d))?$/);
   if(!m||!workDate)return null;
   const [year,month,day]=workDate.split("-").map(Number);
-  const local=new Date(year,month-1,day,+m[1],+m[2],+(m[3]||0),0);
-  return Number.isNaN(local.getTime())?null:local.toISOString();
+  return localDateTime(year,month,day,+m[1],+m[2],+(m[3]||0));
 }
 function excelSerialToIso(value:number):string|null{
   if(!Number.isFinite(value))return null;
