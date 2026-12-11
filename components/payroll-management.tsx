@@ -52,6 +52,13 @@ export function PayrollManagement() {
   const [componentType,setComponentType]=useState<"EARNING"|"DEDUCTION">("EARNING");
   const [componentMethod,setComponentMethod]=useState<"FIXED"|"PERCENTAGE">("FIXED");
   const [componentTaxable,setComponentTaxable]=useState(false);
+  const [allowanceOpen,setAllowanceOpen]=useState(false);
+  const [allowanceEmployeeSearch,setAllowanceEmployeeSearch]=useState("");
+  const [allowanceEmployeeId,setAllowanceEmployeeId]=useState("");
+  const [allowanceComponentId,setAllowanceComponentId]=useState("");
+  const [allowanceAmount,setAllowanceAmount]=useState("");
+  const [allowanceEffectiveFrom,setAllowanceEffectiveFrom]=useState(today());
+
 
   async function load() {
     setLoading(true);setError("");
@@ -115,6 +122,24 @@ export function PayrollManagement() {
       setNotice("Komponen gaji berhasil ditambahkan.");setComponentOpen(false);setComponentCode("");setComponentName("");await load();
     }catch(e){setError(errorText(e));}finally{setSaving(false);}
   }
+  const allowanceEmployee=employees.find(e=>e.id===allowanceEmployeeId);
+  const allowanceMatches=allowanceEmployeeSearch.trim()?employees.filter(e=>(e.npk+" "+e.full_name).toLowerCase().includes(allowanceEmployeeSearch.trim().toLowerCase())).slice(0,10):[];
+  const allowanceComponents=components.filter(c=>c.is_active&&c.component_type==="EARNING"&&["TUNJ_JABATAN","TUNJ_TRANSPORT","TUNJ_MAKAN"].includes(c.code));
+  async function saveAllowance(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();setSaving(true);setError("");setNotice("");
+    if(!allowanceEmployee){setError("Pilih karyawan terlebih dahulu.");setSaving(false);return;}
+    const component=allowanceComponents.find(c=>c.id===allowanceComponentId);
+    const amount=Number(allowanceAmount);
+    if(!component){setError("Pilih jenis tunjangan.");setSaving(false);return;}
+    if(!Number.isFinite(amount)||amount<0){setError("Nominal tunjangan tidak valid.");setSaving(false);return;}
+    try{
+      const db=createClient();const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
+      const {error:e}=await db.from("employee_salary_components").insert({employee_id:allowanceEmployee.id,salary_component_id:component.id,amount,effective_from:allowanceEffectiveFrom});
+      if(e)throw e;
+      setNotice(component.name+" berhasil diatur untuk "+allowanceEmployee.full_name+".");
+      setAllowanceOpen(false);setAllowanceEmployeeSearch("");setAllowanceEmployeeId("");setAllowanceComponentId("");setAllowanceAmount("");await load();
+    }catch(e){setError(errorText(e));}finally{setSaving(false);}
+  }
   async function updatePeriodStatus(period:Period,next:PeriodStatus) {
     setSaving(true);setError("");setNotice("");
     try{
@@ -144,12 +169,27 @@ export function PayrollManagement() {
         <div className="mt-4 max-h-64 overflow-auto"><table className="w-full text-left text-xs"><thead className="sticky top-0 bg-slate-50 text-slate-500"><tr><th className="p-2">Karyawan</th><th className="p-2">Jenis</th><th className="p-2">Nominal</th><th className="p-2">Berlaku</th></tr></thead><tbody>{compensations.slice(0,100).map(c=>{const e=employees.find(x=>x.id===c.employee_id);return <tr key={c.id} className="border-t border-slate-100"><td className="p-2">{e?.full_name||"Karyawan"}<p className="text-slate-400">{e?.npk||""}</p></td><td className="p-2">{c.pay_type==="DAILY"?"Harian":"Bulanan"}</td><td className="p-2">{Number(c.daily_rate??c.monthly_salary??0).toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0})}</td><td className="p-2">{dateLabel(c.effective_from)}</td></tr>})}</tbody></table></div>
         {missing.length>0&&<p className="mt-3 text-xs text-amber-700">{missing.length} karyawan belum memiliki kompensasi aktif pada periode terpilih.</p>}
       </div>
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex justify-between gap-2"><div><h2 className="font-semibold">Komponen Gaji</h2><p className="mt-1 text-xs text-slate-500">Tunjangan dan potongan.</p></div><button onClick={()=>setComponentOpen(true)} className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold"><Plus size={14} className="mr-1 inline"/> Tambah Komponen</button></div>
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex justify-between gap-2"><div><h2 className="font-semibold">Komponen Gaji</h2><p className="mt-1 text-xs text-slate-500">Tunjangan dan potongan.</p></div><button onClick={()=>setComponentOpen(true)} className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold"><Plus size={14} className="mr-1 inline"/> Tambah Komponen</button><button onClick={()=>setAllowanceOpen(true)} className="h-9 rounded-lg bg-[#176044] px-3 text-xs font-semibold text-white"><Plus size={14} className="mr-1 inline"/> Atur Tunjangan Karyawan</button></div>
         <div className="mt-4 space-y-2">{components.map(c=><div key={c.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 p-3"><div><p className="text-sm font-medium">{c.name} <span className="text-xs text-slate-400">({c.code})</span></p><p className="text-xs text-slate-500">{c.component_type==="EARNING"?"Penghasilan":"Potongan"} · {c.calculation_method==="FIXED"?"Nominal tetap":"Persentase"}{c.is_taxable?" · Pajak":" · Non-pajak"}</p></div><span className="text-xs text-slate-500">{c.is_active?"Aktif":"Nonaktif"}</span></div>)}</div>
+        <div className="mt-4 border-t border-slate-100 pt-4"><h3 className="text-sm font-semibold text-slate-800">Tunjangan standar</h3><div className="mt-2 grid gap-2 sm:grid-cols-3">{[
+          {code:"TUNJ_JABATAN",name:"Tunjangan Jabatan"},
+          {code:"TUNJ_TRANSPORT",name:"Tunjangan Transport"},
+          {code:"TUNJ_MAKAN",name:"Tunjangan Makan"}
+        ].map(item=>{const found=components.find(x=>x.code===item.code);return <div key={item.code} className="rounded-xl border border-slate-100 p-3"><p className="text-sm font-medium text-slate-800">{item.name}</p><p className="mt-1 text-xs text-slate-500">{found?"Komponen tersedia":"Komponen belum dibuat"}</p></div>;})}</div></div>
       </div>
     </section>
     {periodOpen&&<Modal title="Buat Periode Payroll" onClose={()=>setPeriodOpen(false)}><form onSubmit={createPeriod} className="space-y-4"><p className="text-sm text-slate-600">Pilih tanggal acuan. Sistem membuat periode 29–28 dan tanggal pembayaran 5 pada bulan setelah tanggal akhir periode.</p><label className={fieldLabel}>Tanggal acuan<input type="date" required value={anchor} onChange={e=>setAnchor(e.target.value)} className={input}/></label><div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">{(()=>{const p=defaultPeriod(anchor);return <>{p.code}<br/>{dateLabel(p.start)} – {dateLabel(p.end)}<br/>Pembayaran: {dateLabel(p.payment)}</>;})()}</div><ModalButtons saving={saving} onCancel={()=>setPeriodOpen(false)}/></form></Modal>}
     {compOpen&&<Modal title="Atur Kompensasi Karyawan" onClose={()=>setCompOpen(false)}><form onSubmit={saveCompensation} className="space-y-4"><label className={fieldLabel}>Cari karyawan (NPK/Nama)<input value={compEmployeeSearch} onChange={e=>{setCompEmployeeSearch(e.target.value);setCompEmployeeId("");}} required={!compEmployee} className={input} placeholder="Ketik NPK atau nama"/></label>{compEmployeeSearch&&!compEmployee&&<div className="max-h-36 overflow-auto rounded-xl border border-slate-200">{compMatches.map(e=><button type="button" key={e.id} onClick={()=>{setCompEmployeeId(e.id);setCompEmployeeSearch(e.npk+" — "+e.full_name);setPayType(e.employment_type==="MONTHLY"?"MONTHLY":"DAILY");}} className="flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-emerald-50"><span>{e.full_name}</span><span className="text-slate-500">{e.npk}</span></button>)}</div>}{compEmployee&&<p className="text-xs text-emerald-700">Terpilih: {compEmployee.npk} · {compEmployee.full_name}</p>}<label className={fieldLabel}>Jenis penggajian<select value={payType} onChange={e=>setPayType(e.target.value as "DAILY"|"MONTHLY")} className={input}><option value="DAILY">Harian</option><option value="MONTHLY">Bulanan</option></select></label>{payType==="DAILY"?<label className={fieldLabel}>Tarif harian (Rp)<input type="number" min="1" value={dailyRate} onChange={e=>setDailyRate(e.target.value)} required className={input}/></label>:<label className={fieldLabel}>Gaji bulanan (Rp)<input type="number" min="1" value={monthlySalary} onChange={e=>setMonthlySalary(e.target.value)} required className={input}/></label>}<label className={fieldLabel}>Berlaku mulai<input type="date" value={effectiveFrom} onChange={e=>setEffectiveFrom(e.target.value)} required className={input}/></label><ModalButtons saving={saving} onCancel={()=>setCompOpen(false)}/></form></Modal>}
+    {allowanceOpen&&<Modal title="Atur Tunjangan Karyawan" onClose={()=>setAllowanceOpen(false)}><form onSubmit={saveAllowance} className="space-y-4">
+      <label className={fieldLabel}>Cari karyawan (NPK/Nama)<input value={allowanceEmployeeSearch} onChange={e=>{setAllowanceEmployeeSearch(e.target.value);setAllowanceEmployeeId("");}} required={!allowanceEmployee} className={input} placeholder="Ketik NPK atau nama"/></label>
+      {allowanceEmployeeSearch&&!allowanceEmployee&&<div className="max-h-36 overflow-auto rounded-xl border border-slate-200">{allowanceMatches.map(e=><button type="button" key={e.id} onClick={()=>{setAllowanceEmployeeId(e.id);setAllowanceEmployeeSearch(e.npk+" — "+e.full_name);}} className="flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-emerald-50"><span>{e.full_name}</span><span className="text-slate-500">{e.npk}</span></button>)}</div>}
+      {allowanceEmployee&&<div className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{allowanceEmployee.npk} · {allowanceEmployee.full_name}</div>}
+      <label className={fieldLabel}>Jenis tunjangan<select required value={allowanceComponentId} onChange={e=>setAllowanceComponentId(e.target.value)} className={input}><option value="">Pilih tunjangan</option>{allowanceComponents.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+      <label className={fieldLabel}>Nominal per periode (Rp)<input required type="number" min="0" step="1000" value={allowanceAmount} onChange={e=>setAllowanceAmount(e.target.value)} className={input}/></label>
+      <label className={fieldLabel}>Berlaku mulai<input required type="date" value={allowanceEffectiveFrom} onChange={e=>setAllowanceEffectiveFrom(e.target.value)} className={input}/></label>
+      <p className="text-xs text-slate-500">Nominal disimpan sebagai komponen penghasilan karyawan. Nilai ini belum otomatis dihitung ke pembayaran sampai mesin payroll diaktifkan.</p>
+      <ModalButtons saving={saving} onCancel={()=>setAllowanceOpen(false)}/>
+    </form></Modal>}
     {componentOpen&&<Modal title="Tambah Komponen Gaji" onClose={()=>setComponentOpen(false)}><form onSubmit={saveComponent} className="space-y-4"><label className={fieldLabel}>Kode komponen<input required value={componentCode} onChange={e=>setComponentCode(e.target.value.toUpperCase())} className={input} placeholder="Contoh: TUNJ_MAKAN"/></label><label className={fieldLabel}>Nama komponen<input required value={componentName} onChange={e=>setComponentName(e.target.value)} className={input} placeholder="Contoh: Tunjangan Makan"/></label><label className={fieldLabel}>Jenis<select value={componentType} onChange={e=>setComponentType(e.target.value as "EARNING"|"DEDUCTION")} className={input}><option value="EARNING">Penghasilan</option><option value="DEDUCTION">Potongan</option></select></label><label className={fieldLabel}>Metode<select value={componentMethod} onChange={e=>setComponentMethod(e.target.value as "FIXED"|"PERCENTAGE")} className={input}><option value="FIXED">Nominal tetap</option><option value="PERCENTAGE">Persentase</option></select></label><label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={componentTaxable} onChange={e=>setComponentTaxable(e.target.checked)}/> Komponen kena pajak</label><ModalButtons saving={saving} onCancel={()=>setComponentOpen(false)}/></form></Modal>}
   </div>;
 }
