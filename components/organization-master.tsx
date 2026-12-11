@@ -112,10 +112,10 @@ export function OrganizationMaster() {
     setSaving(true);setError("");setNotice("");
     try{
       const db=createClient();
-      const {data:used,error:usedError}=await db.from("employees").select(column).in(column,activeSelection);
+      const {data:referencedEmployees,error:usedError}=await db.from("employees").select(column).in(column,activeSelection);
       if(usedError)throw usedError;
-      const used=new Set((used||[]).map((r:any)=>r[column]).filter(Boolean));
-      const deletable=activeSelection.filter(id=>!used.has(id));
+      const usedIds=new Set((referencedEmployees||[]).map((r:any)=>r[column]).filter(Boolean));
+      const deletable=activeSelection.filter(id=>!usedIds.has(id));
       const blocked=activeSelection.length-deletable.length;
       let deleted=0;
       if(deletable.length){const {error:delError}=await db.from(table).delete().in("id",deletable);if(delError)throw delError;deleted=deletable.length;}
