@@ -18,6 +18,7 @@ const groupLabels:Record<Position["employee_group"],string> = {
 };
 const emptyDepartment=():DraftDepartment=>({code:"",name:"",is_active:true});
 const emptyPosition=():DraftPosition=>({code:"",name:"",employee_group:"OPERATOR",is_active:true});
+const positionPrefixes:Record<Position["employee_group"],string>={OPERATOR:"OP",LEADER:"LD",MANAGEMENT:"MG",OTHER:"OT"};
 function errorMessage(err:unknown,fallback:string){
   if(err&&typeof err==="object"&&"message" in err&&typeof (err as {message?:unknown}).message==="string"){
     const detail=(err as {message:string}).message;
@@ -84,10 +85,15 @@ export function OrganizationMaster() {
     return positions.filter(p=>!q||p.code.toLowerCase().includes(q)||p.name.toLowerCase().includes(q)||groupLabels[p.employee_group].toLowerCase().includes(q));
   },[positions,search]);
 
+  function generatePositionCode(group:Position["employee_group"]){
+    const prefix=positionPrefixes[group];
+    const used=positions.map(p=>p.code.toUpperCase()).filter(code=>code.startsWith(prefix+"-")).map(code=>Number(code.slice(prefix.length+1))).filter(n=>Number.isInteger(n)&&n>0);
+    return prefix+"-"+String(Math.max(0,...used)+1).padStart(3,"0");
+  }
   function openNew(){
     setEditingId(null);setError("");setNotice("");
     if(tab==="departments") setDepartmentDraft(emptyDepartment());
-    else setPositionDraft(emptyPosition());
+    else {const initial=emptyPosition();initial.code=generatePositionCode(initial.employee_group);setPositionDraft(initial);}
     setModal(true);
   }
   function openEditDepartment(d:Department){setEditingId(d.id);setDepartmentDraft({code:d.code,name:d.name,is_active:d.is_active});setError("");setNotice("");setModal(true);}
@@ -103,8 +109,8 @@ export function OrganizationMaster() {
         const result=editingId?await supabase.from("departments").update(payload).eq("id",editingId):await supabase.from("departments").insert(payload);
         if(result.error) throw result.error;
       } else {
-        const payload={code:positionDraft.code.trim().toUpperCase(),name:positionDraft.name.trim(),employee_group:positionDraft.employee_group,is_active:positionDraft.is_active};
-        if(!payload.code||!payload.name) throw new Error("Kode dan nama jabatan wajib diisi.");
+        const payload={code:(editingId?positionDraft.code:generatePositionCode(positionDraft.employee_group)).trim().toUpperCase(),name:positionDraft.name.trim(),employee_group:positionDraft.employee_group,is_active:positionDraft.is_active};
+        if(!payload.name) throw new Error("Nama jabatan wajib diisi.");
         const result=editingId?await supabase.from("positions").update(payload).eq("id",editingId):await supabase.from("positions").insert(payload);
         if(result.error) throw result.error;
       }
@@ -205,9 +211,9 @@ export function OrganizationMaster() {
           <label className={label}>Nama departemen *<input value={departmentDraft.name} onChange={e=>setDepartmentDraft({...departmentDraft,name:e.target.value})} className={field} placeholder="Contoh: Produksi"/></label>
           <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={departmentDraft.is_active} onChange={e=>setDepartmentDraft({...departmentDraft,is_active:e.target.checked})}/> Aktif</label>
         </>:<>
-          <label className={label}>Kode jabatan *<input value={positionDraft.code} onChange={e=>setPositionDraft({...positionDraft,code:e.target.value})} className={field} placeholder="Contoh: OP-01"/></label>
+          <div><label className={label}>Kode jabatan otomatis</label><input value={positionDraft.code} readOnly className={field+" bg-slate-50 text-slate-500"} placeholder="Dibuat otomatis"/><p className="mt-1 text-[11px] text-slate-500">Kode dibuat otomatis berdasarkan kelompok jabatan dan nomor urut.</p></div>
           <label className={label}>Nama jabatan *<input value={positionDraft.name} onChange={e=>setPositionDraft({...positionDraft,name:e.target.value})} className={field} placeholder="Contoh: Operator Produksi"/></label>
-          <label className={label}>Kelompok jabatan<select value={positionDraft.employee_group} onChange={e=>setPositionDraft({...positionDraft,employee_group:e.target.value as DraftPosition["employee_group"]})} className={field}>{Object.entries(groupLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+          <label className={label}>Kelompok jabatan<select value={positionDraft.employee_group} onChange={e=>{const group=e.target.value as DraftPosition["employee_group"];setPositionDraft({...positionDraft,employee_group:group,code:editingId?positionDraft.code:generatePositionCode(group)});}} className={field}>{Object.entries(groupLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
           <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={positionDraft.is_active} onChange={e=>setPositionDraft({...positionDraft,is_active:e.target.checked})}/> Aktif</label>
         </>}
         {error&&<p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
