@@ -79,7 +79,8 @@ export function AttendanceDaily(){
   const verified=rows.filter(r=>r.verification_status==="VERIFIED"||r.verification_status==="LOCKED").length;
 
   type RawLog={id:string;npk:string;scan_at:string;raw_payload:Record<string,unknown>};
-  const [draftLogs,setDraftLogs]=useState<Array<{employee_id:string;npk:string;name:string;attendance_date:string;check_in:string|null;check_out:string|null;status:string;notes:string;logs:number;late_minutes:number;effective_work_minutes:number}>>([]);
+  type DraftLog={employee_id:string;npk:string;name:string;attendance_date:string;check_in:string|null;check_out:string|null;status:string;notes:string;logs:number;late_minutes:number;effective_work_minutes:number;shift:string;review:boolean};
+  const [draftLogs,setDraftLogs]=useState<DraftLog[]>([]);
   const [generating,setGenerating]=useState(false);
   const [generationSummary,setGenerationSummary]=useState("");
   function localStamp(day:string,hour:number,minute:number){
@@ -87,70 +88,111 @@ export function AttendanceDaily(){
     return new Date(y,m-1,d,hour,minute,0,0);
   }
   function dateKey(d:Date){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");}
+  function scanDirection(payload:Record<string,unknown>):"IN"|"OUT"|"UNKNOWN"{
+    const explicit=String(payload.direction||"").toUpperCase();
+    if(explicit==="IN"||explicit==="OUT")return explicit;
+    const label=String(payload.status||payload.keterangan||"").normalize("NFKD").toLowerCase();
+    if(label.includes("masuk")||label==="cin")return "IN";
+    if(label.includes("keluar")||label==="cout"||label.includes("pulang"))return "OUT";
+    return "UNKNOWN";
+  }
   async function prepareAttendanceDraft(){
     setGenerating(true);setError("");setGenerationSummary("");setDraftLogs([]);
     try{
       const db=createClient();
       const from=new Date(date+"T00:00:00");from.setDate(from.getDate()-1);
       const to=new Date(date+"T23:59:59");to.setDate(to.getDate()+1);
-      const {data:logs,error:logError}=await db.from("attendance_raw_logs").select("id,npk,scan_at,raw_payload").gte("scan_at",from.toISOString()).lte("scan_at",to.toISOString()).order("scan_at");
+      const {data:logs,error:logError}=await db.from("attendance_raw_logs")
+        .select("id,npk,scan_at,raw_payload")
+        .gte("scan_at",from.toISOString()).lte("scan_at",to.toISOString()).order("scan_at");
       if(logError)throw logError;
       const raw=(logs||[]) as RawLog[];
-      const {data:empData,error:empError}=await db.from("employees").select("id,npk,full_name,position_id").eq("employment_status","ACTIVE");
+      const {data:empData,error:empError}=await db.from("employees")
+        .select("id,npk,full_name,position_id").eq("employment_status","ACTIVE");
       if(empError)throw empError;
-      const {data:posData,error:posError}=await db.from("positions").select("id,employee_group,workdays_per_week,effective_minutes_per_day,saturday_effective_minutes,break_minutes");
+      const {data:posData,error:posError}=await db.from("positions")
+        .select("id,workdays_per_week,effective_minutes_per_day,saturday_effective_minutes,break_minutes,default_employment_type,employee_group");
       if(posError)throw new Error("Aturan kerja per jabatan belum tersedia. Jalankan migration 015_position_work_rules_and_pay_type.sql di Supabase terlebih dahulu. Detail: "+posError.message);
-      const positionsMap=new Map((posData||[]).map((p:{id:string;employee_group:string;workdays_per_week?:number;effective_minutes_per_day?:number;saturday_effective_minutes?:number;break_minutes?:number})=>[p.id,p]));
-      const emps=new Map((empData||[]).map((e:{id:string;npk:string;full_name:string;position_id:string|null})=>{
-        const position=e.position_id?positionsMap.get(e.position_id):undefined;
-        const nonManagement=position?.employee_group==="OPERATOR"||position?.employee_group==="LEADER";
-        return [e.npk,{...e,group:position?.employee_group||null,rule:position?{
-          weekday:position.effective_minutes_per_day??(nonManagement?430:490),
-          saturday:position.saturday_effective_minutes??(nonManagement?300:0),
-          breakMinutes:position.break_minutes??50
+      const positionsMap=new Map((posData||[]).map((p:{id:string;employee_group:string;workdays_per_week:number;effective_minutes_per_day:number;saturday_effective_minutes:number;break_minutes:number})=>[p.id,p]));
+      const empMap=new Map((empData||[]).map((e:{id:string;npk:string;full_name:string;position_id:string|null})=>{
+        const p=e.position_id?positionsMap.get(e.position_id):undefined;
+        const group=p?.employee_group;
+        const fallbackSix=group==="OPERATOR"||group==="LEADER";
+        return [e.npk,{...e,rule:p?{
+          weekday:p.effective_minutes_per_day??(fallbackSix?430:490),
+          saturday:p.saturday_effective_minutes??(fallbackSix?300:0),
+          breakMinutes:p.break_minutes??50
         }:null}] as const;
       }));
-      const scans=new Map<string,Date[]>();
+      const employeeLogs=new Map<string,Array<{stamp:Date;direction:"IN"|"OUT"|"UNKNOWN"}>>();
       raw.forEach(log=>{
-        const emp=emps.get(log.npk);
-        if(!emp||!log.scan_at)return;
+        if(!log.scan_at||!empMap.has(log.npk))return;
         const stamp=new Date(log.scan_at);
-        const key=emp.id+"|"+dateKey(stamp);
-        if(!scans.has(key))scans.set(key,[]);
-        scans.get(key)!.push(stamp);
+        if(Number.isNaN(stamp.getTime()))return;
+        const bucket=employeeLogs.get(log.npk)||[];
+        bucket.push({stamp,direction:scanDirection(log.raw_payload||{})});
+        employeeLogs.set(log.npk,bucket);
       });
-      const preview:Array<{employee_id:string;npk:string;name:string;attendance_date:string;check_in:string|null;check_out:string|null;status:string;notes:string;logs:number;late_minutes:number;effective_work_minutes:number}>=[];
+      const preview:DraftLog[]=[];
       const issues:string[]=[];
-      for(const [key,stamps] of scans){
-        const [employeeId,scanDay]=key.split("|");
-        const emp=[...emps.values()].find(e=>e.id===employeeId);
+      for(const [npk,allScans] of employeeLogs){
+        const emp=empMap.get(npk);
         if(!emp)continue;
-        const day=new Date(scanDay+"T00:00:00");
-        const dow=day.getDay();
         const rule=emp.rule;
-        if(!rule){issues.push(emp.full_name+" ("+scanDay+"): jabatan belum dipilih atau aturan kerja belum disetel.");continue;}
-        if((dow===0)||(dow===6&&rule.saturday===0))continue;
-        const sorted=stamps.sort((a,b)=>a.getTime()-b.getTime());
-        const first=sorted[0],last=sorted[sorted.length-1];
-        const start1=localStamp(scanDay,8,0),end1=localStamp(scanDay,16,0),start2=localStamp(scanDay,16,0);
-        const firstMinutes=first.getHours()*60+first.getMinutes();
-        const shift2=firstMinutes>=14*60&&firstMinutes>=14*60&&firstMinutes<24*60&&(firstMinutes>=15*60||firstMinutes>=14*60);
+        if(!rule){issues.push(emp.full_name+": jabatan belum dipilih atau aturan kerja belum disetel.");continue;}
+        const dayScans=allScans.filter(s=>dateKey(s.stamp)===date);
+        const inScans=dayScans.filter(s=>s.direction==="IN").sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
+        const unknownScans=dayScans.filter(s=>s.direction==="UNKNOWN");
+        if(!inScans.length){
+          if(dayScans.some(s=>s.direction==="OUT"))issues.push(emp.full_name+" ("+date+"): ada scan pulang tanpa scan masuk; perlu pemeriksaan HRD.");
+          else if(unknownScans.length)issues.push(emp.full_name+" ("+date+"): keterangan scan tidak dikenali; tidak dibuat otomatis.");
+          continue;
+        }
+        const entry=inScans[0].stamp;
+        const entryMinutes=entry.getHours()*60+entry.getMinutes();
+        const shift2=entryMinutes>=14*60;
         const shift=shift2?"Shift 2":"Shift 1";
-        const workDate=scanDay;
-        const entry=first;
-        const exit=sorted.length>1?last:null;
-        if(sorted.length<2)issues.push(emp.full_name+" ("+scanDay+"): hanya satu scan; perlu pemeriksaan.");
-        if(shift==="Shift 2"&&entry.getTime()<start2.getTime()&&entry.getHours()<14)issues.push(emp.full_name+" ("+scanDay+"): scan di luar rentang Shift 2.");
-        const elapsed=exit?Math.max(0,Math.round((exit.getTime()-entry.getTime())/60000)):0;
+        const nextDay=new Date(date+"T00:00:00");nextDay.setDate(nextDay.getDate()+1);
+        const nextKey=dateKey(nextDay);
+        const maxExit=shift2?localStamp(nextKey,6,0):localStamp(date,23,59);
+        const outScans=allScans.filter(s=>s.direction==="OUT"&&s.stamp>entry&&s.stamp<=maxExit)
+          .sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
+        const exit=outScans.length?outScans[outScans.length-1].stamp:null;
+        const included=allScans.filter(s=>s.stamp>=entry&&s.stamp<=(exit||maxExit));
+        const scanCount=inScans.filter(s=>s.stamp<=maxExit).length+outScans.length+unknownScans.filter(s=>s.stamp>=entry&&s.stamp<=(exit||maxExit)).length;
+        const workday=new Date(date+"T00:00:00");
+        const dow=workday.getDay();
+        if(dow===0||(dow===6&&rule.saturday===0)){
+          issues.push(emp.full_name+" ("+date+"): terdapat scan pada hari yang tidak dijadwalkan; periksa manual.");
+          continue;
+        }
+        const expectedStart=localStamp(date,shift2?16:8,0);
+        const late=shift2?Math.max(0,Math.round((entry.getTime()-expectedStart.getTime())/60000)):Math.max(0,Math.round((entry.getTime()-expectedStart.getTime())/60000));
         const cap=dow===6?rule.saturday:rule.weekday;
+        const elapsed=exit?Math.max(0,Math.round((exit.getTime()-entry.getTime())/60000)):0;
         const effective=exit?Math.max(0,Math.min(cap,elapsed-rule.breakMinutes)):0;
-        const late=shift==="Shift 1"?Math.max(0,Math.round((entry.getTime()-start1.getTime())/60000)):Math.max(0,Math.round((entry.getTime()-localStamp(scanDay,16,0).getTime())/60000));
-        const note="Draft otomatis dari "+sorted.length+" log fingerprint ("+shift+"). Perlu verifikasi HRD; pasangan masuk/pulang menggunakan scan pertama/terakhir. Istirahat "+rule.breakMinutes+" menit dikurangkan dari durasi.";
-        preview.push({employee_id:employeeId,npk:emp.npk,name:emp.full_name,attendance_date:workDate,check_in:entry.toISOString(),check_out:exit?.toISOString()||null,status:sorted.length>1?"PENDING":"MISSING_OUT",notes:note,logs:sorted.length,late_minutes:late,effective_work_minutes:effective});
+        const needsReview=!exit||scanCount!==2||inScans.length>1||unknownScans.length>0;
+        const notes=[
+          "Draft dari fingerprint Solution ("+shift+").",
+          "Masuk: scan IN pertama; pulang: scan OUT terakhir setelah masuk.",
+          "Jumlah scan terkait: "+scanCount+".",
+          scanCount>2?"Terdapat scan tambahan; scan tengah tidak dihitung sebagai istirahat.":null,
+          inScans.length>1?"Terdapat lebih dari satu scan masuk.":null,
+          unknownScans.length?"Terdapat scan dengan keterangan tidak dikenali.":null,
+          !exit?"Scan pulang belum ditemukan dalam rentang shift.":null,
+          "Istirahat "+rule.breakMinutes+" menit dikurangkan dari durasi.",
+          "Wajib diverifikasi HRD."
+        ].filter(Boolean).join(" ");
+        preview.push({
+          employee_id:emp.id,npk:emp.npk,name:emp.full_name,attendance_date:date,
+          check_in:entry.toISOString(),check_out:exit?.toISOString()||null,
+          status:exit?"PENDING":"MISSING_OUT",notes,logs:scanCount,
+          late_minutes:late,effective_work_minutes:effective,shift,review:needsReview
+        });
       }
-      setDraftLogs(preview.filter(p=>p.attendance_date===date));
-      setGenerationSummary("Draft "+preview.filter(p=>p.attendance_date===date).length+" karyawan disiapkan. "+issues.length+" catatan perlu pemeriksaan.");
-      if(issues.length)setError(issues.slice(0,8).join(" | "));
+      setDraftLogs(preview);
+      setGenerationSummary("Draft "+preview.length+" karyawan disiapkan untuk "+date+". "+preview.filter(p=>p.review).length+" perlu pemeriksaan HRD; "+issues.length+" catatan scan tidak dapat dipasangkan otomatis.");
+      if(issues.length)setError(issues.slice(0,10).join(" | "));
     }catch(e){setError(messageOf(e));}
     finally{setGenerating(false);}
   }
@@ -160,22 +202,29 @@ export function AttendanceDaily(){
     try{
       const db=createClient();
       const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
-      const {data:existing,error:existingError}=await db.from("attendance_records").select("id,employee_id,verification_status").eq("attendance_date",date);
+      const {data:existing,error:existingError}=await db.from("attendance_records")
+        .select("id,employee_id,verification_status").eq("attendance_date",date);
       if(existingError)throw existingError;
       const existingMap=new Map((existing||[]).map((r:{id:string;employee_id:string;verification_status:string})=>[r.employee_id,r]));
       const inserts=draftLogs.filter(d=>!existingMap.has(d.employee_id)).map(d=>({
-        employee_id:d.employee_id,work_schedule_id:null,attendance_date:d.attendance_date,check_in:d.check_in,check_out:d.check_out,
-        late_minutes:d.late_minutes,effective_work_minutes:d.effective_work_minutes,
-        status:d.status,verification_status:"UNVERIFIED",notes:d.notes
+        employee_id:d.employee_id,work_schedule_id:null,attendance_date:d.attendance_date,
+        check_in:d.check_in,check_out:d.check_out,late_minutes:d.late_minutes,
+        effective_work_minutes:d.effective_work_minutes,status:d.status,
+        verification_status:"UNVERIFIED",notes:d.notes
       }));
       const updates=draftLogs.filter(d=>existingMap.has(d.employee_id)&&existingMap.get(d.employee_id)?.verification_status==="UNVERIFIED");
       if(inserts.length){const {error:e}=await db.from("attendance_records").insert(inserts);if(e)throw e;}
       for(const d of updates){
         const old=existingMap.get(d.employee_id)!;
-        const {error:e}=await db.from("attendance_records").update({check_in:d.check_in,check_out:d.check_out,status:d.status,late_minutes:d.late_minutes,effective_work_minutes:d.effective_work_minutes,notes:d.notes,updated_at:new Date().toISOString()}).eq("id",old.id);
+        const {error:e}=await db.from("attendance_records").update({
+          check_in:d.check_in,check_out:d.check_out,status:d.status,
+          late_minutes:d.late_minutes,effective_work_minutes:d.effective_work_minutes,
+          notes:d.notes,updated_at:new Date().toISOString()
+        }).eq("id",old.id);
         if(e)throw e;
       }
-      setGenerationSummary("Draft absensi disimpan. "+inserts.length+" baru, "+updates.length+" diperbarui; absensi yang sudah diverifikasi tidak ditimpa.");
+      const protectedCount=draftLogs.filter(d=>existingMap.has(d.employee_id)&&existingMap.get(d.employee_id)?.verification_status!=="UNVERIFIED").length;
+      setGenerationSummary("Draft absensi disimpan. "+inserts.length+" baru, "+updates.length+" diperbarui, "+protectedCount+" terverifikasi/dikunci tidak diubah.");
       setDraftLogs([]);await load();
     }catch(e){setError(messageOf(e));}
     finally{setSaving(false);}
@@ -217,7 +266,7 @@ export function AttendanceDaily(){
   const label="block text-xs font-medium text-slate-600";
   return <div className="space-y-6">
     <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold tracking-[0.18em] text-emerald-700">TIME MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Absensi Harian</h1><p className="mt-2 text-sm text-slate-500">Pantau kehadiran, jam kerja, dan verifikasi absensi karyawan.</p></div><div className="flex flex-wrap gap-2"><button onClick={exportCsv} disabled={!filtered.length} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 disabled:opacity-40"><Download size={15}/> Ekspor CSV</button><button onClick={()=>void load()} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600"><RefreshCw size={15}/> Muat Ulang</button></div></header>
-    <section className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4"><div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h2 className="font-semibold text-slate-900">Pembentukan Absensi dari Fingerprint</h2><p className="mt-1 text-xs text-slate-600">Ambil log fingerprint pada tanggal terpilih untuk membuat draft absensi. Hasil tetap Belum Diverifikasi.</p></div><button onClick={()=>void prepareAttendanceDraft()} disabled={generating} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{generating?"Memproses...":"Bentuk Draft Absensi"}</button></div>{generationSummary&&<p className="mt-3 text-sm text-emerald-800">{generationSummary}</p>}{draftLogs.length>0&&<><div className="mt-3 overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs"><thead><tr className="border-b border-emerald-100 text-slate-500"><th className="p-2">NPK</th><th className="p-2">Nama</th><th className="p-2">Masuk (kandidat)</th><th className="p-2">Pulang (kandidat)</th><th className="p-2">Jumlah Scan</th><th className="p-2">Status</th></tr></thead><tbody>{draftLogs.map(d=><tr key={d.employee_id} className="border-b border-emerald-50"><td className="p-2">{d.npk}</td><td className="p-2">{d.name}</td><td className="p-2">{d.check_in?new Date(d.check_in).toLocaleTimeString("id-ID"):"—"}</td><td className="p-2">{d.check_out?new Date(d.check_out).toLocaleTimeString("id-ID"):"—"}</td><td className="p-2">{d.logs}</td><td className="p-2">{d.status==="PENDING"?"Perlu Verifikasi":"Scan Tidak Lengkap"}</td></tr>)}</tbody></table></div><div className="mt-3 flex justify-end"><button onClick={()=>void saveAttendanceDraft()} disabled={saving} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{saving?"Menyimpan...":"Simpan Draft Absensi"}</button></div></>}</section><section className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-end"><label className={label}>Tanggal absensi<input type="date" value={date} onChange={e=>setDate(e.target.value)} className={field}/></label><div className="flex-1 text-xs text-slate-500"><CalendarDays size={15} className="mb-1 inline"/> Data ditampilkan berdasarkan tanggal kerja yang dipilih.</div></section>
+    <section className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4"><div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h2 className="font-semibold text-slate-900">Pembentukan Absensi dari Fingerprint</h2><p className="mt-1 text-xs text-slate-600">Ambil log fingerprint pada tanggal terpilih untuk membuat draft absensi. Hasil tetap Belum Diverifikasi.</p></div><button onClick={()=>void prepareAttendanceDraft()} disabled={generating} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{generating?"Memproses...":"Bentuk Draft Absensi"}</button></div>{generationSummary&&<p className="mt-3 text-sm text-emerald-800">{generationSummary}</p>}{draftLogs.length>0&&<><div className="mt-3 overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs"><thead><tr className="border-b border-emerald-100 text-slate-500"><th className="p-2">NPK</th><th className="p-2">Nama</th><th className="p-2">Masuk (kandidat)</th><th className="p-2">Pulang (kandidat)</th><th className="p-2">Jumlah Scan</th><th className="p-2">Shift</th><th className="p-2">Pemeriksaan</th><th className="p-2">Status</th></tr></thead><tbody>{draftLogs.map(d=><tr key={d.employee_id} className="border-b border-emerald-50"><td className="p-2">{d.npk}</td><td className="p-2">{d.name}</td><td className="p-2">{d.check_in?new Date(d.check_in).toLocaleTimeString("id-ID"):"—"}</td><td className="p-2">{d.check_out?new Date(d.check_out).toLocaleTimeString("id-ID"):"—"}</td><td className="p-2">{d.logs}</td><td className="p-2">{d.shift}</td><td className="p-2">{d.review?"Perlu diperiksa":"Normal"}</td><td className="p-2">{d.status==="PENDING"?"Perlu Verifikasi":"Scan Tidak Lengkap"}</td></tr>)}</tbody></table></div><div className="mt-3 flex justify-end"><button onClick={()=>void saveAttendanceDraft()} disabled={saving} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{saving?"Menyimpan...":"Simpan Draft Absensi"}</button></div></>}</section><section className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-end"><label className={label}>Tanggal absensi<input type="date" value={date} onChange={e=>setDate(e.target.value)} className={field}/></label><div className="flex-1 text-xs text-slate-500"><CalendarDays size={15} className="mb-1 inline"/> Data ditampilkan berdasarkan tanggal kerja yang dipilih.</div></section>
     <section className="grid gap-3 grid-cols-2 xl:grid-cols-4">
       <Stat label="Total Rekaman" value={rows.length} detail="Absensi tercatat" icon={<CalendarDays size={17}/>}/>
       <Stat label="Hadir" value={count("PRESENT")+count("LATE")} detail="Termasuk terlambat" icon={<CheckCircle2 size={17}/>}/>
