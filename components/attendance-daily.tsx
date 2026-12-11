@@ -98,10 +98,18 @@ export function AttendanceDaily(){
       const raw=(logs||[]) as RawLog[];
       const {data:empData,error:empError}=await db.from("employees").select("id,npk,full_name,position_id").eq("employment_status","ACTIVE");
       if(empError)throw empError;
-      const {data:posData,error:posError}=await db.from("positions").select("id,employee_group");
-      if(posError)throw posError;
-      const positionsMap=new Map((posData||[]).map((p:{id:string;employee_group:string})=>[p.id,p.employee_group]));
-      const emps=new Map((empData||[]).map((e:{id:string;npk:string;full_name:string;position_id:string|null})=>[e.npk,{...e,group:e.position_id?positionsMap.get(e.position_id):null}]));
+      const {data:posData,error:posError}=await db.from("positions").select("id,employee_group,workdays_per_week,effective_minutes_per_day,saturday_effective_minutes,break_minutes");
+      if(posError)throw new Error("Aturan kerja per jabatan belum tersedia. Jalankan migration 015_position_work_rules_and_pay_type.sql di Supabase terlebih dahulu. Detail: "+posError.message);
+      const positionsMap=new Map((posData||[]).map((p:{id:string;employee_group:string;workdays_per_week?:number;effective_minutes_per_day?:number;saturday_effective_minutes?:number;break_minutes?:number})=>[p.id,p]));
+      const emps=new Map((empData||[]).map((e:{id:string;npk:string;full_name:string;position_id:string|null})=>{
+        const position=e.position_id?positionsMap.get(e.position_id):undefined;
+        const nonManagement=position?.employee_group==="OPERATOR"||position?.employee_group==="LEADER";
+        return [e.npk,{...e,group:position?.employee_group||null,rule:position?{
+          weekday:position.effective_minutes_per_day??(nonManagement?430:490),
+          saturday:position.saturday_effective_minutes??(nonManagement?300:0),
+          breakMinutes:position.break_minutes??50
+        }:null}] as const;
+      }));
       const scans=new Map<string,Date[]>();
       raw.forEach(log=>{
         const emp=emps.get(log.npk);
@@ -111,8 +119,7 @@ export function AttendanceDaily(){
         if(!scans.has(key))scans.set(key,[]);
         scans.get(key)!.push(stamp);
       });
-      const workRules:Record<string,{weekday:number;saturday:number}>={OPERATOR:{weekday:430,saturday:300},LEADER:{weekday:430,saturday:300},MANAGEMENT:{weekday:490,saturday:0}};
-      const preview:Array<{employee_id:string;npk:string;name:string;attendance_date:string;check_in:string|null;check_out:string|null;status:string;notes:string;logs:number}>=[];
+      const preview:Array<{employee_id:string;npk:string;name:string;attendance_date:string;check_in:string|null;check_out:string|null;status:string;notes:string;logs:number;late_minutes:number;effective_work_minutes:number}>=[];
       const issues:string[]=[];
       for(const [key,stamps] of scans){
         const [employeeId,scanDay]=key.split("|");
@@ -120,8 +127,8 @@ export function AttendanceDaily(){
         if(!emp)continue;
         const day=new Date(scanDay+"T00:00:00");
         const dow=day.getDay();
-        const rule=workRules[emp.group||""];
-        if(!rule){issues.push(emp.full_name+" ("+scanDay+"): kelompok jabatan belum ditentukan.");continue;}
+        const rule=emp.rule;
+        if(!rule){issues.push(emp.full_name+" ("+scanDay+"): jabatan belum dipilih atau aturan kerja belum disetel.");continue;}
         if((dow===0)||(dow===6&&rule.saturday===0))continue;
         const sorted=stamps.sort((a,b)=>a.getTime()-b.getTime());
         const first=sorted[0],last=sorted[sorted.length-1];
@@ -135,12 +142,11 @@ export function AttendanceDaily(){
         if(sorted.length<2)issues.push(emp.full_name+" ("+scanDay+"): hanya satu scan; perlu pemeriksaan.");
         if(shift==="Shift 2"&&entry.getTime()<start2.getTime()&&entry.getHours()<14)issues.push(emp.full_name+" ("+scanDay+"): scan di luar rentang Shift 2.");
         const elapsed=exit?Math.max(0,Math.round((exit.getTime()-entry.getTime())/60000)):0;
-        const breakMinutes=50;
         const cap=dow===6?rule.saturday:rule.weekday;
-        const effective=exit?Math.max(0,Math.min(cap,elapsed-breakMinutes)):0;
+        const effective=exit?Math.max(0,Math.min(cap,elapsed-rule.breakMinutes)):0;
         const late=shift==="Shift 1"?Math.max(0,Math.round((entry.getTime()-start1.getTime())/60000)):Math.max(0,Math.round((entry.getTime()-localStamp(scanDay,16,0).getTime())/60000));
         const note="Draft otomatis dari "+sorted.length+" log fingerprint ("+shift+"). Perlu verifikasi HRD; pasangan masuk/pulang menggunakan scan pertama/terakhir. Istirahat 50 menit dikurangkan dari durasi.";
-        preview.push({employee_id:employeeId,npk:emp.npk,name:emp.full_name,attendance_date:workDate,check_in:entry.toISOString(),check_out:exit?.toISOString()||null,status:sorted.length>1?"PENDING":"MISSING_OUT",notes:note,logs:sorted.length});
+        preview.push({employee_id:employeeId,npk:emp.npk,name:emp.full_name,attendance_date:workDate,check_in:entry.toISOString(),check_out:exit?.toISOString()||null,status:sorted.length>1?"PENDING":"MISSING_OUT",notes:note,logs:sorted.length,late_minutes:late,effective_work_minutes:effective});
       }
       setDraftLogs(preview.filter(p=>p.attendance_date===date));
       setGenerationSummary("Draft "+preview.filter(p=>p.attendance_date===date).length+" karyawan disiapkan. "+issues.length+" catatan perlu pemeriksaan.");
@@ -159,14 +165,14 @@ export function AttendanceDaily(){
       const existingMap=new Map((existing||[]).map((r:{id:string;employee_id:string;verification_status:string})=>[r.employee_id,r]));
       const inserts=draftLogs.filter(d=>!existingMap.has(d.employee_id)).map(d=>({
         employee_id:d.employee_id,work_schedule_id:null,attendance_date:d.attendance_date,check_in:d.check_in,check_out:d.check_out,
-        late_minutes:0,effective_work_minutes:d.check_out?Math.max(0,Math.round((new Date(d.check_out).getTime()-new Date(d.check_in||"").getTime())/60000)-50):0,
+        late_minutes:d.late_minutes,effective_work_minutes:d.effective_work_minutes,
         status:d.status,verification_status:"UNVERIFIED",notes:d.notes
       }));
       const updates=draftLogs.filter(d=>existingMap.has(d.employee_id)&&existingMap.get(d.employee_id)?.verification_status==="UNVERIFIED");
       if(inserts.length){const {error:e}=await db.from("attendance_records").insert(inserts);if(e)throw e;}
       for(const d of updates){
         const old=existingMap.get(d.employee_id)!;
-        const {error:e}=await db.from("attendance_records").update({check_in:d.check_in,check_out:d.check_out,status:d.status,effective_work_minutes:d.check_out?Math.max(0,Math.round((new Date(d.check_out).getTime()-new Date(d.check_in||"").getTime())/60000)-50):0,notes:d.notes,updated_at:new Date().toISOString()}).eq("id",old.id);
+        const {error:e}=await db.from("attendance_records").update({check_in:d.check_in,check_out:d.check_out,status:d.status,late_minutes:d.late_minutes,effective_work_minutes:d.effective_work_minutes,notes:d.notes,updated_at:new Date().toISOString()}).eq("id",old.id);
         if(e)throw e;
       }
       setGenerationSummary("Draft absensi disimpan. "+inserts.length+" baru, "+updates.length+" diperbarui; absensi yang sudah diverifikasi tidak ditimpa.");
