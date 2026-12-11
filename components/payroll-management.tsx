@@ -22,10 +22,11 @@ function defaultPeriod(anchor:string) {
   const startMonth = new Date(endMonth.getFullYear(),endMonth.getMonth()-1,1);
   const start = new Date(startMonth.getFullYear(),startMonth.getMonth(),29);
   const end = new Date(endMonth.getFullYear(),endMonth.getMonth(),28);
-  const payment = new Date(endMonth.getFullYear(),endMonth.getMonth(),5);
+  const payment = new Date(endMonth.getFullYear(),endMonth.getMonth()+1,5);
   const fmt=(v:Date)=>[v.getFullYear(),String(v.getMonth()+1).padStart(2,"0"),String(v.getDate()).padStart(2,"0")].join("-");
   const monthLabel=endMonth.toLocaleDateString("id-ID",{month:"long",year:"numeric"});
-  return { start:fmt(start),end:fmt(end),payment:fmt(payment),code:"PAY-"+endMonth.getFullYear()+String(endMonth.getMonth()+1).padStart(2,"0"),label:"Periode "+fmt(start)+" s.d. "+fmt(end)+" · Dibayar 5 "+monthLabel };
+  const paymentMonthLabel=payment.toLocaleDateString("id-ID",{month:"long",year:"numeric"});
+  return { start:fmt(start),end:fmt(end),payment:fmt(payment),code:"PAY-"+endMonth.getFullYear()+String(endMonth.getMonth()+1).padStart(2,"0"),label:"Periode "+fmt(start)+" s.d. "+fmt(end)+" · Dibayar 5 "+paymentMonthLabel };
 }
 export function PayrollManagement() {
   const [periods,setPeriods]=useState<Period[]>([]);
