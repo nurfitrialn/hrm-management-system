@@ -77,7 +77,8 @@ export function PayrollManagement() {
         db.from("salary_components").select("id,code,name,component_type,calculation_method,is_taxable,is_active").order("name"),
         db.from("employee_salary_components").select("id,employee_id,salary_component_id,amount,effective_from,effective_to").order("effective_from",{ascending:false})
       ]);
-      if(pp.error)throw pp.error;if(ee.error)throw ee.error;if(cc.error)throw cc.error;if(ss.error)throw ss.error;if(es.error)throw es.error;
+      if(pp.error)throw pp.error;if(ee.error)throw ee.error;if(cc.error)throw cc.error;if(ss.error)throw ss.error;
+      if(es.error)throw new Error("Data tunjangan belum dapat dibaca. Jalankan migration 021_fix_employee_salary_component_rls.sql pada Supabase SQL Editor. Detail: "+es.error.message);
       setPeriods((pp.data||[]) as Period[]);setEmployees((ee.data||[]) as Employee[]);setCompensations((cc.data||[]) as Compensation[]);setComponents((ss.data||[]) as Component[]);setEmployeeComponents((es.data||[]) as EmployeeComponent[]);
       if(!selectedPeriod&&pp.data?.[0])setSelectedPeriod(pp.data[0].id);
     }catch(e){setError(errorText(e));}
