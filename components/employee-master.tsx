@@ -15,6 +15,7 @@ type Employee = {
   departments?: { name: string }[] | null; positions?: { name: string }[] | null;
 };
 type Lookup = { id: string; name: string };
+type PositionLookup=Lookup & { employee_group?:string; workdays_per_week?:number; effective_minutes_per_day?:number; saturday_effective_minutes?:number; break_minutes?:number; default_employment_type?:"DAILY"|"MONTHLY" };
 type ImportRow={line:number;npk:string;full_name:string;email:string;phone:string;department:string;position:string;employment_type:string;employment_status:Employee["employment_status"];join_date:string;end_date:string;department_id:string|null;position_id:string|null;issue:string};
 type Draft = {
   npk:string; full_name:string; email:string; phone:string; department_id:string;
@@ -27,7 +28,7 @@ const statusLabels:Record<Employee["employment_status"],string>={ACTIVE:"Aktif",
 export function EmployeeMaster() {
   const [rows,setRows]=useState<Employee[]>([]);
   const [departments,setDepartments]=useState<Lookup[]>([]);
-  const [positions,setPositions]=useState<Lookup[]>([]);
+  const [positions,setPositions]=useState<PositionLookup[]>([]);
   const [search,setSearch]=useState("");
   const [statusFilter,setStatusFilter]=useState("ALL");
   const [loading,setLoading]=useState(true);
@@ -56,7 +57,7 @@ export function EmployeeMaster() {
       const [employeesResult,departmentsResult,positionsResult]=await Promise.all([
         supabase.from("employees").select("id,npk,full_name,email,phone,department_id,position_id,employment_type,employment_status,join_date,end_date,departments(name),positions(name)").order("full_name"),
         supabase.from("departments").select("id,name").eq("is_active",true).order("name"),
-        supabase.from("positions").select("id,name").eq("is_active",true).order("name")
+        supabase.from("positions").select("*").eq("is_active",true).order("name")
       ]);
       if(employeesResult.error) throw employeesResult.error;
       if(departmentsResult.error) throw departmentsResult.error;
@@ -77,7 +78,7 @@ export function EmployeeMaster() {
     return matchSearch&&(statusFilter==="ALL"||row.employment_status===statusFilter);
   }),[rows,search,statusFilter]);
 
-  function openNew(){setEditingId(null);setDraft(emptyDraft());setNotice("");setModal(true);}
+  function openNew(){setEditingId(null);const first=positions[0];setDraft({...emptyDraft(),position_id:first?.id||"",employment_type:first?.default_employment_type||"DAILY"});setNotice("");setModal(true);}
   function openEdit(row:Employee){setEditingId(row.id);setDraft({npk:row.npk,full_name:row.full_name,email:row.email||"",phone:row.phone||"",department_id:row.department_id||"",position_id:row.position_id||"",employment_type:row.employment_type||"DAILY",employment_status:row.employment_status,join_date:row.join_date,end_date:row.end_date||""});setNotice("");setModal(true);}
 
   async function save() {
@@ -165,7 +166,9 @@ export function EmployeeMaster() {
         const position_id=posMap.get(r.position.toLowerCase())||null;
         const status=(r.employment_status||"ACTIVE") as Employee["employment_status"];
         const validStatus=["ACTIVE","INACTIVE","RESIGNED","CONTRACT_ENDED"].includes(status);
-        const validType=["DAILY","MONTHLY"].includes(r.employment_type||"DAILY");
+        const selectedPosition=positions.find(p=>p.id===position_id);
+        const resolvedEmploymentType=r.employment_type||selectedPosition?.default_employment_type||"DAILY";
+        const validType=["DAILY","MONTHLY"].includes(resolvedEmploymentType);
         const normalizeDate=(value:string)=>{
         const v=value.trim();
         if(/^\d{4}-\d{2}-\d{2}$/.test(v))return v;
@@ -187,7 +190,7 @@ export function EmployeeMaster() {
         if(["INACTIVE","RESIGNED","CONTRACT_ENDED"].includes(status)&&!r.end_date)issues.push("Tanggal akhir wajib untuk status nonaktif");
         if(r.end_date&&r.join_date&&r.end_date<r.join_date)issues.push("Tanggal akhir sebelum tanggal masuk");
         if(r.npk)seen.add(r.npk);
-        return {...r,join_date:normalizedJoinDate,end_date:normalizedEndDate,phone:r.phone.replace(/\\.0$/,""),employment_type:r.employment_type||"DAILY",employment_status:validStatus?status:"ACTIVE",department_id,position_id,issue:issues.join("; ")};
+        return {...r,join_date:normalizedJoinDate,end_date:normalizedEndDate,phone:r.phone.replace(/\\.0$/,""),employment_type:resolvedEmploymentType,employment_status:validStatus?status:"ACTIVE",department_id,position_id,issue:issues.join("; ")};
       });
       setImportRows(mapped);setImportMessage(mapped.filter(r=>!r.issue).length+" baris siap diimpor; "+mapped.filter(r=>r.issue).length+" baris perlu diperbaiki.");
     }catch(e){setImportMessage(e instanceof Error?e.message:"File gagal dibaca.");}
@@ -245,7 +248,7 @@ export function EmployeeMaster() {
       <label className={label}>Email<input type="email" value={draft.email} onChange={e=>setDraft({...draft,email:e.target.value})} className={field}/></label>
       <label className={label}>Nomor telepon<input value={draft.phone} onChange={e=>setDraft({...draft,phone:e.target.value})} className={field}/></label>
       <label className={label}>Departemen<select value={draft.department_id} onChange={e=>setDraft({...draft,department_id:e.target.value})} className={field}><option value="">Pilih departemen</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-      <label className={label}>Jabatan<select value={draft.position_id} onChange={e=>setDraft({...draft,position_id:e.target.value})} className={field}><option value="">Pilih jabatan</option>{positions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+      <label className={label}>Jabatan<select value={draft.position_id} onChange={e=>{const selected=positions.find(p=>p.id===e.target.value);setDraft({...draft,position_id:e.target.value,employment_type:selected?.default_employment_type||draft.employment_type});}} className={field}><option value="">Pilih jabatan</option>{positions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
       <label className={label}>Jenis penggajian<select value={draft.employment_type} onChange={e=>setDraft({...draft,employment_type:e.target.value})} className={field}><option value="DAILY">Harian</option><option value="MONTHLY">Bulanan</option></select></label>
       <label className={label}>Status<select value={draft.employment_status} onChange={e=>setDraft({...draft,employment_status:e.target.value as Draft["employment_status"]})} className={field}><option value="ACTIVE">Aktif</option><option value="INACTIVE">Tidak Aktif</option><option value="RESIGNED">Resign</option><option value="CONTRACT_ENDED">Kontrak Berakhir</option></select></label>
       <label className={label}>Tanggal masuk *<input type="date" value={draft.join_date} onChange={e=>setDraft({...draft,join_date:e.target.value})} className={field}/></label>
