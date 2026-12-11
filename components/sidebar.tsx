@@ -41,8 +41,8 @@ export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
   const [open, setOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [displayName, setDisplayName] = useState(userName || "Pengguna HRM");
-  const [displayRole, setDisplayRole] = useState(userRole || "Akun HRM");
+  const [displayName, setDisplayName] = useState(userName || "Pengguna HR");
+  const [displayRole, setDisplayRole] = useState(userRole || "Akun HR");
   const [signedIn, setSignedIn] = useState(Boolean(authenticated));
   const [authorized, setAuthorized] = useState(false);
   const pathname = usePathname();
@@ -58,7 +58,7 @@ export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
       setSignedIn(Boolean(user));
       if (!user) {
         setAuthorized(false);
-        setDisplayName("Masuk ke HRM");
+        setDisplayName("Masuk ke HR");
         setDisplayRole("Belum login");
         return;
       }
@@ -104,7 +104,7 @@ export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
     <button aria-label="Buka menu" onClick={() => setOpen(!open)} className="fixed left-4 top-4 z-50 rounded-xl bg-navy-900 p-2 text-white shadow-lg lg:hidden">{open ? <X size={20}/> : <Menu size={20}/>}</button>
     {open && <button aria-label="Tutup menu" onClick={() => setOpen(false)} className="fixed inset-0 z-30 bg-slate-950/40 lg:hidden"/>}
     <aside className={`fixed inset-y-0 left-0 z-40 flex w-[264px] flex-col bg-navy-950 text-slate-200 transition-transform lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
-      <div className="border-b border-white/10 px-6 py-6"><div className="flex items-center gap-3"><div className="grid h-10 w-10 place-items-center rounded-xl bg-brand-500 text-lg font-bold text-white">H</div><div><p className="font-semibold tracking-wide text-white">HRM SYSTEM</p><p className="mt-0.5 text-[10px] tracking-[0.2em] text-slate-400">PEOPLE & OPERATIONS</p></div></div></div>
+      <div className="border-b border-white/10 px-6 py-6"><div className="flex items-center gap-3"><div className="grid h-10 w-10 place-items-center rounded-xl bg-brand-500 text-lg font-bold text-white">H</div><div><p className="font-semibold tracking-wide text-white">HR MANAGEMENT SYSTEM</p><p className="mt-0.5 text-[10px] tracking-[0.2em] text-slate-400">PEOPLE & OPERATIONS</p></div></div></div>
       <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-6">
         {authorized && groups.map(group => <section key={group.title}><p className="mb-2 px-3 text-[10px] font-semibold tracking-[0.18em] text-slate-500">{group.title}</p><div className="space-y-1">{group.items.map(item => { const Icon = item.icon; const selected = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href); return <Link key={item.href} href={item.href} onClick={() => setOpen(false)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${selected ? "bg-brand-600 font-medium text-white shadow" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}><Icon size={17}/><span>{item.label}</span></Link>; })}</div></section>)}
         {authorized && displayRole === "SUPER_ADMIN" && <section><p className="mb-2 px-3 text-[10px] font-semibold tracking-[0.18em] text-slate-500">ADMINISTRATION</p><div className="space-y-1"><Link href={accessManagementItem.href} onClick={() => setOpen(false)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${pathname.startsWith(accessManagementItem.href) ? "bg-brand-600 font-medium text-white shadow" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}><Shield size={17}/><span>{accessManagementItem.label}</span></Link></div></section>}
