@@ -184,7 +184,10 @@ function LoginContent() {
             {mode !== "login" ? (
               <button type="button" onClick={() => changeMode("login")} className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 hover:text-emerald-900"><ArrowLeft size={15}/> Kembali ke login</button>
             ) : (
-              <button type="button" onClick={() => changeMode("verify")} className="text-sm font-semibold text-emerald-700 hover:text-emerald-900">Kirim ulang verifikasi email</button>
+              <>
+                <button type="button" onClick={() => changeMode("verify")} className="text-sm font-semibold text-emerald-700 hover:text-emerald-900">Kirim ulang verifikasi email</button>
+                <p className="text-sm text-slate-500">Belum punya akun? <a href="/hrm-management-system/signup/" className="font-semibold text-emerald-700 hover:text-emerald-900">Sign up</a></p>
+              </>
             )}
           </div>
 
