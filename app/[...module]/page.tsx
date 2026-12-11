@@ -12,6 +12,7 @@ import { LeaveManagement } from "@/components/leave-management";
 import { OvertimeManagement } from "@/components/overtime-management";
 import { PayrollManagement } from "@/components/payroll-management";
 import { AttendanceAnalysis } from "@/components/attendance-analysis";
+import { PayrollAnalysis } from "@/components/payroll-analysis";
 
 export const dynamicParams = false;
 
@@ -53,6 +54,9 @@ export default async function ModulePage({ params }: { params: Promise<{ module:
   }
   if (path === "/reports/attendance") {
     return <AttendanceAnalysis/>;
+  }
+  if (path === "/reports/payroll") {
+    return <PayrollAnalysis/>;
   }
   return <ModulePageClient title={entry.title} description={entry.description}/>;
 }
