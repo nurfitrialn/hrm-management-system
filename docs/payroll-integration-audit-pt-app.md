@@ -4,10 +4,10 @@
 - Basis gaji: kombinasi harian dan bulanan (MIXED).
 - Periode: tanggal 29 bulan sebelumnya sampai tanggal 28 bulan berjalan.
 - Pembayaran: tanggal 5 setelah periode berakhir.
-- Lembur: mengikuti kebijakan perusahaan; istilah yang diberikan: "jam mati".
+- Lembur: kebijakan perusahaan dengan metode tarif per jam. Nilai tarif nominal dan aturan perhitungan masih menunggu konfirmasi HRD/Manajemen.
 - PPh 21: EXCLUDED dari kalkulasi HRM (ditangani di luar sistem).
 
-Migration `025_company_payroll_policy_baseline.sql` menyimpan kebijakan yang telah dikonfirmasi. Migration ini tidak mengaktifkan kalkulasi payroll dan tidak mengarang formula lembur.
+Migration `025_company_payroll_policy_baseline.sql` menyimpan kebijakan dasar. Migration `026_confirm_hourly_overtime_method.sql` mencatat metode lembur tarif per jam. Keduanya tidak mengaktifkan kalkulasi payroll dan tidak mengarang tarif nominal atau formula lembur.
 
 ## Audit berdasarkan kode yang diperiksa
 
@@ -27,20 +27,21 @@ Migration `025_company_payroll_policy_baseline.sql` menyimpan kebijakan yang tel
 ## Data perusahaan yang masih diperlukan sebelum payroll engine diaktifkan
 
 ### A. Wajib untuk gaji harian dan bulanan
-1. Definisi karyawan yang memakai gaji harian vs bulanan; validasi terhadap data employee_compensation.
+1. Daftar karyawan yang memakai gaji harian vs bulanan; validasi terhadap data employee_compensation.
 2. Rumus gaji bulanan prorata: pembagi hari kalender, hari kerja terjadwal, atau ketentuan lain.
 3. Perlakuan hari libur nasional, hari libur perusahaan, off, mangkir/alfa, izin, sakit, dan cuti berbayar/tidak berbayar.
 4. Komponen penghasilan dan potongan yang berlaku, nilai, frekuensi, masa berlaku, serta aturan pembulatan.
 5. Apakah ada uang makan/transport berdasarkan kehadiran atau nominal tetap; daftar kode komponen yang sah.
 
-### B. Wajib untuk lembur "jam mati"
-Istilah "jam mati" dicatat persis sebagai istilah perusahaan dan belum diterjemahkan menjadi formula. HRD/Manajemen harus mengonfirmasi:
-1. Definisi operasional "jam mati" dan kapan mulai/berakhir.
-2. Apakah dasar hitung berdasarkan jam, menit, blok waktu, atau nominal tetap.
-3. Tarif per jam/blok dan perbedaan hari kerja, hari istirahat, hari libur.
-4. Pembulatan durasi dan batas minimum/maksimum.
-5. Apakah approved_minutes dari overtime_records merupakan sumber final atau perlu verifikasi tambahan.
-6. Apakah lembur dibayar di payroll periode yang sama atau periode berikutnya.
+### B. Wajib untuk lembur tarif per jam
+Metode yang dipilih adalah tarif per jam. HRD/Manajemen masih harus mengonfirmasi:
+1. Nominal tarif lembur per jam (dapat berbeda menurut jabatan/golongan atau tidak).
+2. Apakah tarif sama untuk hari kerja biasa, hari istirahat mingguan, dan hari libur nasional/perusahaan.
+3. Jika berbeda, tabel tarif per kondisi hari dan jam.
+4. Cara konversi menit yang disetujui menjadi jam dibayar serta aturan pembulatan.
+5. Batas minimum/maksimum dan otorisasi jam lembur.
+6. Apakah approved_minutes dari overtime_records merupakan sumber final atau perlu verifikasi tambahan.
+7. Apakah lembur dibayar di payroll periode yang sama atau periode berikutnya.
 
 ### C. PPh 21
 - Dikecualikan dari kalkulasi HRM sesuai keputusan saat ini.
