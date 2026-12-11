@@ -8,6 +8,7 @@ import { OrganizationMaster } from "@/components/organization-master";
 import { AttendanceDaily } from "@/components/attendance-daily";
 import { FingerprintImport } from "@/components/fingerprint-import";
 import { ShiftSchedule } from "@/components/shift-schedule";
+import { LeaveManagement } from "@/components/leave-management";
 
 export const dynamicParams = false;
 
@@ -37,6 +38,9 @@ export default async function ModulePage({ params }: { params: Promise<{ module:
   }
   if (path === "/attendance/import") {
     return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses HRM" userRole="Verifikasi akun" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><FingerprintImport/></div></main></div>;
+  }
+  if (path === "/leave") {
+    return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses HRM" userRole="Verifikasi akun" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><LeaveManagement/></div></main></div>;
   }
   return <ModulePageClient title={entry.title} description={entry.description}/>;
 }
