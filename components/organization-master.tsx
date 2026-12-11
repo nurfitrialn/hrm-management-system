@@ -5,10 +5,10 @@ import { createClient } from "@/lib/supabase/client";
 import { Building2, BriefcaseBusiness, Plus, Search, RefreshCw, Pencil, Trash2, X, Save, AlertCircle, CheckCircle2, Users } from "lucide-react";
 
 type Department = { id:string; code:string; name:string; is_active:boolean; created_at:string };
-type Position = { id:string; code:string; name:string; employee_group:"OPERATOR"|"LEADER"|"MANAGEMENT"|"OTHER"; is_active:boolean; created_at:string };
+type Position = { id:string; code:string; name:string; employee_group:"OPERATOR"|"LEADER"|"MANAGEMENT"|"OTHER"; workdays_per_week:number; effective_minutes_per_day:number; saturday_effective_minutes:number; break_minutes:number; default_employment_type:"DAILY"|"MONTHLY"; is_active:boolean; created_at:string };
 type Tab = "departments" | "positions";
 type DraftDepartment = { code:string; name:string; is_active:boolean };
-type DraftPosition = { code:string; name:string; employee_group:Position["employee_group"]; is_active:boolean };
+type DraftPosition = { code:string; name:string; employee_group:Position["employee_group"]; workdays_per_week:number; effective_minutes_per_day:number; saturday_effective_minutes:number; break_minutes:number; default_employment_type:Position["default_employment_type"]; is_active:boolean };
 
 const groupLabels:Record<Position["employee_group"],string> = {
   OPERATOR:"Operator",
@@ -17,7 +17,7 @@ const groupLabels:Record<Position["employee_group"],string> = {
   OTHER:"Lainnya"
 };
 const emptyDepartment=():DraftDepartment=>({code:"",name:"",is_active:true});
-const emptyPosition=():DraftPosition=>({code:"",name:"",employee_group:"OPERATOR",is_active:true});
+const emptyPosition=():DraftPosition=>({code:"",name:"",employee_group:"OPERATOR",workdays_per_week:6,effective_minutes_per_day:430,saturday_effective_minutes:300,break_minutes:50,default_employment_type:"DAILY",is_active:true});
 const positionPrefixes:Record<Position["employee_group"],string>={OPERATOR:"OP",LEADER:"LD",MANAGEMENT:"MG",OTHER:"OT"};
 function errorMessage(err:unknown,fallback:string){
   if(err&&typeof err==="object"&&"message" in err&&typeof (err as {message?:unknown}).message==="string"){
@@ -55,14 +55,14 @@ export function OrganizationMaster() {
 
       const [deptResult,posResult,empResult]=await Promise.all([
         supabase.from("departments").select("id,code,name,is_active,created_at").order("name"),
-        supabase.from("positions").select("id,code,name,employee_group,is_active,created_at").order("name"),
+        supabase.from("positions").select("*").order("name"),
         supabase.from("employees").select("department_id,position_id")
       ]);
       if(deptResult.error) throw deptResult.error;
       if(posResult.error) throw posResult.error;
       if(empResult.error) throw empResult.error;
       setDepartments((deptResult.data||[]) as Department[]);
-      setPositions((posResult.data||[]) as Position[]);
+      setPositions((posResult.data||[]).map((p:any)=>({...p,workdays_per_week:p.workdays_per_week??(p.employee_group==="OPERATOR"||p.employee_group==="LEADER"?6:5),effective_minutes_per_day:p.effective_minutes_per_day??(p.employee_group==="OPERATOR"||p.employee_group==="LEADER"?430:490),saturday_effective_minutes:p.saturday_effective_minutes??(p.employee_group==="OPERATOR"||p.employee_group==="LEADER"?300:0),break_minutes:p.break_minutes??50,default_employment_type:p.default_employment_type??(p.employee_group==="OPERATOR"||p.employee_group==="LEADER"?"DAILY":"MONTHLY")})) as Position[]);
       const counts:Record<string,number>={};
       (empResult.data||[]).forEach((emp:{department_id:string|null;position_id:string|null})=>{
         if(emp.department_id) counts[`department:${emp.department_id}`]=(counts[`department:${emp.department_id}`]||0)+1;
@@ -97,7 +97,7 @@ export function OrganizationMaster() {
     setModal(true);
   }
   function openEditDepartment(d:Department){setEditingId(d.id);setDepartmentDraft({code:d.code,name:d.name,is_active:d.is_active});setError("");setNotice("");setModal(true);}
-  function openEditPosition(p:Position){setEditingId(p.id);setPositionDraft({code:p.code,name:p.name,employee_group:p.employee_group,is_active:p.is_active});setError("");setNotice("");setModal(true);}
+  function openEditPosition(p:Position){setEditingId(p.id);setPositionDraft({code:p.code,name:p.name,employee_group:p.employee_group,workdays_per_week:p.workdays_per_week,effective_minutes_per_day:p.effective_minutes_per_day,saturday_effective_minutes:p.saturday_effective_minutes,break_minutes:p.break_minutes,default_employment_type:p.default_employment_type,is_active:p.is_active});setError("");setNotice("");setModal(true);}
 
   async function save() {
     const supabase=createClient();
@@ -109,7 +109,7 @@ export function OrganizationMaster() {
         const result=editingId?await supabase.from("departments").update(payload).eq("id",editingId):await supabase.from("departments").insert(payload);
         if(result.error) throw result.error;
       } else {
-        const payload={code:(editingId?positionDraft.code:generatePositionCode(positionDraft.employee_group)).trim().toUpperCase(),name:positionDraft.name.trim(),employee_group:positionDraft.employee_group,is_active:positionDraft.is_active};
+        const payload={code:(editingId?positionDraft.code:generatePositionCode(positionDraft.employee_group)).trim().toUpperCase(),name:positionDraft.name.trim(),employee_group:positionDraft.employee_group,workdays_per_week:positionDraft.workdays_per_week,effective_minutes_per_day:positionDraft.effective_minutes_per_day,saturday_effective_minutes:positionDraft.saturday_effective_minutes,break_minutes:positionDraft.break_minutes,default_employment_type:positionDraft.default_employment_type,is_active:positionDraft.is_active};
         if(!payload.name) throw new Error("Nama jabatan wajib diisi.");
         const result=editingId?await supabase.from("positions").update(payload).eq("id",editingId):await supabase.from("positions").insert(payload);
         if(result.error) throw result.error;
@@ -197,8 +197,8 @@ export function OrganizationMaster() {
     ):(
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Daftar Jabatan</h2><p className="mt-1 text-xs text-slate-500">Kelompok Jabatan adalah kategori posisi kerja (Operator, Leader, Management, atau Lainnya), bukan nama departemen. Kategori ini digunakan untuk menentukan aturan kerja dan penggajian.</p></div>
-        <div className="overflow-x-auto"><table className="w-full min-w-[660px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">Kode</th><th className="px-4 py-3">Nama Jabatan</th><th className="px-4 py-3">Kelompok Jabatan</th><th className="px-4 py-3">Jumlah Karyawan</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">
-          {loading?<tr><td colSpan={6} className="p-10 text-center text-slate-500">Memuat...</td></tr>:filteredPositions.length===0?<tr><td colSpan={6} className="p-10 text-center text-slate-500">Belum ada data jabatan.</td></tr>:filteredPositions.map(p=><tr key={p.id} className="hover:bg-slate-50"><td className="px-4 py-3 font-semibold text-slate-800">{p.code}</td><td className="px-4 py-3 font-medium text-slate-800">{p.name}</td><td className="px-4 py-3 text-slate-600">{groupLabels[p.employee_group]}</td><td className="px-4 py-3 text-slate-600">{employeeCounts[`position:${p.id}`]||0}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${p.is_active?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-500"}`}>{p.is_active?"Aktif":"Nonaktif"}</span></td><td className="px-4 py-3 text-right"><div className="inline-flex gap-1"><button onClick={()=>openEditPosition(p)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Pencil size={15}/></button><button onClick={()=>void toggleActive("positions",p.id,p.is_active,p.name)} title={p.is_active?"Nonaktifkan":"Aktifkan kembali"} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">{p.is_active?<Trash2 size={15}/>:<RefreshCw size={15}/>}</button><button onClick={()=>void deleteRecord("positions",p.id,p.name)} title="Hapus permanen" className="rounded-lg p-2 text-rose-600 hover:bg-rose-50"><X size={15}/></button></div></td></tr>)}
+        <div className="overflow-x-auto"><table className="w-full min-w-[860px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">Kode</th><th className="px-4 py-3">Nama Jabatan</th><th className="px-4 py-3">Kelompok Jabatan</th><th className="px-4 py-3">Hari Kerja</th><th className="px-4 py-3">Penggajian Default</th><th className="px-4 py-3">Jumlah Karyawan</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">
+          {loading?<tr><td colSpan={6} className="p-10 text-center text-slate-500">Memuat...</td></tr>:filteredPositions.length===0?<tr><td colSpan={6} className="p-10 text-center text-slate-500">Belum ada data jabatan.</td></tr>:filteredPositions.map(p=><tr key={p.id} className="hover:bg-slate-50"><td className="px-4 py-3 font-semibold text-slate-800">{p.code}</td><td className="px-4 py-3 font-medium text-slate-800">{p.name}</td><td className="px-4 py-3 text-slate-600">{groupLabels[p.employee_group]}</td><td className="px-4 py-3 text-slate-600">{p.workdays_per_week} hari</td><td className="px-4 py-3 text-slate-600">{p.default_employment_type==="DAILY"?"Daily":"Monthly"}</td><td className="px-4 py-3 text-slate-600">{employeeCounts[`position:${p.id}`]||0}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${p.is_active?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-500"}`}>{p.is_active?"Aktif":"Nonaktif"}</span></td><td className="px-4 py-3 text-right"><div className="inline-flex gap-1"><button onClick={()=>openEditPosition(p)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Pencil size={15}/></button><button onClick={()=>void toggleActive("positions",p.id,p.is_active,p.name)} title={p.is_active?"Nonaktifkan":"Aktifkan kembali"} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">{p.is_active?<Trash2 size={15}/>:<RefreshCw size={15}/>}</button><button onClick={()=>void deleteRecord("positions",p.id,p.name)} title="Hapus permanen" className="rounded-lg p-2 text-rose-600 hover:bg-rose-50"><X size={15}/></button></div></td></tr>)}
         </tbody></table></div>
       </section>
     )}
@@ -214,7 +214,7 @@ export function OrganizationMaster() {
           <div><label className={label}>Kode jabatan otomatis</label><input value={positionDraft.code} readOnly className={field+" bg-slate-50 text-slate-500"} placeholder="Dibuat otomatis"/><p className="mt-1 text-[11px] text-slate-500">Kode dibuat otomatis berdasarkan kelompok jabatan dan nomor urut.</p></div>
           <label className={label}>Nama jabatan *<input value={positionDraft.name} onChange={e=>setPositionDraft({...positionDraft,name:e.target.value})} className={field} placeholder="Contoh: Operator Produksi"/></label>
           <label className={label}>Kelompok Jabatan (kategori posisi kerja)<select value={positionDraft.employee_group} onChange={e=>{const group=e.target.value as DraftPosition["employee_group"];setPositionDraft({...positionDraft,employee_group:group,code:editingId?positionDraft.code:generatePositionCode(group)});}} className={field}>{Object.entries(groupLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
-          <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={positionDraft.is_active} onChange={e=>setPositionDraft({...positionDraft,is_active:e.target.checked})}/> Aktif</label>
+          <div className="grid gap-3 sm:grid-cols-2"><label className={label}>Hari kerja per minggu<select value={positionDraft.workdays_per_week} onChange={e=>{const days=Number(e.target.value);setPositionDraft({...positionDraft,workdays_per_week:days,effective_minutes_per_day:days===6?430:490,saturday_effective_minutes:days===6?300:0});}} className={field}><option value={6}>6 hari (Senin–Sabtu)</option><option value={5}>5 hari (Senin–Jumat)</option></select></label><label className={label}>Jenis penggajian default<select value={positionDraft.default_employment_type} onChange={e=>setPositionDraft({...positionDraft,default_employment_type:e.target.value as Position["default_employment_type"]})} className={field}><option value="DAILY">Daily</option><option value="MONTHLY">Monthly</option></select></label></div><div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600"><p className="font-semibold text-slate-700">Aturan jam efektif otomatis</p><p className="mt-1">Senin–Jumat: {positionDraft.effective_minutes_per_day===430?"7 jam 10 menit":"8 jam 10 menit"} · Sabtu: {positionDraft.saturday_effective_minutes===300?"5 jam":"Libur"} · Istirahat: {positionDraft.break_minutes} menit.</p></div><label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={positionDraft.is_active} onChange={e=>setPositionDraft({...positionDraft,is_active:e.target.checked})}/> Aktif</label>
         </>}
         {error&&<p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
       </div>
