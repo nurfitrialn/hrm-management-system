@@ -1,0 +1,69 @@
+# Audit Integrasi HRM PT Abdi Putra Pratama
+
+## Kebijakan payroll yang telah dikonfirmasi
+- Basis gaji: kombinasi harian dan bulanan (MIXED).
+- Periode: tanggal 29 bulan sebelumnya sampai tanggal 28 bulan berjalan.
+- Pembayaran: tanggal 5 setelah periode berakhir.
+- Lembur: mengikuti kebijakan perusahaan; istilah yang diberikan: "jam mati".
+- PPh 21: EXCLUDED dari kalkulasi HRM (ditangani di luar sistem).
+
+Migration `025_company_payroll_policy_baseline.sql` menyimpan kebijakan yang telah dikonfirmasi. Migration ini tidak mengaktifkan kalkulasi payroll dan tidak mengarang formula lembur.
+
+## Audit berdasarkan kode yang diperiksa
+
+| Area | Status | Bukti / catatan |
+|---|---|---|
+| Master karyawan dan organisasi | Terhubung sebagian | employees memiliki department_id dan position_id; user_profiles dapat dihubungkan melalui employee_id. |
+| Fingerprint ke absensi | Parsial | attendance_raw_logs dapat dibentuk menjadi draft attendance_records; draft belum diverifikasi dan tidak otomatis menjadi final. |
+| Shift dan jadwal | Parsial | shifts dan work_rule_settings ada; kode aturan shift menyatakan identifikasi otomatis belum final sampai penanda masuk/pulang pada file Solution dikonfirmasi. |
+| Cuti dan izin | Parsial | leave_requests memiliki status persetujuan; perlu memastikan saldo cuti, kalender kerja dan dampak payroll dihitung konsisten. |
+| Lembur | Parsial | overtime_records menyimpan approved_minutes dan status; belum ada konversi jam menjadi nominal payroll. |
+| Kompensasi | Terhubung untuk setup | employee_compensation mendukung DAILY/MONTHLY; employee_salary_components menyimpan tunjangan berdasarkan masa berlaku. |
+| Payroll | Belum diimplementasikan | PayrollManagement masih menampilkan "Mode persiapan payroll" dan tidak membuat payroll_runs/payroll_details/payroll_line_items hasil kalkulasi. |
+| Laporan payroll | Pembaca hasil tersimpan | PayrollAnalysis membaca payroll_periods, payroll_runs, payroll_details, payroll_line_items; tidak menghitung gaji. |
+| Slip gaji | Parsial | PayslipManagement membaca payroll_details dan dapat membuat/memperbarui publikasi; belum menghasilkan file PDF permanen ke Storage. |
+| Laporan absensi | Pembaca attendance_records | Catatan laporan menyebut kode harian Excel seperti H/O/C/C1/S/S1/I/A tidak otomatis dikonversi ke database. |
+
+## Data perusahaan yang masih diperlukan sebelum payroll engine diaktifkan
+
+### A. Wajib untuk gaji harian dan bulanan
+1. Definisi karyawan yang memakai gaji harian vs bulanan; validasi terhadap data employee_compensation.
+2. Rumus gaji bulanan prorata: pembagi hari kalender, hari kerja terjadwal, atau ketentuan lain.
+3. Perlakuan hari libur nasional, hari libur perusahaan, off, mangkir/alfa, izin, sakit, dan cuti berbayar/tidak berbayar.
+4. Komponen penghasilan dan potongan yang berlaku, nilai, frekuensi, masa berlaku, serta aturan pembulatan.
+5. Apakah ada uang makan/transport berdasarkan kehadiran atau nominal tetap; daftar kode komponen yang sah.
+
+### B. Wajib untuk lembur "jam mati"
+Istilah "jam mati" dicatat persis sebagai istilah perusahaan dan belum diterjemahkan menjadi formula. HRD/Manajemen harus mengonfirmasi:
+1. Definisi operasional "jam mati" dan kapan mulai/berakhir.
+2. Apakah dasar hitung berdasarkan jam, menit, blok waktu, atau nominal tetap.
+3. Tarif per jam/blok dan perbedaan hari kerja, hari istirahat, hari libur.
+4. Pembulatan durasi dan batas minimum/maksimum.
+5. Apakah approved_minutes dari overtime_records merupakan sumber final atau perlu verifikasi tambahan.
+6. Apakah lembur dibayar di payroll periode yang sama atau periode berikutnya.
+
+### C. PPh 21
+- Dikecualikan dari kalkulasi HRM sesuai keputusan saat ini.
+- Perlu ditentukan apakah slip menampilkan baris PPh 21 = 0/tidak ditampilkan, atau menampilkan catatan "dikelola di luar sistem".
+- Jangan menambahkan potongan pajak otomatis.
+
+### D. Proses dan otorisasi
+1. Siapa pemeriksa payroll, pemberi persetujuan akhir, dan petugas pencatat pembayaran.
+2. Apakah status pembayaran dicatat sebagai tanggal/referensi transfer dan siapa yang boleh mengubahnya.
+3. Prosedur koreksi payroll setelah APPROVED/PAID/CLOSED.
+4. Kapan periode boleh dikunci dan apakah payroll run ulang diperbolehkan.
+
+## Urutan implementasi yang aman
+1. Selesaikan rekonsiliasi fingerprint -> draft absensi -> verifikasi -> lock.
+2. Pastikan jadwal, cuti, izin dan lembur disetujui dan dapat direkap per employee_id/periode.
+3. Validasi semua data kompensasi dan komponen gaji yang efektif pada periode.
+4. Bangun kalkulasi payroll sebagai transaksi atomik dengan snapshot sumber dan hasil; cegah run ganda.
+5. Tambahkan workflow review -> approval -> paid -> closed dengan kontrol transisi status.
+6. Buat PDF slip permanen setelah payroll disahkan, simpan di private Storage dan terapkan RLS per karyawan.
+7. Validasi laporan absensi/payroll terhadap data sumber dan lakukan uji coba paralel sebelum operasional.
+
+## Prinsip keselamatan data
+- Jangan menghapus atau menimpa payroll historis yang sudah ada.
+- Perubahan aturan kompensasi berlaku berdasarkan effective_from/effective_to.
+- Payroll yang telah disahkan harus memakai snapshot dan hanya dapat dikoreksi melalui prosedur adjustment yang tercatat.
+- Payroll engine tetap nonaktif sampai seluruh data wajib di atas disetujui perusahaan.
