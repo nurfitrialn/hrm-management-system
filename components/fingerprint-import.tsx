@@ -10,6 +10,7 @@ type RowStatus = "MATCHED"|"REVIEW"|"UNMATCHED";
 type MatchRow = RawRow & { employeeId:string|null; npk:string|null; employeeName:string|null; status:RowStatus; reason:string; duplicate:boolean };
 type ImportHistory = { id:string; file_name:string; imported_at:string; total_rows:number; accepted_rows:number; rejected_rows:number; status:string };
 type Correction = { id:string; import_id:string; source_line:number; source_name:string; source_department:string; matched_employee_id:string|null; matched_npk:string|null; status:string; correction_note:string|null; corrected_at:string };
+type MachineMapping = {id:string;device_user_id:string;employee_id:string;effective_from:string;effective_to:string|null;is_active:boolean;employee?:{npk:string;full_name:string}|null};
 
 const MAX_SIZE=10*1024*1024;
 const norm=(s:string)=>s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("id-ID").replace(/[^a-z0-9]+/g," ").trim();
@@ -96,6 +97,7 @@ function errMsg(e:unknown){return e&&typeof e==="object"&&"message" in e?String(
 
 export function FingerprintImport(){
  const [employees,setEmployees]=useState<Employee[]>([]);
+ const [machineMappings,setMachineMappings]=useState<MachineMapping[]>([]);
  const [preview,setPreview]=useState<MatchRow[]>([]);
  const [history,setHistory]=useState<ImportHistory[]>([]);
  const [corrections,setCorrections]=useState<Correction[]>([]);
@@ -115,13 +117,16 @@ export function FingerprintImport(){
    const db=createClient();const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Silakan login sebagai Super Admin atau HRD.");
    const {data:profile,error:pErr}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(pErr)throw pErr;
    if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Menu ini hanya untuk Super Admin dan HRD.");
-   const [e,h,c]=await Promise.all([
+   const [e,h,c,m]=await Promise.all([
     db.from("employees").select("id,npk,full_name,department_id,departments(name)").eq("employment_status","ACTIVE").order("full_name"),
     db.from("attendance_imports").select("id,file_name,imported_at,total_rows,accepted_rows,rejected_rows,status").order("imported_at",{ascending:false}).limit(50),
-    db.from("attendance_import_corrections").select("*").order("corrected_at",{ascending:false}).limit(200)
+    db.from("attendance_import_corrections").select("*").order("corrected_at",{ascending:false}).limit(200),
+    db.from("fingerprint_employee_mappings").select("id,device_user_id,employee_id,effective_from,effective_to,is_active,employee:employees(npk,full_name)").eq("source_device","SOLUTION").eq("is_active",true).order("device_user_id")
    ]);
    if(e.error)throw e.error;if(h.error)throw h.error;
+   if(m.error)throw new Error("Pemetaan ID mesin belum tersedia. Jalankan migration 028_fingerprint_employee_mappings.sql. Detail: "+m.error.message);
    setEmployees((e.data||[]) as unknown as Employee[]);setHistory((h.data||[]) as ImportHistory[]);
+   setMachineMappings((m.data||[]) as MachineMapping[]);
    if(c.error){setCorrections([]);setNotice("Tabel riwayat koreksi belum tersedia. Terapkan migration 012 di Supabase SQL Editor.");}else setCorrections((c.data||[]) as Correction[]);
   }catch(e){setError(errMsg(e));}finally{setLoading(false);}
  }
@@ -131,17 +136,24 @@ export function FingerprintImport(){
   const seen=new Set<string>();
   return rows.map(r=>{
    const timestamp=parseJam(r.jam,workDate);
+   const day=(timestamp||new Date().toISOString()).slice(0,10);
+   const mapped=machineMappings.filter(m=>m.device_user_id.trim()===r.deviceId.trim()&&m.is_active&&m.effective_from<=day&&(!m.effective_to||m.effective_to>=day));
+   const mappedEmployee=mapped.length===1?employees.find(e=>e.id===mapped[0].employee_id):undefined;
    const fullCandidates=employees.filter(e=>exactName(e.full_name)===exactName(r.name));
    const candidates=fullCandidates.length?fullCandidates:employees.filter(e=>norm(e.full_name).startsWith(norm(r.name)+" "));
    const deptCandidates=candidates.filter(e=>norm(e.departments?.name||"")===norm(r.department));
-   let person:Employee|undefined;let status:RowStatus="UNMATCHED";let reason="Nama tidak ditemukan di Master Data Karyawan.";
-   if(!timestamp)reason="Format Tgl/Waktu tidak valid; gunakan tanggal dan jam lengkap, misalnya 29/10/2026 08.00.05.";
-   else if(r.direction==="UNKNOWN")reason="Status scan tidak dikenali. Gunakan C/Masuk atau C/Keluar.";
-   else if(fullCandidates.length===1&&deptCandidates.length===1){person=deptCandidates[0];status="MATCHED";reason="Nama lengkap, departemen, waktu, dan status scan cocok.";}
-   else if(fullCandidates.length===1){status="REVIEW";reason="Nama lengkap ditemukan, tetapi departemen perlu diperiksa.";}
-   else if(fullCandidates.length>1){status="REVIEW";reason="Nama lengkap digunakan lebih dari satu karyawan. Pilih manual.";}
-   else if(deptCandidates.length===1){status="REVIEW";reason="Nama file hanya cocok sebagian. Konfirmasi karyawan secara manual.";}
-   else if(candidates.length>1){status="REVIEW";reason="Nama mirip digunakan beberapa karyawan. Pilih secara manual.";}
+   let person:Employee|undefined;let status:RowStatus="UNMATCHED";
+   let reason="ID mesin belum dipetakan. HRD perlu mencocokkan No.ID dengan NPK.";
+   if(mapped.length>1){status="REVIEW";reason="ID mesin memiliki lebih dari satu pemetaan aktif.";}
+   else if(mapped.length===1&&!mappedEmployee){status="REVIEW";reason="Pemetaan ID mesin menunjuk ke karyawan yang tidak tersedia.";}
+   else if(mappedEmployee){
+    person=mappedEmployee;status="MATCHED";reason="ID mesin dipetakan HRD ke NPK "+mappedEmployee.npk+".";
+    if(fullCandidates.length&&!fullCandidates.some(e=>e.id===mappedEmployee.id)){status="REVIEW";reason="Nama pada file berbeda dari karyawan hasil pemetaan ID mesin. Periksa manual.";}
+   }else if(fullCandidates.length===1&&deptCandidates.length===1){status="REVIEW";reason="Nama cocok, tetapi ID mesin belum dipetakan. Konfirmasi manual.";}
+   else if(fullCandidates.length>1){status="REVIEW";reason="Nama digunakan lebih dari satu karyawan. Pilih manual.";}
+   else if(deptCandidates.length===1||candidates.length>1){status="REVIEW";reason="Nama mirip ditemukan. Pilih karyawan yang benar secara manual.";}
+   if(!timestamp){status="REVIEW";reason="Format Tgl/Waktu tidak valid.";}
+   else if(r.direction==="UNKNOWN"){status="REVIEW";reason="Status scan tidak dikenali. Validasi kode Masuk/Keluar terlebih dahulu.";}
    const key=(person?.npk||"")+"|"+(timestamp||"");
    const duplicate=!!person&&seen.has(key);
    if(person&&key)seen.add(key);
@@ -204,6 +216,7 @@ export function FingerprintImport(){
  return <div className="space-y-6">
   <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold tracking-[.18em] text-emerald-700">TIME MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Import Fingerprint</h1><p className="mt-2 max-w-3xl text-sm text-slate-500">Unggah file mesin Solution, cocokkan nama dan departemen ke Master Data Karyawan, lalu simpan log yang sudah tervalidasi.</p></div><button onClick={templateXlsx} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700"><Download size={16}/> Unduh Template Excel</button></header>
   <div className="grid gap-3 sm:grid-cols-3"><Stat title="Riwayat Import" value={history.length}/><Stat title="Baris Cocok" value={preview.filter(r=>r.status==="MATCHED").length}/><Stat title="Perlu Pemeriksaan / Belum Cocok" value={preview.filter(r=>r.status!=="MATCHED").length}/></div>
+  <section className="rounded-2xl border border-slate-200 bg-white p-4"><div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold text-slate-900">Pemetaan ID Mesin Solution</h2><p className="mt-1 text-xs text-slate-500">Pemetaan aktif: {machineMappings.length}. ID mesin tidak dianggap sebagai NPK kecuali sudah dipetakan.</p></div><a href="/employees" className="text-xs font-semibold text-emerald-700 underline">Master Karyawan</a></div><div className="mt-3 overflow-x-auto"><table className="w-full min-w-[560px] text-left text-xs"><thead><tr className="border-b text-slate-500"><th className="p-2">No.ID Mesin</th><th className="p-2">NPK</th><th className="p-2">Nama Karyawan</th><th className="p-2">Mulai Berlaku</th><th className="p-2">Akhir Berlaku</th></tr></thead><tbody>{machineMappings.map(m=><tr key={m.id} className="border-b border-slate-100"><td className="p-2 font-medium">{m.device_user_id}</td><td className="p-2">{m.employee?.npk||"—"}</td><td className="p-2">{m.employee?.full_name||"Tidak ditemukan"}</td><td className="p-2">{m.effective_from}</td><td className="p-2">{m.effective_to||"Aktif"}</td></tr>)}</tbody></table>{!machineMappings.length&&<p className="p-3 text-xs text-slate-500">Belum ada pemetaan ID mesin. Tambahkan relasi ID mesin ke karyawan setelah migrasi database dijalankan.</p>}</div></section>
   <div className="flex flex-wrap gap-2 border-b border-slate-200"><Tab active={tab==="IMPORT"} onClick={()=>setTab("IMPORT")}>Import & Pencocokan</Tab><Tab active={tab==="HISTORY"} onClick={()=>setTab("HISTORY")}>Riwayat Import</Tab><Tab active={tab==="CORRECTIONS"} onClick={()=>setTab("CORRECTIONS")}>Riwayat Koreksi</Tab></div>
   {tab==="IMPORT"&&<>
    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="font-semibold text-slate-900">1. Pilih File Fingerprint</h2><p className="mt-1 text-xs text-slate-500">Format .xlsx, .xls, atau .csv · Maksimum 10 MB. Kolom sesuai ekspor Solution: Departemen, Nama, No.ID, Tgl/Waktu, Status, Lokasi ID, Bagian, Kode Kerja, Kode Verifikasi, No.Kartu.</p><label className="mt-4 block max-w-xs text-xs font-medium text-slate-600">Tanggal scan (hanya diperlukan jika waktu tidak memuat tanggal)<input type="date" value={workDate} onChange={e=>{setWorkDate(e.target.value);setPreview([]);}} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"/></label><label className="mt-4 block max-w-xs text-xs font-medium text-slate-600">Tanggal kerja (wajib apabila kolom Jam hanya berisi HH:MM)<input type="date" value={workDate} onChange={e=>{setWorkDate(e.target.value);setPreview([]);}} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"/></label><label className="mt-4 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center hover:border-emerald-500"><Upload size={25} className="text-emerald-700"/><span className="mt-2 text-sm font-semibold text-slate-800">{file?file.name:"Pilih file dari perangkat"}</span><span className="mt-1 text-xs text-slate-500">Excel / CSV · Maksimum 10 MB</span><input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={e=>void onFile(e.target.files?.[0]||null)}/></label>{busy&&<p className="mt-3 text-sm text-slate-500">Memproses dan mencocokkan data...</p>}</section>
