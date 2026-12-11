@@ -37,7 +37,8 @@ export function LeaveManagement() {
   const [selected, setSelected] = useState<LeaveRequest | null>(null);
   const [decisionNote, setDecisionNote] = useState("");
   const [formOpen, setFormOpen] = useState(false);
-  const [npk, setNpk] = useState("");
+  const [employeeSearch, setEmployeeSearch] = useState("");
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
   const [leaveTypeId, setLeaveTypeId] = useState("");
   const [startDate, setStartDate] = useState(today());
   const [endDate, setEndDate] = useState(today());
@@ -82,17 +83,20 @@ export function LeaveManagement() {
     const matches = !q || [r.employee?.npk || "", r.employee?.full_name || "", r.leave_type?.name || "", r.reason || ""].some(v => v.toLowerCase().includes(q));
     return matches && (filter === "ALL" || r.status === filter);
   }), [rows, filter, search]);
-  const selectedEmployee = employees.find(e => e.npk.toLowerCase() === npk.trim().toLowerCase());
+  const selectedEmployee = employees.find(e => e.id === selectedEmployeeId);
+  const employeeMatches = employeeSearch.trim()
+    ? employees.filter(e => (e.npk + " " + e.full_name).toLowerCase().includes(employeeSearch.trim().toLowerCase())).slice(0, 12)
+    : [];
   const chosenType = types.find(t => t.id === leaveTypeId);
 
   function resetForm() {
-    setNpk(""); setLeaveTypeId(""); setStartDate(today()); setEndDate(today()); setRequestedDays("1");
+    setEmployeeSearch(""); setSelectedEmployeeId(""); setLeaveTypeId(""); setStartDate(today()); setEndDate(today()); setRequestedDays("1");
     setRequestReason(""); setRequestStatus("SUBMITTED"); setFormFile(null); setFileInputKey(v => v + 1);
   }
 
   async function createRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(""); setNotice("");
-    if (!selectedEmployee) { setError("NPK tidak ditemukan pada Master Data Karyawan aktif."); return; }
+    if (!selectedEmployee) { setError("Pilih karyawan dari hasil pencarian NPK atau nama terlebih dahulu."); return; }
     if (!chosenType) { setError("Silakan pilih jenis cuti atau izin."); return; }
     if (endDate < startDate) { setError("Tanggal selesai tidak boleh sebelum tanggal mulai."); return; }
     const days = Number(requestedDays);
@@ -176,7 +180,20 @@ export function LeaveManagement() {
     {formOpen && <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><form onSubmit={createRequest} className="my-6 w-full max-w-2xl rounded-2xl bg-white shadow-2xl">
       <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">Input Formulir Manual</h2><p className="mt-1 text-xs text-slate-500">Catat data dari formulir fisik yang diterima HRD.</p></div><button type="button" onClick={() => setFormOpen(false)} className="text-sm text-slate-500">Tutup</button></div>
       <div className="grid gap-4 p-5 sm:grid-cols-2">
-        <label className="text-xs font-medium text-slate-600 sm:col-span-2">NPK Karyawan<input list="leave-employees" value={npk} onChange={e => setNpk(e.target.value)} required placeholder="Ketik atau pilih NPK" className={field + " mt-1.5 w-full"}/><datalist id="leave-employees">{employees.map(e => <option key={e.id} value={e.npk}>{e.full_name}</option>)}</datalist>{selectedEmployee && <span className="mt-1 block text-xs text-emerald-700">Karyawan: {selectedEmployee.full_name}</span>}</label>
+        <div className="sm:col-span-2">
+          <label htmlFor="leave-employee-search" className="text-xs font-medium text-slate-600">Cari Karyawan (NPK atau Nama)
+            <input id="leave-employee-search" value={employeeSearch} onChange={e => { setEmployeeSearch(e.target.value); setSelectedEmployeeId(""); }} autoComplete="off" required={!selectedEmployee} placeholder="Ketik NPK atau nama karyawan..." className={field + " mt-1.5 w-full"}/>
+          </label>
+          {employeeSearch.trim() && !selectedEmployee && <div className="mt-1 max-h-44 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+            {employeeMatches.length ? employeeMatches.map(e => <button key={e.id} type="button" onClick={() => { setSelectedEmployeeId(e.id); setEmployeeSearch(e.npk + " — " + e.full_name); }} className="flex w-full items-center justify-between gap-3 border-b border-slate-100 px-3 py-2.5 text-left last:border-b-0 hover:bg-emerald-50">
+              <span className="font-medium text-slate-800">{e.full_name}</span><span className="text-xs text-slate-500">{e.npk}</span>
+            </button>) : <p className="px-3 py-3 text-xs text-slate-500">Karyawan aktif tidak ditemukan.</p>}
+          </div>}
+          {selectedEmployee && <div className="mt-2 grid grid-cols-2 gap-3">
+            <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-3"><p className="text-[11px] text-slate-500">NPK</p><p className="mt-1 text-sm font-semibold text-slate-900">{selectedEmployee.npk}</p></div>
+            <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-3"><p className="text-[11px] text-slate-500">Nama Karyawan</p><p className="mt-1 text-sm font-semibold text-slate-900">{selectedEmployee.full_name}</p></div>
+          </div>}
+        </div>
         <label className="text-xs font-medium text-slate-600">Jenis Cuti/Izin<select value={leaveTypeId} onChange={e => setLeaveTypeId(e.target.value)} required className={field + " mt-1.5 w-full"}><option value="">Pilih jenis</option>{types.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
         <label className="text-xs font-medium text-slate-600">Jumlah hari<input type="number" min="0.5" max="366" step="0.5" value={requestedDays} onChange={e => setRequestedDays(e.target.value)} required className={field + " mt-1.5 w-full"}/></label>
         <label className="text-xs font-medium text-slate-600">Tanggal mulai<input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} required className={field + " mt-1.5 w-full"}/></label>
