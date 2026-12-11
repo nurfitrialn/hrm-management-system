@@ -65,7 +65,7 @@ export function FingerprintImport(){
  const [manual,setManual]=useState<Record<number,string>>({});
  const [notes,setNotes]=useState<Record<number,string>>({});
  const [tab,setTab]=useState<"IMPORT"|"HISTORY"|"CORRECTIONS">("IMPORT");
- const [workDate,setWorkDate]=useState("");\n const [workDate,setWorkDate]=useState("");
+ const [workDate,setWorkDate]=useState("");
 
  async function load(){
   setLoading(true);setError("");
