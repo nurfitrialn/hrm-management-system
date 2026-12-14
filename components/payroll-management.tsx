@@ -71,6 +71,8 @@ export function PayrollManagement() {
   const [bpjsEmploymentEnabled,setBpjsEmploymentEnabled]=useState(false);
   const [bpjsHealthAmount,setBpjsHealthAmount]=useState("");
   const [bpjsEmploymentAmount,setBpjsEmploymentAmount]=useState("");
+  const [bpjsHealthMethod,setBpjsHealthMethod]=useState<"FIXED"|"PERCENTAGE">("FIXED");
+  const [bpjsEmploymentMethod,setBpjsEmploymentMethod]=useState<"FIXED"|"PERCENTAGE">("FIXED");
   const [bpjsEffectiveFrom,setBpjsEffectiveFrom]=useState(today());
 
 
@@ -171,8 +173,8 @@ export function PayrollManagement() {
     const db=createClient();
     try{
       const definitions=[
-        {enabled:bpjsHealthEnabled,code:"BPJS_KESEHATAN",amount:bpjsHealthAmount},
-        {enabled:bpjsEmploymentEnabled,code:"BPJS_KETENAGAKERJAAN",amount:bpjsEmploymentAmount}
+        {enabled:bpjsHealthEnabled,code:"BPJS_KESEHATAN",amount:bpjsHealthAmount,method:bpjsHealthMethod},
+        {enabled:bpjsEmploymentEnabled,code:"BPJS_KETENAGAKERJAAN",amount:bpjsEmploymentAmount,method:bpjsEmploymentMethod}
       ];
       for(const item of definitions){
         if(!item.enabled)continue;
@@ -180,13 +182,17 @@ export function PayrollManagement() {
         if(!Number.isFinite(amount)||amount<=0)throw new Error("Nominal persentase/nominal potongan BPJS harus lebih dari nol.");
         const component=components.find(c=>c.code===item.code);
         if(!component)throw new Error("Komponen "+item.code+" belum tersedia. Tutup formulir, lalu buka kembali.");
+        if(item.method==="PERCENTAGE"&&amount>100)throw new Error("Persentase potongan tidak boleh melebihi 100%.");
+        // Persist the method on the component master so the payroll engine can distinguish percent from fixed amount.
+        const {error:componentError}=await db.from("salary_components").update({calculation_method:item.method}).eq("id",component.id);
+        if(componentError)throw componentError;
         const {error:e}=await db.from("employee_salary_components").insert({
           employee_id:bpjsEmployee.id,salary_component_id:component.id,amount,effective_from:bpjsEffectiveFrom
         });
         if(e)throw e;
       }
       setNotice("Pengaturan potongan BPJS tersimpan untuk "+bpjsEmployee.full_name+". Potongan tidak diterapkan kepada karyawan lain.");
-      setBpjsOpen(false);setBpjsEmployeeSearch("");setBpjsEmployeeId("");setBpjsHealthEnabled(false);setBpjsEmploymentEnabled(false);setBpjsHealthAmount("");setBpjsEmploymentAmount("");
+      setBpjsOpen(false);setBpjsEmployeeSearch("");setBpjsEmployeeId("");setBpjsHealthEnabled(false);setBpjsEmploymentEnabled(false);setBpjsHealthAmount("");setBpjsEmploymentAmount("");setBpjsHealthMethod("FIXED");setBpjsEmploymentMethod("FIXED");
       await load();
     }catch(e){setError(errorText(e));}
     finally{setSaving(false);}
@@ -330,11 +336,11 @@ export function PayrollManagement() {
       <label className={fieldLabel}>Cari karyawan (NPK/Nama)<input value={bpjsEmployeeSearch} onChange={e=>{setBpjsEmployeeSearch(e.target.value);setBpjsEmployeeId("");}} required={!bpjsEmployee} className={input} placeholder="Ketik NPK atau nama"/></label>
       {bpjsEmployeeSearch&&!bpjsEmployee&&<div className="max-h-36 overflow-auto rounded-xl border border-slate-200">{bpjsMatches.map(e=><button type="button" key={e.id} onClick={()=>{setBpjsEmployeeId(e.id);setBpjsEmployeeSearch(e.npk+" — "+e.full_name);}} className="flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-emerald-50"><span>{e.full_name}</span><span className="text-slate-500">{e.npk}</span></button>)}</div>}
       {bpjsEmployee&&<div className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{bpjsEmployee.npk} · {bpjsEmployee.full_name}</div>}
-      <div className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">Aktifkan hanya jenis BPJS yang benar-benar dipotong dari gaji karyawan ini. Masukkan nominal potongan final per periode untuk sementara; tarif persentase dan dasar perhitungannya perlu dikonfirmasi sebelum otomatisasi.</div>
+      <div className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">Untuk masing-masing jenis BPJS, pilih salah satu metode: Nominal (Rp) atau Persentase (%). Persentase disimpan sebagai metode komponen; dasar upah dan tarif resminya harus dikonfirmasi sebelum digunakan oleh mesin hitung payroll. Pengaturan hanya berlaku bagi karyawan terpilih.</div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={bpjsHealthEnabled} onChange={e=>setBpjsHealthEnabled(e.target.checked)}/> Potongan BPJS Kesehatan</label>
-      {bpjsHealthEnabled&&<label className={fieldLabel}>Nominal potongan per periode (Rp)<input type="number" min="1" step="1" required value={bpjsHealthAmount} onChange={e=>setBpjsHealthAmount(e.target.value)} className={input}/></label>}
+      {bpjsHealthEnabled&&<div className="space-y-2"><label className={fieldLabel}>Metode potongan BPJS Kesehatan<select value={bpjsHealthMethod} onChange={e=>setBpjsHealthMethod(e.target.value as "FIXED"|"PERCENTAGE")} className={input}><option value="FIXED">Nominal (Rp)</option><option value="PERCENTAGE">Persentase (%)</option></select></label><label className={fieldLabel}>{bpjsHealthMethod==="FIXED"?"Nominal potongan per periode (Rp)":"Persentase potongan (%)"}<input type="number" min="0.01" max={bpjsHealthMethod==="PERCENTAGE"?100:undefined} step="0.01" required value={bpjsHealthAmount} onChange={e=>setBpjsHealthAmount(e.target.value)} className={input}/></label></div>}
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={bpjsEmploymentEnabled} onChange={e=>setBpjsEmploymentEnabled(e.target.checked)}/> Potongan BPJS Ketenagakerjaan</label>
-      {bpjsEmploymentEnabled&&<label className={fieldLabel}>Nominal potongan per periode (Rp)<input type="number" min="1" step="1" required value={bpjsEmploymentAmount} onChange={e=>setBpjsEmploymentAmount(e.target.value)} className={input}/></label>}
+      {bpjsEmploymentEnabled&&<div className="space-y-2"><label className={fieldLabel}>Metode potongan BPJS Ketenagakerjaan<select value={bpjsEmploymentMethod} onChange={e=>setBpjsEmploymentMethod(e.target.value as "FIXED"|"PERCENTAGE")} className={input}><option value="FIXED">Nominal (Rp)</option><option value="PERCENTAGE">Persentase (%)</option></select></label><label className={fieldLabel}>{bpjsEmploymentMethod==="FIXED"?"Nominal potongan per periode (Rp)":"Persentase potongan (%)"}<input type="number" min="0.01" max={bpjsEmploymentMethod==="PERCENTAGE"?100:undefined} step="0.01" required value={bpjsEmploymentAmount} onChange={e=>setBpjsEmploymentAmount(e.target.value)} className={input}/></label></div>}
       <label className={fieldLabel}>Berlaku mulai<input type="date" required value={bpjsEffectiveFrom} onChange={e=>setBpjsEffectiveFrom(e.target.value)} className={input}/></label>
       <p className="text-xs text-slate-500">Pengaturan ini hanya disimpan pada karyawan terpilih. Belum memengaruhi perhitungan gaji karena payroll masih dalam mode persiapan.</p>
       <ModalButtons saving={saving} onCancel={()=>setBpjsOpen(false)}/>
