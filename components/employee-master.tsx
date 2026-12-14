@@ -67,7 +67,7 @@ export function EmployeeMaster() {
       setResetResult(JSON.stringify(data,null,2));setResetPhrase("");setResetPreview(false);setSelectedIds([]);
       setNotice("Reset data percobaan berhasil dijalankan. Periksa ringkasan hasil di bawah.");
       await load();
-    }catch(e){setError(e instanceof Error?e.message:"Reset data percobaan gagal.");}
+    }catch(e){const detail=e&&typeof e==="object"&&"message" in e?String((e as {message?:unknown}).message||""):e instanceof Error?e.message:"";setError(detail||"Reset data percobaan gagal. Periksa log aplikasi dan Supabase.");}
     finally{setResetBusy(false);}
   }
 
