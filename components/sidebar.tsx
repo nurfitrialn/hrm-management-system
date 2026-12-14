@@ -13,9 +13,9 @@ import { createClient } from "@/lib/supabase/client";
 const groups = [
   { title: "WORKSPACE", items: [
     { label: "Dashboard", href: "/", icon: LayoutDashboard },
-    { label: "Data Karyawan", href: "/employees", icon: Users },
+    { label: "Identitas Perusahaan", href: "/company", icon: Building2 },
     { label: "Organisasi", href: "/organization", icon: Building2 },
-    { label: "Identitas Perusahaan", href: "/company", icon: Building2 }
+    { label: "Data Karyawan", href: "/employees", icon: Users }
   ]},
   { title: "TIME MANAGEMENT", items: [
     { label: "Import Fingerprint", href: "/attendance/import", icon: FileText },
