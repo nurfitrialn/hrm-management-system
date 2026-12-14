@@ -1,0 +1,4 @@
+import Link from "next/link";
+import { ArrowLeft,SlidersHorizontal } from "lucide-react";
+import { Sidebar } from "@/components/sidebar";
+export default function PreferencesPage(){return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar/><main className="min-h-screen px-4 py-7 sm:px-6 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-4xl"><Link href="/settings" className="mb-5 inline-flex items-center gap-2 text-sm text-slate-500"><ArrowLeft size={16}/> Kembali</Link><div className="rounded-2xl border border-slate-200 bg-white p-6"><SlidersHorizontal className="mb-3 text-emerald-700" size={22}/><h1 className="text-xl font-semibold text-slate-900">Preferensi Sistem</h1><p className="mt-2 text-sm leading-6 text-slate-500">Pengaturan bahasa, zona waktu, format tanggal, dan preferensi tampilan akan dikelola di sini. Pengaturan ini masih dalam tahap penyiapan; aturan absensi dan payroll yang berlaku tidak diubah dari halaman ini.</p></div></div></main></div>}
