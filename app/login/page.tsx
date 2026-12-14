@@ -119,8 +119,23 @@ function LoginContent() {
 
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#101c2c] px-4 py-10">
-      <div className="absolute -left-32 -top-32 h-96 w-96 rounded-full bg-emerald-500/10 blur-3xl" />
-      <div className="absolute -bottom-40 -right-24 h-[30rem] w-[30rem] rounded-full bg-teal-400/10 blur-3xl" />
+      <div className="login-ambient pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+        <div className="login-orbit login-orbit-one" />
+        <div className="login-orbit login-orbit-two" />
+        <div className="login-orbit login-orbit-three" />
+        <div className="login-glow login-glow-one" />
+        <div className="login-glow login-glow-two" />
+        <div className="login-flow login-flow-one">
+          <span className="login-flow-dot" /><span className="login-flow-line" /><span className="login-flow-node"><span>HR</span></span>
+        </div>
+        <div className="login-flow login-flow-two">
+          <span className="login-flow-dot" /><span className="login-flow-line" /><span className="login-flow-node"><span>•</span></span>
+        </div>
+        <div className="login-particle login-particle-one" />
+        <div className="login-particle login-particle-two" />
+        <div className="login-particle login-particle-three" />
+        <div className="login-particle login-particle-four" />
+      </div>
       <section className="relative grid w-full max-w-5xl overflow-hidden rounded-3xl border border-white/10 bg-white shadow-2xl lg:grid-cols-[1.05fr_0.95fr]">
         <div className="hidden flex-col justify-between bg-gradient-to-br from-[#17263a] via-[#1e3b4a] to-[#176044] p-12 text-white lg:flex">
           <div>
