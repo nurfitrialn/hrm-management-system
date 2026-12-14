@@ -80,7 +80,7 @@ export function AttendanceDaily(){
   const verified=rows.filter(r=>r.verification_status==="VERIFIED"||r.verification_status==="LOCKED").length;
 
   type RawLog={id:string;npk:string|null;device_user_id:string|null;scan_at:string;raw_payload:Record<string,unknown>};
-  type DraftLog={employee_id:string;npk:string;name:string;attendance_date:string;check_in:string|null;check_out:string|null;status:string;notes:string;logs:number;late_minutes:number;effective_work_minutes:number;shift:string;review:boolean};
+  type DraftLog={employee_id:string;work_schedule_id:string;npk:string;name:string;attendance_date:string;check_in:string|null;check_out:string|null;status:string;notes:string;logs:number;late_minutes:number;effective_work_minutes:number;shift:string;review:boolean};
   const [draftLogs,setDraftLogs]=useState<DraftLog[]>([]);
   const [draftRange,setDraftRange]=useState<{from:string;to:string}|null>(null);
   const [generating,setGenerating]=useState(false);
@@ -234,7 +234,7 @@ export function AttendanceDaily(){
           const entry=entryCandidates[0].stamp;
           const scheduleShift=scheduled.shifts as {shift_code:string;start_time:string;end_time:string;break_minutes:number;is_overnight:boolean};
           const shift2=scheduleShift.shift_code==="S2" || scheduleShift.is_overnight;
-          const shift=scheduleShift.shift_name;
+          const shift=scheduleShift.shift_code;
           const scheduledStart=String(scheduleShift.start_time).slice(0,5).split(":").map(Number);
           const expectedStart=localStamp(workDate,scheduledStart[0],scheduledStart[1]);
           const scheduledEnd=String(scheduleShift.end_time).slice(0,5).split(":").map(Number);
@@ -273,7 +273,7 @@ export function AttendanceDaily(){
             "Wajib diverifikasi HRD."
           ].filter(Boolean).join(" ");
           preview.push({
-            employee_id:emp.id,npk:emp.npk,name:emp.full_name,attendance_date:workDate,
+            employee_id:emp.id,work_schedule_id:scheduled.id,npk:emp.npk,name:emp.full_name,attendance_date:workDate,
             check_in:entry.toISOString(),check_out:exit?.toISOString()||null,
             status:exit?"PENDING":"MISSING_OUT",notes,logs:scanCount,
             late_minutes:late,effective_work_minutes:effective,shift,review:needsReview
@@ -299,7 +299,7 @@ export function AttendanceDaily(){
       if(existingError)throw existingError;
       const existingMap=new Map((existing||[]).map((r:{id:string;employee_id:string;attendance_date:string;verification_status:string})=>[r.employee_id+"|"+r.attendance_date,r]));
       const inserts=draftLogs.filter(d=>!existingMap.has(d.employee_id+"|"+d.attendance_date)).map(d=>({
-        employee_id:d.employee_id,work_schedule_id:scheduleMap.get(d.employee_id+"|"+d.attendance_date)?.id??null,attendance_date:d.attendance_date,
+        employee_id:d.employee_id,work_schedule_id:d.work_schedule_id,attendance_date:d.attendance_date,
         check_in:d.check_in,check_out:d.check_out,late_minutes:d.late_minutes,
         effective_work_minutes:d.effective_work_minutes,status:d.status,
         verification_status:"UNVERIFIED",notes:d.notes
