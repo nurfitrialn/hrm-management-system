@@ -39,6 +39,7 @@ export function PayrollManagement() {
   const [policy,setPolicy]=useState<PayrollPolicy|null>(null);
   const [policyNotice,setPolicyNotice]=useState("");
   const [loading,setLoading]=useState(true);
+  const [authorized,setAuthorized]=useState<boolean|null>(null);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -84,9 +85,13 @@ export function PayrollManagement() {
     setLoading(true);setError("");
     try {
       const db=createClient();
-      const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Silakan login sebagai Super Admin atau HRD.");
-      const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(pError)throw pError;
-      if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Akses Payroll hanya untuk Super Admin dan HRD.");
+      const {data:{user},error:authError}=await db.auth.getUser();
+      if(authError)throw authError;
+      if(!user){setAuthorized(false);throw new Error("Silakan login sebagai Super Admin atau HRD.");}
+      const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();
+      if(pError)throw pError;
+      if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role)){setAuthorized(false);throw new Error("Akun belum mendapat persetujuan akses HRM. Hubungi Super Admin.");}
+      setAuthorized(true);
       const [pp,ee,cc,ss,es]=await Promise.all([
         db.from("payroll_periods").select("id,period_code,period_label,start_date,end_date,payment_date,status,created_at").order("start_date",{ascending:false}).limit(100),
         db.from("employees").select("id,npk,full_name,employment_type").eq("employment_status","ACTIVE").order("full_name"),
@@ -104,7 +109,14 @@ export function PayrollManagement() {
     }catch(e){setError(errorText(e));}
     finally{setLoading(false);}
   }
-  useEffect(()=>{void load();},[]);
+  useEffect(()=>{
+    let active=true;
+    const db=createClient();
+    const refresh=()=>{if(active)void load();};
+    refresh();
+    const {data:{subscription}}=db.auth.onAuthStateChange(()=>refresh());
+    return ()=>{active=false;subscription.unsubscribe();};
+  },[]);
   const currentPeriod=periods.find(p=>p.id===selectedPeriod)||periods[0];
   const activeComp=new Map<string,Compensation>();
   if(currentPeriod) for(const c of compensations) if(c.effective_from<=currentPeriod.end_date&&(!c.effective_to||c.effective_to>=currentPeriod.start_date)&&!activeComp.has(c.employee_id))activeComp.set(c.employee_id,c);
@@ -339,6 +351,8 @@ export function PayrollManagement() {
   const input="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-emerald-600";
   const fieldLabel="block text-xs font-medium text-slate-600";
   const selectedPeriodDetails=periods.find(p=>p.id===selectedPeriod);
+  if(authorized===null||loading&&authorized===null)return <div className="min-h-[60vh] grid place-items-center"><div className="flex flex-col items-center gap-3 text-slate-500"><span className="h-8 w-8 animate-spin rounded-full border-2 border-emerald-700 border-t-transparent"/><p className="text-sm">Memverifikasi akses dan memuat data Payroll...</p></div></div>;
+  if(authorized===false)return <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900"><b>Akses Payroll belum tersedia.</b><p className="mt-1">{error||"Akun belum mendapat persetujuan akses HRM. Hubungi Super Admin."}</p></div>;
   return <div className="space-y-6">
     <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold tracking-[.18em] text-emerald-700">COMPENSATION</p><h1 className="mt-1 text-3xl font-semibold text-slate-900">Payroll Management</h1><p className="mt-2 text-sm text-slate-500">Pengaturan periode, kompensasi karyawan, dan komponen penghasilan/potongan.</p></div><button onClick={()=>void load()} className="inline-flex h-10 items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600"><RefreshCw size={15}/> Muat Ulang</button></header>
     {error&&<div role="alert" className="flex gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"><AlertCircle size={17}/>{error}</div>}
@@ -347,7 +361,7 @@ export function PayrollManagement() {
     {policy&&<section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold text-slate-900">Kebijakan Payroll PT APP</h2><p className="mt-1 text-xs text-slate-500">Konfigurasi perusahaan yang menjadi dasar pengembangan payroll.</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">Tersimpan</span></div><div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><PolicyItem label="Basis gaji" value={policy.pay_basis==="MIXED"?"Harian + Bulanan":policy.pay_basis}/><PolicyItem label="Periode" value={`Tanggal ${policy.period_start_day}–${policy.period_end_day}`}/><PolicyItem label="Pembayaran" value={`Tanggal ${policy.payment_day}`}/><PolicyItem label="Lembur" value={policy.overtime_method_label}/><PolicyItem label="PPh 21" value={policy.pph21_mode==="CALCULATED"?"Dihitung setelah penghasilan bruto":policy.pph21_mode}/></div><p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900">{policy.overtime_formula_status!=="VALIDATED"?"Tarif nominal per jam, aturan hari kerja/libur, pembulatan dan batas jam lembur masih menunggu konfirmasi perusahaan. ":"Formula lembur sudah divalidasi."} PPh 21 direncanakan dihitung setelah penghasilan bruto; metode pajak, status PTKP, kategori TER, dan data pajak karyawan harus divalidasi sebelum kalkulasi diaktifkan.</p></section>}
     <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900"><strong>Mode persiapan payroll.</strong> Modul ini belum menghitung gaji atau menerbitkan pembayaran. Rumus prorata gaji bulanan, aturan hari dibayar, tarif lembur per jam, pembulatan, komponen bruto kena pajak, dan parameter PPh 21 masih harus divalidasi sebelum kalkulasi diaktifkan.</div>
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <Stat label="Karyawan Aktif" value={employees.length} icon={<Users size={17}/>}/><Stat label="Periode Penggajian" value={periods.length} icon={<CalendarDays size={17}/>}/><Stat label="Kompensasi Tercatat" value={activeComp.size} icon={<Wallet size={17}/>}/><Stat label="Komponen Gaji" value={components.filter(c=>c.is_active).length} icon={<Settings2 size={17}/>}/>
+      <Stat label="Karyawan Aktif" value={loading?"Memuat":employees.length} icon={<Users size={17}/>}/><Stat label="Periode Penggajian" value={loading?"Memuat":periods.length} icon={<CalendarDays size={17}/>}/><Stat label="Kompensasi Tercatat" value={loading?"Memuat":activeComp.size} icon={<Wallet size={17}/>}/><Stat label="Komponen Gaji" value={loading?"Memuat":components.filter(c=>c.is_active).length} icon={<Settings2 size={17}/>}/>
     </section>
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h2 className="font-semibold text-slate-900">Periode Penggajian</h2><p className="mt-1 text-xs text-slate-500">Cut-off tanggal 29 bulan sebelumnya sampai tanggal 28 bulan berjalan; pembayaran tanggal 5.</p></div><button onClick={()=>setPeriodOpen(true)} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white"><Plus size={15}/> Buat Periode</button></div>
