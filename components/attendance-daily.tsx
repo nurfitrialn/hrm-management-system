@@ -125,19 +125,25 @@ export function AttendanceDaily(){
       const {data:empData,error:empError}=await db.from("employees")
         .select("id,npk,full_name,position_id").eq("employment_status","ACTIVE");
       if(empError)throw empError;
-      const {data:posData,error:posError}=await db.from("positions")
-        .select("id,workdays_per_week,effective_minutes_per_day,saturday_effective_minutes,break_minutes,default_employment_type,employee_group");
-      if(posError)throw new Error("Aturan kerja per jabatan belum tersedia. Jalankan migration 015_position_work_rules_and_pay_type.sql di Supabase terlebih dahulu. Detail: "+posError.message);
-      const positionsMap=new Map((posData||[]).map((p:{id:string;employee_group:string;workdays_per_week:number;effective_minutes_per_day:number;saturday_effective_minutes:number;break_minutes:number})=>[p.id,p]));
+      const [{data:posData,error:posError},{data:groupRuleData,error:groupRuleError}]=await Promise.all([
+        db.from("positions").select("id,workdays_per_week,effective_minutes_per_day,saturday_effective_minutes,break_minutes,default_employment_type,employee_group"),
+        db.from("work_rule_settings").select("employee_group,workdays_per_week,effective_minutes_per_day,saturday_effective_minutes,break_minutes")
+      ]);
+      if(posError)throw new Error("Aturan kerja per jabatan belum tersedia. Detail: "+posError.message);
+      if(groupRuleError)throw new Error("Aturan kerja kelompok belum tersedia. Detail: "+groupRuleError.message);
+      const groupRules=new Map((groupRuleData||[]).map((rule:{employee_group:string;workdays_per_week:number;effective_minutes_per_day:number;saturday_effective_minutes:number;break_minutes:number})=>[rule.employee_group,rule]));
+      const positionsMap=new Map((posData||[]).map((p:{id:string;employee_group:string;workdays_per_week:number;saturday_effective_minutes:number;effective_minutes_per_day:number;break_minutes:number})=>[p.id,p]));
       const empMap=new Map((empData||[]).map((e:{id:string;npk:string;full_name:string;position_id:string|null})=>{
-        const p=e.position_id?positionsMap.get(e.position_id):undefined;
-        const group=p?.employee_group;
-        const fallbackSix=group==="OPERATOR"||group==="LEADER";
-        return [e.id,{...e,rule:p?{
-          weekday:p.effective_minutes_per_day??(fallbackSix?430:490),
-          saturday:p.saturday_effective_minutes??(fallbackSix?300:0),
-          breakMinutes:p.break_minutes??50
-        }:null}] as const;
+        const position=e.position_id?positionsMap.get(e.position_id):undefined;
+        const groupRule=position?groupRules.get(position.employee_group):undefined;
+        const fallback=position?.employee_group==="OPERATOR"||position?.employee_group==="LEADER";
+        const rule=position?{
+          weekday:position.effective_minutes_per_day??groupRule?.effective_minutes_per_day??(fallback?430:490),
+          saturday:position.saturday_effective_minutes??groupRule?.saturday_effective_minutes??(fallback?300:0),
+          breakMinutes:position.break_minutes??groupRule?.break_minutes??50,
+          workdays:position.workdays_per_week??groupRule?.workdays_per_week??(fallback?6:5)
+        }:null;
+        return [e.id,{...e,rule}] as const;
       }));
       const {data:mappingData,error:mappingError}=await db.from("fingerprint_employee_mappings")
         .select("source_device,device_user_id,employee_id,effective_from,effective_to")
