@@ -50,6 +50,7 @@ export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
   const [displayRole, setDisplayRole] = useState(userRole || "Akun HR");
   const [signedIn, setSignedIn] = useState(Boolean(authenticated));
   const [authorized, setAuthorized] = useState(false);
+  const [authLoading, setAuthLoading] = useState(true);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const pathname = usePathname();
   const router = useRouter();
@@ -59,33 +60,43 @@ export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
     const supabase = createClient();
 
     async function loadAccount() {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!active) return;
-      setSignedIn(Boolean(user));
-      if (!user) {
-        setAuthorized(false);
-        setDisplayName("Masuk ke HR");
-        setDisplayRole("Belum login");
-        setAvatarUrl(null);
-        return;
-      }
-      const { data: profile } = await supabase
-        .from("user_profiles")
-        .select("full_name,role,is_active,avatar_path")
-        .eq("id", user.id)
-        .maybeSingle();
-      if (!active) return;
-      const allowed = Boolean(profile && profile.is_active === true && ["SUPER_ADMIN", "HRD"].includes(profile.role));
-      setAuthorized(allowed);
-      setDisplayName(profile?.full_name || user.user_metadata?.full_name || user.email || "Pengguna HRM");
-      setDisplayRole(profile?.role || "Menunggu persetujuan");
-      if (profile?.avatar_path) {
-        const { data: avatar } = await supabase.storage
-          .from("profile-photos")
-          .createSignedUrl(profile.avatar_path, 60 * 60);
-        if (active) setAvatarUrl(avatar?.signedUrl || null);
-      } else {
-        setAvatarUrl(null);
+      setAuthLoading(true);
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!active) return;
+        setSignedIn(Boolean(user));
+        if (!user) {
+          setAuthorized(false);
+          setDisplayName("Masuk ke HR");
+          setDisplayRole("Belum login");
+          setAvatarUrl(null);
+          return;
+        }
+        const { data: profile } = await supabase
+          .from("user_profiles")
+          .select("full_name,role,is_active,avatar_path")
+          .eq("id", user.id)
+          .maybeSingle();
+        if (!active) return;
+        const allowed = Boolean(profile && profile.is_active === true && ["SUPER_ADMIN", "HRD"].includes(profile.role));
+        setAuthorized(allowed);
+        setDisplayName(profile?.full_name || user.user_metadata?.full_name || user.email || "Pengguna HRM");
+        setDisplayRole(profile?.role || "Menunggu persetujuan");
+        if (profile?.avatar_path) {
+          const { data: avatar } = await supabase.storage
+            .from("profile-photos")
+            .createSignedUrl(profile.avatar_path, 60 * 60);
+          if (active) setAvatarUrl(avatar?.signedUrl || null);
+        } else {
+          setAvatarUrl(null);
+        }
+      } catch {
+        if (active) {
+          setAuthorized(false);
+          setDisplayRole("Status akses belum tersedia");
+        }
+      } finally {
+        if (active) setAuthLoading(false);
       }
     }
 
@@ -124,9 +135,9 @@ export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
     <aside className={`fixed inset-y-0 left-0 z-40 flex w-[264px] flex-col bg-navy-950 text-slate-200 transition-transform lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
       <div className="border-b border-white/10 px-6 py-6"><div className="flex items-center gap-3"><div className="grid h-10 w-10 place-items-center rounded-xl bg-brand-500 text-lg font-bold text-white">H</div><div><p className="font-semibold tracking-wide text-white">HR MANAGEMENT SYSTEM</p><p className="mt-0.5 text-[10px] tracking-[0.2em] text-slate-400">PEOPLE & OPERATIONS</p></div></div></div>
       <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-6">
-        {authorized && groups.map(group => <section key={group.title}><p className="mb-2 px-3 text-[10px] font-semibold tracking-[0.18em] text-slate-500">{group.title}</p><div className="space-y-1">{group.items.map(item => { const Icon = item.icon; const selected = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href); return <Link key={item.href} href={item.href} onClick={() => setOpen(false)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${selected ? "bg-brand-600 font-medium text-white shadow" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}><Icon size={17}/><span>{item.label}</span></Link>; })}</div></section>)}
+        {authLoading ? <div className="space-y-5 px-1 py-1"><div className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-400"><span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400"/><span>Menyiapkan menu HRM...</span></div>{[1,2,3,4,5,6].map(item => <div key={item} className="flex items-center gap-3 px-3 py-1"><span className="h-4 w-4 animate-pulse rounded-md bg-white/10"/><span className="h-3 w-2/3 animate-pulse rounded-full bg-white/10"/></div>)}</div> : authorized && groups.map(group => <section key={group.title}><p className="mb-2 px-3 text-[10px] font-semibold tracking-[0.18em] text-slate-500">{group.title}</p><div className="space-y-1">{group.items.map(item => { const Icon = item.icon; const selected = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href); return <Link key={item.href} href={item.href} onClick={() => setOpen(false)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${selected ? "bg-brand-600 font-medium text-white shadow" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}><Icon size={17}/><span>{item.label}</span></Link>; })}</div></section>)}
         {authorized && displayRole === "SUPER_ADMIN" && <section><p className="mb-2 px-3 text-[10px] font-semibold tracking-[0.18em] text-slate-500">ADMINISTRATION</p><div className="space-y-1"><Link href={accessManagementItem.href} onClick={() => setOpen(false)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${pathname.startsWith(accessManagementItem.href) ? "bg-brand-600 font-medium text-white shadow" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}><Shield size={17}/><span>{accessManagementItem.label}</span></Link></div></section>}
-        {signedIn && !authorized && <div className="mx-2 rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-xs leading-5 text-amber-100">Akun belum mendapat persetujuan akses HRM. Hubungi Super Admin.</div>}
+        {!authLoading && signedIn && !authorized && <div className="mx-2 rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-xs leading-5 text-amber-100">Akun belum mendapat persetujuan akses HRM. Hubungi Super Admin.</div>}
       </nav>
       <div className="relative border-t border-white/10 p-3">
         {accountOpen && <div className="absolute bottom-[calc(100%-4px)] left-3 right-3 overflow-hidden rounded-xl border border-white/10 bg-[#1b2b40] p-1.5 shadow-2xl">
