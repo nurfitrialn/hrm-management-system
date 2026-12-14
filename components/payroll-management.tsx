@@ -64,6 +64,14 @@ export function PayrollManagement() {
   const [allowanceComponentId,setAllowanceComponentId]=useState("");
   const [allowanceAmount,setAllowanceAmount]=useState("");
   const [allowanceEffectiveFrom,setAllowanceEffectiveFrom]=useState(today());
+  const [bpjsOpen,setBpjsOpen]=useState(false);
+  const [bpjsEmployeeSearch,setBpjsEmployeeSearch]=useState("");
+  const [bpjsEmployeeId,setBpjsEmployeeId]=useState("");
+  const [bpjsHealthEnabled,setBpjsHealthEnabled]=useState(false);
+  const [bpjsEmploymentEnabled,setBpjsEmploymentEnabled]=useState(false);
+  const [bpjsHealthAmount,setBpjsHealthAmount]=useState("");
+  const [bpjsEmploymentAmount,setBpjsEmploymentAmount]=useState("");
+  const [bpjsEffectiveFrom,setBpjsEffectiveFrom]=useState(today());
 
 
   async function load() {
@@ -132,6 +140,56 @@ export function PayrollManagement() {
       if(e)throw e;
       setNotice("Komponen gaji berhasil ditambahkan.");setComponentOpen(false);setComponentCode("");setComponentName("");await load();
     }catch(e){setError(errorText(e));}finally{setSaving(false);}
+  }
+  const bpjsEmployee=employees.find(e=>e.id===bpjsEmployeeId);
+  const bpjsMatches=bpjsEmployeeSearch.trim()?employees.filter(e=>(e.npk+" "+e.full_name).toLowerCase().includes(bpjsEmployeeSearch.trim().toLowerCase())).slice(0,10):[];
+  const bpjsHealthComponent=components.find(c=>c.code==="BPJS_KESEHATAN");
+  const bpjsEmploymentComponent=components.find(c=>c.code==="BPJS_KETENAGAKERJAAN");
+  const bpjsAssignments=employeeComponents.filter(item=>[bpjsHealthComponent?.id,bpjsEmploymentComponent?.id].includes(item.salary_component_id));
+  async function ensureBpjsComponents(db:ReturnType<typeof createClient>){
+    const definitions=[
+      {code:"BPJS_KESEHATAN",name:"Potongan BPJS Kesehatan"},
+      {code:"BPJS_KETENAGAKERJAAN",name:"Potongan BPJS Ketenagakerjaan"}
+    ];
+    for(const item of definitions){
+      const existing=components.find(c=>c.code===item.code);
+      if(existing)continue;
+      const {error:e}=await db.from("salary_components").insert({code:item.code,name:item.name,component_type:"DEDUCTION",calculation_method:"FIXED",is_taxable:false,is_active:true});
+      if(e&&e.code!=="23505")throw e;
+    }
+  }
+  async function openBpjsSetup(){
+    setSaving(true);setError("");setNotice("");
+    try{const db=createClient();await ensureBpjsComponents(db);await load();setBpjsOpen(true);}
+    catch(e){setError(errorText(e));}
+    finally{setSaving(false);}
+  }
+  async function saveBpjs(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();setSaving(true);setError("");setNotice("");
+    if(!bpjsEmployee){setError("Pilih karyawan terlebih dahulu.");setSaving(false);return;}
+    if(!bpjsHealthEnabled&&!bpjsEmploymentEnabled){setError("Aktifkan minimal satu jenis BPJS untuk karyawan ini.");setSaving(false);return;}
+    const db=createClient();
+    try{
+      const definitions=[
+        {enabled:bpjsHealthEnabled,code:"BPJS_KESEHATAN",amount:bpjsHealthAmount},
+        {enabled:bpjsEmploymentEnabled,code:"BPJS_KETENAGAKERJAAN",amount:bpjsEmploymentAmount}
+      ];
+      for(const item of definitions){
+        if(!item.enabled)continue;
+        const amount=Number(item.amount);
+        if(!Number.isFinite(amount)||amount<=0)throw new Error("Nominal persentase/nominal potongan BPJS harus lebih dari nol.");
+        const component=components.find(c=>c.code===item.code);
+        if(!component)throw new Error("Komponen "+item.code+" belum tersedia. Tutup formulir, lalu buka kembali.");
+        const {error:e}=await db.from("employee_salary_components").insert({
+          employee_id:bpjsEmployee.id,salary_component_id:component.id,amount,effective_from:bpjsEffectiveFrom
+        });
+        if(e)throw e;
+      }
+      setNotice("Pengaturan potongan BPJS tersimpan untuk "+bpjsEmployee.full_name+". Potongan tidak diterapkan kepada karyawan lain.");
+      setBpjsOpen(false);setBpjsEmployeeSearch("");setBpjsEmployeeId("");setBpjsHealthEnabled(false);setBpjsEmploymentEnabled(false);setBpjsHealthAmount("");setBpjsEmploymentAmount("");
+      await load();
+    }catch(e){setError(errorText(e));}
+    finally{setSaving(false);}
   }
   const allowanceEmployee=employees.find(e=>e.id===allowanceEmployeeId);
   const allowanceMatches=allowanceEmployeeSearch.trim()?employees.filter(e=>(e.npk+" "+e.full_name).toLowerCase().includes(allowanceEmployeeSearch.trim().toLowerCase())).slice(0,10):[];
@@ -251,7 +309,7 @@ export function PayrollManagement() {
         {missing.length>0&&<p className="mt-3 text-xs text-amber-700">{missing.length} karyawan belum memiliki kompensasi aktif pada periode terpilih.</p>}
       </div>
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex justify-between gap-2"><div><h2 className="font-semibold">Komponen Gaji</h2><p className="mt-1 text-xs text-slate-500">Tunjangan dan potongan.</p></div><button onClick={()=>setComponentOpen(true)} className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold"><Plus size={14} className="mr-1 inline"/> Tambah Komponen</button><button onClick={()=>setAllowanceOpen(true)} className="h-9 rounded-lg bg-[#176044] px-3 text-xs font-semibold text-white"><Plus size={14} className="mr-1 inline"/> Atur Tunjangan Karyawan</button></div>
-        <div className="mt-4 space-y-2">{components.map(c=><div key={c.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 p-3"><div><p className="text-sm font-medium">{c.name} <span className="text-xs text-slate-400">({c.code})</span></p><p className="text-xs text-slate-500">{c.component_type==="EARNING"?"Penghasilan":"Potongan"} · {c.calculation_method==="FIXED"?"Nominal tetap":"Persentase"}{c.is_taxable?" · Pajak":" · Non-pajak"}</p></div><div className="flex items-center gap-2"><span className="text-xs text-slate-500">{c.is_active?"Aktif":"Nonaktif"}</span>{!c.is_active&&<button onClick={()=>void restoreComponent(c)} className="rounded-lg border border-emerald-200 px-2 py-1 text-xs text-emerald-700">Aktifkan</button>}<button onClick={()=>void deleteComponent(c)} disabled={saving} title="Hapus/nonaktifkan komponen" className="rounded-lg border border-rose-200 p-1.5 text-rose-700 disabled:opacity-40"><Trash2 size={13}/></button></div></div>)}</div><div className="mt-4 border-t border-slate-100 pt-4"><h3 className="text-sm font-semibold text-slate-800">Tunjangan karyawan</h3><div className="mt-2 space-y-2">{employeeComponents.length===0?<p className="text-xs text-slate-500">Belum ada tunjangan per karyawan.</p>:employeeComponents.map(item=>{const e=employees.find(x=>x.id===item.employee_id);const comp=components.find(x=>x.id===item.salary_component_id);return <div key={item.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 p-3"><div><p className="text-sm font-medium">{e?.full_name||"Karyawan"} <span className="text-xs text-slate-400">({e?.npk||"—"})</span></p><p className="text-xs text-slate-600">{comp?.name||"Komponen"} · Rp {Number(item.amount).toLocaleString("id-ID")} · Berlaku {dateLabel(item.effective_from)}</p></div><button onClick={()=>void deleteEmployeeComponent(item)} disabled={saving} title="Hapus tunjangan karyawan" className="rounded-lg border border-rose-200 p-1.5 text-rose-700"><Trash2 size={13}/></button></div>})}</div></div>
+        <div className="mt-4 space-y-2">{components.map(c=><div key={c.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 p-3"><div><p className="text-sm font-medium">{c.name} <span className="text-xs text-slate-400">({c.code})</span></p><p className="text-xs text-slate-500">{c.component_type==="EARNING"?"Penghasilan":"Potongan"} · {c.calculation_method==="FIXED"?"Nominal tetap":"Persentase"}{c.is_taxable?" · Pajak":" · Non-pajak"}</p></div><div className="flex items-center gap-2"><span className="text-xs text-slate-500">{c.is_active?"Aktif":"Nonaktif"}</span>{!c.is_active&&<button onClick={()=>void restoreComponent(c)} className="rounded-lg border border-emerald-200 px-2 py-1 text-xs text-emerald-700">Aktifkan</button>}<button onClick={()=>void deleteComponent(c)} disabled={saving} title="Hapus/nonaktifkan komponen" className="rounded-lg border border-rose-200 p-1.5 text-rose-700 disabled:opacity-40"><Trash2 size={13}/></button></div></div>)}</div><div className="mt-4 border-t border-slate-100 pt-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-semibold text-slate-800">Potongan BPJS per Karyawan</h3><p className="mt-1 text-xs text-slate-500">Atur hanya untuk karyawan yang terdaftar sebagai peserta. Tidak berlaku otomatis untuk seluruh karyawan.</p></div><button onClick={()=>void openBpjsSetup()} disabled={saving} className="h-9 rounded-lg border border-emerald-200 px-3 text-xs font-semibold text-emerald-800 disabled:opacity-50"><Plus size={14} className="mr-1 inline"/> Atur BPJS Karyawan</button></div><div className="mt-3 space-y-2">{bpjsAssignments.length===0?<p className="text-xs text-slate-500">Belum ada potongan BPJS yang diatur per karyawan.</p>:bpjsAssignments.map(item=>{const e=employees.find(x=>x.id===item.employee_id);const comp=components.find(x=>x.id===item.salary_component_id);return <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 p-3"><div><p className="text-sm font-medium">{e?.full_name||"Karyawan"} <span className="text-xs text-slate-400">({e?.npk||"—"})</span></p><p className="text-xs text-slate-600">{comp?.name||"Potongan BPJS"} · {Number(item.amount).toLocaleString("id-ID")} · Berlaku {dateLabel(item.effective_from)}</p></div><button onClick={()=>void deleteEmployeeComponent(item)} disabled={saving} title="Hapus/nonaktifkan penetapan BPJS untuk karyawan" className="rounded-lg border border-rose-200 p-1.5 text-rose-700 disabled:opacity-40"><Trash2 size={13}/></button></div>})}</div></div><div className="mt-4 border-t border-slate-100 pt-4"><h3 className="text-sm font-semibold text-slate-800">Tunjangan karyawan</h3><div className="mt-2 space-y-2">{employeeComponents.length===0?<p className="text-xs text-slate-500">Belum ada tunjangan per karyawan.</p>:employeeComponents.map(item=>{const e=employees.find(x=>x.id===item.employee_id);const comp=components.find(x=>x.id===item.salary_component_id);return <div key={item.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 p-3"><div><p className="text-sm font-medium">{e?.full_name||"Karyawan"} <span className="text-xs text-slate-400">({e?.npk||"—"})</span></p><p className="text-xs text-slate-600">{comp?.name||"Komponen"} · Rp {Number(item.amount).toLocaleString("id-ID")} · Berlaku {dateLabel(item.effective_from)}</p></div><button onClick={()=>void deleteEmployeeComponent(item)} disabled={saving} title="Hapus tunjangan karyawan" className="rounded-lg border border-rose-200 p-1.5 text-rose-700"><Trash2 size={13}/></button></div>})}</div></div>
         <div className="mt-4 border-t border-slate-100 pt-4"><h3 className="text-sm font-semibold text-slate-800">Struktur tunjangan</h3><div className="mt-2 grid gap-2 sm:grid-cols-3"><div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-3"><p className="text-sm font-semibold">Tunjangan Jabatan</p><p className="mt-1 text-xs font-medium text-emerald-800">Penghasilan tetap bulanan</p><p className="mt-1 text-xs text-slate-600">Digabung dengan gaji pokok sebagai gaji tetap bulanan.</p><p className="mt-2 text-xs text-slate-500">{components.some(x=>x.code==="TUNJ_JABATAN")?"Komponen tersedia":"Buat kode TUNJ_JABATAN pada Tambah Komponen."}</p></div><div className="rounded-xl border border-slate-100 p-3"><p className="text-sm font-semibold">Tunjangan Transport</p><p className="mt-1 text-xs font-medium text-slate-700">Komponen terpisah</p><p className="mt-1 text-xs text-slate-600">Ditampilkan terpisah dari gaji pokok dan tunjangan jabatan.</p><p className="mt-2 text-xs text-slate-500">{components.some(x=>x.code==="TUNJ_TRANSPORT")?"Komponen tersedia":"Buat kode TUNJ_TRANSPORT pada Tambah Komponen."}</p></div><div className="rounded-xl border border-slate-100 p-3"><p className="text-sm font-semibold">Tunjangan Makan</p><p className="mt-1 text-xs font-medium text-slate-700">Komponen terpisah</p><p className="mt-1 text-xs text-slate-600">Ditampilkan terpisah dari gaji pokok dan tunjangan jabatan.</p><p className="mt-2 text-xs text-slate-500">{components.some(x=>x.code==="TUNJ_MAKAN")?"Komponen tersedia":"Buat kode TUNJ_MAKAN pada Tambah Komponen."}</p></div></div></div>
       </div>
     </section>
@@ -267,6 +325,19 @@ export function PayrollManagement() {
       <label className={fieldLabel}>Berlaku mulai<input required type="date" value={allowanceEffectiveFrom} onChange={e=>setAllowanceEffectiveFrom(e.target.value)} className={input}/></label>
       <p className="text-xs text-slate-500">Nominal disimpan sebagai komponen penghasilan karyawan. Nilai ini belum otomatis dihitung ke pembayaran sampai mesin payroll diaktifkan.</p>
       <ModalButtons saving={saving} onCancel={()=>setAllowanceOpen(false)}/>
+    </form></Modal>}
+    {bpjsOpen&&<Modal title="Atur Potongan BPJS per Karyawan" onClose={()=>setBpjsOpen(false)}><form onSubmit={saveBpjs} className="space-y-4">
+      <label className={fieldLabel}>Cari karyawan (NPK/Nama)<input value={bpjsEmployeeSearch} onChange={e=>{setBpjsEmployeeSearch(e.target.value);setBpjsEmployeeId("");}} required={!bpjsEmployee} className={input} placeholder="Ketik NPK atau nama"/></label>
+      {bpjsEmployeeSearch&&!bpjsEmployee&&<div className="max-h-36 overflow-auto rounded-xl border border-slate-200">{bpjsMatches.map(e=><button type="button" key={e.id} onClick={()=>{setBpjsEmployeeId(e.id);setBpjsEmployeeSearch(e.npk+" — "+e.full_name);}} className="flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-emerald-50"><span>{e.full_name}</span><span className="text-slate-500">{e.npk}</span></button>)}</div>}
+      {bpjsEmployee&&<div className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{bpjsEmployee.npk} · {bpjsEmployee.full_name}</div>}
+      <div className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">Aktifkan hanya jenis BPJS yang benar-benar dipotong dari gaji karyawan ini. Masukkan nominal potongan final per periode untuk sementara; tarif persentase dan dasar perhitungannya perlu dikonfirmasi sebelum otomatisasi.</div>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={bpjsHealthEnabled} onChange={e=>setBpjsHealthEnabled(e.target.checked)}/> Potongan BPJS Kesehatan</label>
+      {bpjsHealthEnabled&&<label className={fieldLabel}>Nominal potongan per periode (Rp)<input type="number" min="1" step="1" required value={bpjsHealthAmount} onChange={e=>setBpjsHealthAmount(e.target.value)} className={input}/></label>}
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={bpjsEmploymentEnabled} onChange={e=>setBpjsEmploymentEnabled(e.target.checked)}/> Potongan BPJS Ketenagakerjaan</label>
+      {bpjsEmploymentEnabled&&<label className={fieldLabel}>Nominal potongan per periode (Rp)<input type="number" min="1" step="1" required value={bpjsEmploymentAmount} onChange={e=>setBpjsEmploymentAmount(e.target.value)} className={input}/></label>}
+      <label className={fieldLabel}>Berlaku mulai<input type="date" required value={bpjsEffectiveFrom} onChange={e=>setBpjsEffectiveFrom(e.target.value)} className={input}/></label>
+      <p className="text-xs text-slate-500">Pengaturan ini hanya disimpan pada karyawan terpilih. Belum memengaruhi perhitungan gaji karena payroll masih dalam mode persiapan.</p>
+      <ModalButtons saving={saving} onCancel={()=>setBpjsOpen(false)}/>
     </form></Modal>}
     {componentOpen&&<Modal title="Tambah Komponen Gaji" onClose={()=>setComponentOpen(false)}><form onSubmit={saveComponent} className="space-y-4"><label className={fieldLabel}>Kode komponen<input required value={componentCode} onChange={e=>setComponentCode(e.target.value.toUpperCase())} className={input} placeholder="Contoh: TUNJ_MAKAN"/></label><label className={fieldLabel}>Nama komponen<input required value={componentName} onChange={e=>setComponentName(e.target.value)} className={input} placeholder="Contoh: Tunjangan Makan"/></label><label className={fieldLabel}>Jenis<select value={componentType} onChange={e=>setComponentType(e.target.value as "EARNING"|"DEDUCTION")} className={input}><option value="EARNING">Penghasilan</option><option value="DEDUCTION">Potongan</option></select></label><label className={fieldLabel}>Metode<select value={componentMethod} onChange={e=>setComponentMethod(e.target.value as "FIXED"|"PERCENTAGE")} className={input}><option value="FIXED">Nominal tetap</option><option value="PERCENTAGE">Persentase</option></select></label><label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={componentTaxable} onChange={e=>setComponentTaxable(e.target.checked)}/> Komponen kena pajak</label><ModalButtons saving={saving} onCancel={()=>setComponentOpen(false)}/></form></Modal>}
   </div>;
