@@ -122,12 +122,12 @@ export default function CompanySettingsPage() {
         p_confirmation: resetPhrase,
         p_scope: resetScope
       });
-      if (rpcError) throw rpcError;
+      if (rpcError) throw new Error("Database menolak reset: " + rpcError.message + (rpcError.details ? " Detail: " + rpcError.details : "") + (rpcError.hint ? " Petunjuk: " + rpcError.hint : ""));
       setResetResult(JSON.stringify(data,null,2));
       setResetPhrase("");
       setNotice("Reset kelompok data terpilih berhasil dijalankan.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Reset data gagal.");
+      setError(err instanceof Error ? err.message : "Reset data gagal. Respons tidak diketahui dari server.");
     } finally { setResetBusy(false); }
   }
 
