@@ -19,6 +19,7 @@ const errorText=(e:unknown)=>e&&typeof e==="object"&&"message" in e?String((e as
 export function ShiftSchedule(){
  const [rules,setRules]=useState<Rule[]>(initial);
  const [shifts,setShifts]=useState<Shift[]>([]);
+ const [positionRules,setPositionRules]=useState<Array<{id:string;name:string;employee_group:string;workdays_per_week:number;effective_minutes_per_day:number;saturday_effective_minutes:number;break_minutes:number;default_employment_type:string}>>([]);
  const [loading,setLoading]=useState(true);
  const [saving,setSaving]=useState(false);
  const [error,setError]=useState("");
@@ -39,6 +40,7 @@ export function ShiftSchedule(){
    const actual=(rr.data||[]) as Rule[];
    setRules(initial.map(x=>actual.find(y=>y.employee_group===x.employee_group)||x));
    setShifts((ss.data||[]) as Shift[]);
+   setPositionRules((pp.data||[]) as Array<{id:string;name:string;employee_group:string;workdays_per_week:number;effective_minutes_per_day:number;saturday_effective_minutes:number;break_minutes:number;default_employment_type:string}>);
   }catch(e){setError(errorText(e));}finally{setLoading(false);}
  }
  useEffect(()=>{void load();},[]);
@@ -64,7 +66,7 @@ export function ShiftSchedule(){
    <div className="mt-4 flex justify-end"><button onClick={()=>void save()} disabled={saving||loading} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50"><Save size={15}/>{saving?"Menyimpan...":"Simpan Aturan Kerja"}</button></div>
   </section>
   <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex items-center gap-2"><CalendarDays className="text-emerald-700"/><div><h2 className="font-semibold text-slate-900">Aturan Kerja per Jabatan</h2><p className="text-xs text-slate-500">Aturan jabatan menjadi override di atas standar kelompok karyawan.</p></div></div>
-   <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">Jabatan</th><th className="p-3">Kelompok</th><th className="p-3">Hari / minggu</th><th className="p-3">Menit efektif</th><th className="p-3">Sabtu</th><th className="p-3">Istirahat</th><th className="p-3">Default gaji</th></tr></thead><tbody>{(pp.data||[]).map((p:any)=><tr key={p.id} className="border-t border-slate-100"><td className="p-3 font-medium">{p.name}</td><td className="p-3">{p.employee_group}</td><td className="p-3">{p.workdays_per_week}</td><td className="p-3">{p.effective_minutes_per_day}</td><td className="p-3">{p.saturday_effective_minutes}</td><td className="p-3">{p.break_minutes}</td><td className="p-3">{p.default_employment_type}</td></tr>)}</tbody></table></div>
+   <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">Jabatan</th><th className="p-3">Kelompok</th><th className="p-3">Hari / minggu</th><th className="p-3">Menit efektif</th><th className="p-3">Sabtu</th><th className="p-3">Istirahat</th><th className="p-3">Default gaji</th></tr></thead><tbody>{positionRules.map((p)=><tr key={p.id} className="border-t border-slate-100"><td className="p-3 font-medium">{p.name}</td><td className="p-3">{p.employee_group}</td><td className="p-3">{p.workdays_per_week}</td><td className="p-3">{p.effective_minutes_per_day}</td><td className="p-3">{p.saturday_effective_minutes}</td><td className="p-3">{p.break_minutes}</td><td className="p-3">{p.default_employment_type}</td></tr>)}</tbody></table></div>
   </section>
   <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex items-center gap-2"><Clock3 className="text-emerald-700"/><div><h2 className="font-semibold text-slate-900">Pengaturan Shift Fingerprint</h2><p className="text-xs text-slate-500">Tanpa jadwal individu; shift dibaca dari rangkaian scan dan ditinjau HRD bila ambigu.</p></div></div>
    <div className="mt-4 grid gap-3 md:grid-cols-2">{shifts.map(s=><article key={s.id} className="rounded-xl border border-slate-200 p-4"><div className="flex items-center justify-between"><h3 className="font-semibold">{s.shift_code} · {s.shift_name}</h3><span className="text-xs text-slate-500">{s.is_active?"Aktif":"Nonaktif"}</span></div><p className="mt-2 text-sm text-slate-700">{short(s.start_time)} – {short(s.end_time)}{s.is_overnight?" (melewati tengah malam)":""}</p><p className="mt-1 text-xs text-slate-500">Istirahat {s.break_minutes} menit</p></article>)}</div>
