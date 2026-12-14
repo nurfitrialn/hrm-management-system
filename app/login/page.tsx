@@ -110,7 +110,7 @@ function LoginContent() {
     }
   }
 
-  const heading = mode === "login" ? "Sign in" : mode === "verify" ? "Verifikasi email" : "Lupa password";
+  const heading = mode === "login" ? "Masuk ke akun" : mode === "verify" ? "Verifikasi email" : "Lupa password";
   const description = mode === "login"
     ? "Masuk menggunakan akun yang telah dibuat oleh administrator."
     : mode === "verify"
@@ -126,11 +126,16 @@ function LoginContent() {
           <div>
             <div className="mb-12 flex items-center gap-3">
               <div className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-500 text-xl font-bold">H</div>
-              <div><p className="font-semibold tracking-wide">HRM SYSTEM</p><p className="text-[10px] tracking-[0.22em] text-emerald-100/70">PEOPLE & OPERATIONS</p></div>
+              <div><p className="max-w-xs text-sm font-semibold leading-5 tracking-wide">HUMAN RESOURCE MANAGEMENT SYSTEM</p><p className="mt-1 text-[10px] tracking-[0.22em] text-emerald-100/70">PT ABDI PUTRA PRATAMA</p></div>
             </div>
-            <p className="text-xs font-semibold tracking-[0.2em] text-emerald-300">HUMAN RESOURCES INFORMATION SYSTEM</p>
-            <h1 className="mt-5 text-4xl font-semibold leading-tight">People are the strength of every operation.</h1>
-            <p className="mt-5 max-w-md text-sm leading-7 text-slate-200/80">Satu workspace untuk mengelola data karyawan, kehadiran, jadwal shift, cuti, lembur, dan payroll.</p>
+            <p className="text-xs font-semibold tracking-[0.2em] text-emerald-300">PEOPLE · ATTENDANCE · PAYROLL</p>
+            <h1 className="mt-5 text-4xl font-semibold leading-tight">Manage your people. Empower your operations.</h1>
+            <p className="mt-5 max-w-md text-sm leading-7 text-slate-200/80">Satu sistem terintegrasi untuk mengelola data karyawan, kehadiran, jadwal kerja, cuti, lembur, dan penggajian PT Abdi Putra Pratama.</p>
+            <div className="mt-9 grid max-w-md grid-cols-3 gap-3">
+              <div className="rounded-2xl border border-white/10 bg-white/5 p-3"><p className="text-lg font-semibold text-white">01</p><p className="mt-1 text-[10px] tracking-wide text-emerald-100/80">PEOPLE</p></div>
+              <div className="rounded-2xl border border-white/10 bg-white/5 p-3"><p className="text-lg font-semibold text-white">02</p><p className="mt-1 text-[10px] tracking-wide text-emerald-100/80">ATTENDANCE</p></div>
+              <div className="rounded-2xl border border-white/10 bg-white/5 p-3"><p className="text-lg font-semibold text-white">03</p><p className="mt-1 text-[10px] tracking-wide text-emerald-100/80">PAYROLL</p></div>
+            </div>
           </div>
           <p className="text-xs text-white/50">Secure workspace · Authorized access only</p>
         </div>
@@ -138,8 +143,8 @@ function LoginContent() {
         <div className="p-7 sm:p-12">
           <div className="mb-10 lg:hidden">
             <div className="mb-3 grid h-11 w-11 place-items-center rounded-xl bg-[#17263a] text-xl font-bold text-white">H</div>
-            <p className="font-semibold text-slate-900">HRM SYSTEM</p>
-            <p className="text-[10px] tracking-[0.2em] text-slate-400">PEOPLE & OPERATIONS</p>
+            <p className="max-w-xs text-sm font-semibold leading-5 text-slate-900">HUMAN RESOURCE MANAGEMENT SYSTEM</p>
+            <p className="mt-1 text-[10px] tracking-[0.2em] text-slate-400">PT ABDI PUTRA PRATAMA</p>
           </div>
 
           <div className="mb-8">
@@ -175,7 +180,7 @@ function LoginContent() {
             {notice && <div role="status" className="flex gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800"><CheckCircle2 size={18} className="mt-0.5 shrink-0"/><span>{notice}</span></div>}
 
             <button disabled={busy} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#176044] px-5 text-sm font-semibold text-white shadow-lg shadow-emerald-900/10 transition hover:bg-[#124d37] disabled:cursor-not-allowed disabled:opacity-60">
-              {busy ? "Memproses..." : mode === "login" ? "Masuk ke HRM" : mode === "verify" ? "Kirim ulang verifikasi" : "Kirim tautan reset password"}
+              {busy ? "Memproses..." : mode === "login" ? "Masuk ke sistem" : mode === "verify" ? "Kirim ulang verifikasi" : "Kirim tautan reset password"}
               {!busy && (mode === "verify" ? <RefreshCw size={16}/> : mode === "forgot" ? <KeyRound size={16}/> : <ArrowRight size={17}/>)}
             </button>
           </form>
@@ -200,7 +205,7 @@ function LoginContent() {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<div className="flex min-h-screen items-center justify-center">Memuat halaman login...</div>}>
+    <Suspense fallback={<div className="flex min-h-screen items-center justify-center bg-[#101c2c] text-sm text-white">Menyiapkan Human Resource Management System...</div>}>
       <LoginContent />
     </Suspense>
   );
