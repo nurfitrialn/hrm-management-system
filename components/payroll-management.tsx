@@ -76,7 +76,7 @@ export function PayrollManagement() {
   const [bpjsEmploymentMethod,setBpjsEmploymentMethod]=useState<"FIXED"|"PERCENTAGE">("FIXED");
   const [bpjsEffectiveFrom,setBpjsEffectiveFrom]=useState(today());
   const [previewOpen,setPreviewOpen]=useState(false);
-  const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{name:string;type:string;method:string;amount:number;note:string}>;grossKnown:number;deductionKnown:number;issues:string[]}>>([]);
+  const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{name:string;type:string;method:string;amount:number;note:string}>;basePay:number|null;fixedEarnings:number;fixedDeductions:number;grossKnown:number|null;deductionKnown:number;netKnown:number|null;issues:string[]}>>([]);
   const [previewLoading,setPreviewLoading]=useState(false);
 
 
@@ -144,23 +144,28 @@ export function PayrollManagement() {
         const assigned=employeeComponents.filter(x=>x.employee_id===employee.id&&x.effective_from<=currentPeriod.end_date&&(!x.effective_to||x.effective_to>=currentPeriod.start_date));
         const items=assigned.map(x=>{
           const component=components.find(c=>c.id===x.salary_component_id);
-          return {name:component?.name||"Komponen tidak dikenal",type:component?.component_type||"UNKNOWN",method:component?.calculation_method||"FIXED",amount:Number(x.amount||0),note:component?.calculation_method==="PERCENTAGE"?"Persentase perlu dasar hitung yang tervalidasi":"Nominal tersimpan"};
+          return {name:component?.name||"Komponen tidak dikenal",type:component?.component_type||"UNKNOWN",method:component?.calculation_method||"FIXED",amount:Number(x.amount||0),note:component?.calculation_method==="PERCENTAGE"?"Persentase belum dihitung":"Nominal tersimpan"};
         });
-        const earning=items.filter(x=>x.type==="EARNING"&&x.method==="FIXED").reduce((sum,x)=>sum+x.amount,0);
-        const deduction=items.filter(x=>x.type==="DEDUCTION"&&x.method==="FIXED").reduce((sum,x)=>sum+x.amount,0);
+        const fixedEarnings=items.filter(x=>x.type==="EARNING"&&x.method==="FIXED").reduce((sum,x)=>sum+x.amount,0);
+        const fixedDeductions=items.filter(x=>x.type==="DEDUCTION"&&x.method==="FIXED").reduce((sum,x)=>sum+x.amount,0);
         const attendanceRows=(attendanceResult.data||[]).filter(x=>x.employee_id===employee.id);
         const overtimeRows=(overtimeResult.data||[]).filter(x=>x.employee_id===employee.id);
         const approvedLeave=(leaveResult.data||[]).filter(x=>x.employee_id===employee.id&&x.is_paid);
         const issues:string[]=[];
         if(!comp)issues.push("Kompensasi tidak ditemukan untuk periode.");
-        else if(comp.pay_type==="DAILY")issues.push("Hari dibayar belum direkonsiliasi dengan aturan hari kerja dan absensi terverifikasi.");
-        else issues.push("Prorata gaji bulanan untuk ketidakhadiran belum ditetapkan.");
+        if(comp?.pay_type==="DAILY")issues.push("Gaji harian belum dihitung: hari dibayar harus memakai absensi terverifikasi dan aturan hari kerja.");
+        if(comp?.pay_type==="MONTHLY")issues.push("Gaji bulanan belum dihitung: rumus prorata dan perlakuan ketidakhadiran belum dikonfirmasi.");
         if(attendanceRows.some(x=>!["VERIFIED","LOCKED"].includes(x.verification_status)))issues.push("Ada absensi belum diverifikasi.");
-        if(overtimeRows.length)issues.push("Lembur disetujui ada, tetapi tarif per jam belum dikonfirmasi.");
-        if(approvedLeave.length)issues.push("Cuti berbayar tercatat; perlakuan hari dan perhitungan belum direkonsiliasi.");
+        if(overtimeRows.length)issues.push("Lembur disetujui ada, tetapi tarif dan aturan lembur belum dikonfirmasi.");
+        if(approvedLeave.length)issues.push("Cuti berbayar tercatat; perlakuan hari perlu direkonsiliasi.");
         if(items.some(x=>x.method==="PERCENTAGE"))issues.push("Ada komponen persentase yang dasar hitungnya belum tervalidasi.");
         if(policy?.pph21_mode==="CALCULATED")issues.push("PPh 21 belum dihitung; data TER/PTKP dan metode perlu validasi.");
-        return {employee,compensation:comp,items,grossKnown:earning,deductionKnown:deduction,issues};
+        const monthlyTotal=comp?.pay_type==="MONTHLY"?Number(comp.monthly_salary||0):null;
+        const roleAllowance=items.filter(x=>x.type==="EARNING"&&x.method==="FIXED"&&x.name.toLowerCase().includes("tunjangan jabatan")).reduce((sum,x)=>sum+x.amount,0);
+        const basePay=monthlyTotal===null?null:Math.max(0,monthlyTotal-roleAllowance);
+        const grossKnown=monthlyTotal===null?null:monthlyTotal+fixedEarnings-roleAllowance;
+        const netKnown=grossKnown===null||items.some(x=>x.method==="PERCENTAGE")?null:grossKnown-fixedDeductions;
+        return {employee,compensation:comp,items,basePay,fixedEarnings,fixedDeductions,grossKnown,deductionKnown:fixedDeductions,netKnown,issues};
       });
       setPreviewEmployees(rows);setPreviewOpen(true);
     }catch(e){setError(errorText(e));}
@@ -393,11 +398,12 @@ export function PayrollManagement() {
     </form></Modal>}
     {previewOpen&&<Modal title={"Pratinjau Payroll · "+(selectedPeriodDetails?.period_code||"")} onClose={()=>setPreviewOpen(false)}><div className="space-y-3">
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900"><b>Pratinjau, bukan hasil gaji final.</b> Belum membuat payroll run atau slip gaji. Nilai komponen yang ditampilkan berasal dari konfigurasi tersimpan; gaji pokok/prorata, lembur dan PPh 21 belum dihitung.</div>
-      <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3"><div className="rounded-lg bg-slate-50 p-3"><span className="text-slate-500">Karyawan</span><p className="mt-1 text-lg font-semibold">{previewEmployees.length}</p></div><div className="rounded-lg bg-slate-50 p-3"><span className="text-slate-500">Siap tanpa catatan</span><p className="mt-1 text-lg font-semibold">{previewEmployees.filter(x=>x.issues.length===0).length}</p></div><div className="rounded-lg bg-slate-50 p-3"><span className="text-slate-500">Perlu validasi</span><p className="mt-1 text-lg font-semibold">{previewEmployees.filter(x=>x.issues.length>0).length}</p></div></div>
+      <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3"><div className="rounded-lg bg-slate-50 p-3"><span className="text-slate-500">Karyawan</span><p className="mt-1 text-lg font-semibold">{previewEmployees.length}</p></div><div className="rounded-lg bg-slate-50 p-3"><span className="text-slate-500">Bruto terhitung</span><p className="mt-1 text-lg font-semibold">{previewEmployees.filter(x=>x.grossKnown!==null).length}</p></div><div className="rounded-lg bg-slate-50 p-3"><span className="text-slate-500">Perlu validasi</span><p className="mt-1 text-lg font-semibold">{previewEmployees.filter(x=>x.issues.length>0).length}</p></div></div>
       <div className="max-h-[55vh] space-y-3 overflow-auto">{previewEmployees.map(row=><div key={row.employee.id} className="rounded-xl border border-slate-200 p-3"><div className="flex flex-wrap justify-between gap-2"><div><b className="text-sm">{row.employee.full_name}</b><p className="text-xs text-slate-500">{row.employee.npk} · {row.compensation?(row.compensation.pay_type==="DAILY"?"Harian":"Bulanan"):"Belum ada kompensasi"}</p></div><span className={row.issues.length?"text-xs font-semibold text-amber-700":"text-xs font-semibold text-emerald-700"}>{row.issues.length?"Perlu validasi":"Data konfigurasi tersedia"}</span></div>
-      {row.compensation&&<p className="mt-2 text-xs text-slate-700">Tarif tersimpan: {Number(row.compensation.pay_type==="DAILY"?row.compensation.daily_rate:row.compensation.monthly_salary||0).toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0})} · {row.compensation.pay_type==="DAILY"?"per hari":"per bulan"}</p>}
+      {row.compensation&&<div className="mt-2 space-y-1 text-xs text-slate-700"><div className="flex justify-between gap-2"><span>{row.compensation.pay_type==="DAILY"?"Tarif harian (belum dikalikan hari hadir)":"Gaji pokok + tunjangan jabatan tetap"}</span><b>{Number(row.compensation.pay_type==="DAILY"?row.compensation.daily_rate:row.compensation.monthly_salary||0).toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0})}</b></div>{row.basePay!==null&&<div className="flex justify-between gap-2"><span>Gaji pokok setelah pemisahan tunjangan jabatan</span><b>{row.basePay.toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0})}</b></div>}</div>}
       <div className="mt-2 space-y-1">{row.items.length?row.items.map((x,i)=><div key={i} className="flex justify-between gap-2 text-xs"><span>{x.name} · {x.type==="EARNING"?"Penghasilan":"Potongan"}{x.method==="PERCENTAGE"?" · "+x.amount+"%":""}</span><b>{x.method==="FIXED"?x.amount.toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}):"Perlu dasar hitung"}</b></div>):<p className="text-xs text-slate-400">Belum ada tunjangan/potongan per karyawan.</p>}</div>
       {row.issues.length>0&&<ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-amber-800">{row.issues.map((issue,i)=><li key={i}>{issue}</li>)}</ul>}</div>)}</div>
+      <div className="rounded-xl border border-slate-200 p-3"><h3 className="text-sm font-semibold">Ringkasan jumlah yang sudah dapat diketahui</h3><div className="mt-2 space-y-1.5 text-xs"><div className="flex justify-between gap-2"><span>Total bruto sementara</span><b>{previewEmployees.every(x=>x.grossKnown!==null)?previewEmployees.reduce((n,x)=>n+(x.grossKnown||0),0).toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}):"Belum lengkap — ada karyawan harian/bulanan belum dihitung"}</b></div><div className="flex justify-between gap-2"><span>Total potongan nominal tetap tersimpan</span><b>{previewEmployees.reduce((n,x)=>n+x.fixedDeductions,0).toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0})}</b></div><div className="flex justify-between gap-2"><span>Total netto sementara</span><b>{previewEmployees.every(x=>x.netKnown!==null)?previewEmployees.reduce((n,x)=>n+(x.netKnown||0),0).toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}):"Belum dapat dihitung"}</b></div></div></div>
       <div className="flex justify-end"><button type="button" onClick={()=>setPreviewOpen(false)} className="h-9 rounded-lg border border-slate-200 px-4 text-sm">Tutup Pratinjau</button></div>
     </div></Modal>}
     {bpjsOpen&&<Modal title="Atur Potongan BPJS per Karyawan" onClose={()=>setBpjsOpen(false)}><form onSubmit={saveBpjs} className="space-y-4">
