@@ -26,13 +26,23 @@ begin
     raise exception 'Frasa konfirmasi tidak sesuai.';
   end if;
 
-  -- Refuse to touch published/approved/paid payroll history.
+  -- Refuse to touch payroll history that is approved, paid, or closed,
+  -- whether the status is recorded on a run or on its period.
   if exists (
     select 1
     from public.payroll_runs
     where status in ('APPROVED','PAID','CLOSED')
+  ) or exists (
+    select 1
+    from public.payroll_periods
+    where status in ('APPROVED','PAID','CLOSED')
   ) then
-    raise exception 'Reset dibatalkan: terdapat payroll APPROVED/PAID/CLOSED. Hapus atau arsipkan secara khusus melalui prosedur payroll terlebih dahulu.';
+    raise exception 'Reset dibatalkan: terdapat periode/proses payroll APPROVED/PAID/CLOSED. Riwayat payroll harus dipertahankan.';
+  end if;
+
+  -- Do not start deleting anything if employee identities are linked to login profiles.
+  if exists (select 1 from public.user_profiles where employee_id is not null) then
+    raise exception 'Reset dibatalkan: masih ada user_profiles yang terhubung ke data karyawan. Lepaskan tautan karyawan uji secara terkontrol terlebih dahulu.';
   end if;
 
   -- Remove dependent operational records in FK-safe order.
@@ -148,12 +158,6 @@ begin
   )
   select v_counts || jsonb_build_object('fingerprint_employee_mappings', count(*))
     into v_counts from d;
-
-  -- Keep the employee linked to any user profile; normally only test employee data
-  -- without linked accounts should be removed. Abort instead of deleting identities.
-  if exists (select 1 from public.user_profiles where employee_id is not null) then
-    raise exception 'Reset dibatalkan: masih ada user_profiles yang terhubung ke data karyawan. Lepaskan tautan karyawan uji secara terkontrol terlebih dahulu.';
-  end if;
 
   with d as (
     delete from public.employees
