@@ -51,6 +51,7 @@ export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
   const [displayRole, setDisplayRole] = useState(userRole || "Akun HR");
   const [signedIn, setSignedIn] = useState(Boolean(authenticated));
   const [authorized, setAuthorized] = useState(false);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const pathname = usePathname();
   const router = useRouter();
 
@@ -66,11 +67,12 @@ export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
         setAuthorized(false);
         setDisplayName("Masuk ke HR");
         setDisplayRole("Belum login");
+        setAvatarUrl(null);
         return;
       }
       const { data: profile } = await supabase
         .from("user_profiles")
-        .select("full_name,role,is_active")
+        .select("full_name,role,is_active,avatar_path")
         .eq("id", user.id)
         .maybeSingle();
       if (!active) return;
@@ -78,13 +80,24 @@ export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
       setAuthorized(allowed);
       setDisplayName(profile?.full_name || user.user_metadata?.full_name || user.email || "Pengguna HRM");
       setDisplayRole(profile?.role || "Menunggu persetujuan");
+      if (profile?.avatar_path) {
+        const { data: avatar } = await supabase.storage
+          .from("profile-photos")
+          .createSignedUrl(profile.avatar_path, 60 * 60);
+        if (active) setAvatarUrl(avatar?.signedUrl || null);
+      } else {
+        setAvatarUrl(null);
+      }
     }
 
     void loadAccount();
     const { data: { subscription } } = supabase.auth.onAuthStateChange(() => {
       void loadAccount();
     });
+    const onProfileUpdated = () => { void loadAccount(); };
+    window.addEventListener("hrm-profile-updated", onProfileUpdated);
     return () => {
+      window.removeEventListener("hrm-profile-updated", onProfileUpdated);
       active = false;
       subscription.unsubscribe();
     };
@@ -126,7 +139,7 @@ export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
           </> : signedIn ? <div className="px-3 py-3 text-xs leading-5 text-amber-100">Akses menunggu persetujuan Super Admin.</div> : <Link href="/login/" onClick={() => {setAccountOpen(false);setOpen(false);}} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm text-emerald-300 hover:bg-white/10"><ShieldCheck size={17}/> Masuk ke HRM</Link>}
         </div>}
         <button type="button" aria-expanded={accountOpen} onClick={() => setAccountOpen(v => !v)} className="flex w-full items-center gap-3 rounded-xl bg-white/5 p-3 text-left transition hover:bg-white/10">
-          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-500 text-sm font-semibold text-white"><UserCircle2 size={18}/></div>
+          <div className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full bg-brand-500 text-sm font-semibold text-white">{avatarUrl ? <img src={avatarUrl} alt="" className="h-full w-full object-cover"/> : <UserCircle2 size={18}/>}</div>
           <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-white">{displayName}</p><p className="truncate text-xs text-slate-400">{displayRole}</p></div>
           <ChevronUp size={16} className={`shrink-0 text-slate-400 transition-transform ${accountOpen ? "rotate-180" : ""}`}/>
         </button>
