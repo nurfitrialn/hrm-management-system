@@ -171,7 +171,18 @@ export function AttendanceDaily(){
       const issues:string[]=[...mappingIssues];
       for(let day=startDay;day<=endDay;day.setDate(day.getDate()+1)){
         const workDate=dateKey(day);
+        const nextCalendarDay=new Date(workDate+"T00:00:00");nextCalendarDay.setDate(nextCalendarDay.getDate()+1);
+        const nextCalendarKey=dateKey(nextCalendarDay);
         for(const [employeeId,allScans] of employeeLogs){
+          // A scan after midnight already consumed as the previous day's Shift 2 exit
+          // must not become a second attendance event for the current calendar date.
+          const consumedByPreviousShift=allScans.some(scan=>{
+            if(dateKey(scan.stamp)!==workDate||scan.stamp>localStamp(workDate,6,0))return false;
+            const prior=new Date(workDate+"T00:00:00");prior.setDate(prior.getDate()-1);
+            const priorKey=dateKey(prior);
+            return allScans.some(candidate=>dateKey(candidate.stamp)===priorKey&&candidate.direction==="IN"&&candidate.stamp>=localStamp(priorKey,14,0));
+          });
+          if(consumedByPreviousShift)continue;
           const emp=empMap.get(employeeId);
           if(!emp)continue;
           const rule=emp.rule;
@@ -180,13 +191,20 @@ export function AttendanceDaily(){
           const shift2Start=localStamp(workDate,14,0);
           const shift1Start=localStamp(workDate,0,0);
           const shift1End=localStamp(workDate,23,59);
+          const previousDay=new Date(workDate+"T00:00:00");previousDay.setDate(previousDay.getDate()-1);
+          const previousKey=dateKey(previousDay);
           const nextDay=new Date(workDate+"T00:00:00");nextDay.setDate(nextDay.getDate()+1);
           const nextKey=dateKey(nextDay);
           const shift2End=localStamp(nextKey,6,0);
-          const scansForDate=allScans.filter(scan=>{
+          const previousShift2Start=localStamp(previousKey,14,0);
+          const previousShift2End=localStamp(workDate,6,0);
+          const previousDayScans=allScans.filter(scan=>dateKey(scan.stamp)===previousKey&&scan.stamp>=previousShift2Start&&scan.stamp<=previousShift2End);
+          const previousHasShift2Entry=previousDayScans.some(scan=>scan.direction==="IN");
+          const carriedOverScans=previousHasShift2Entry?allScans.filter(scan=>dateKey(scan.stamp)===workDate&&scan.stamp<=localStamp(workDate,6,0)):[];
+          const scansForDate=[...carriedOverScans,...allScans.filter(scan=>{
             const day=dateKey(scan.stamp);
             return day===workDate || (day===nextKey && scan.stamp<=shift2End);
-          }).sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
+          })].sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
           const inScans=scansForDate.filter(scan=>scan.direction==="IN"&&dateKey(scan.stamp)===workDate&&scan.stamp>=shift1Start);
           const unknownScans=scansForDate.filter(scan=>scan.direction==="UNKNOWN");
           const shift2Candidates=inScans.filter(scan=>scan.stamp>=shift2Start);
