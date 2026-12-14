@@ -59,7 +59,88 @@ export default function HomePage() {
 
   const groups = ["People", "Time Management", "Compensation", "Analytics"];
 
-  if (accessState !== "allowed") return <main className="grid min-h-screen place-items-center bg-[#f5f7fb] p-6"><p className="text-sm text-slate-600">{accessState === "checking" ? "Memverifikasi akses HRM..." : "Akses HRM tidak tersedia. Silakan login kembali."}</p></main>;
+  if (accessState !== "allowed") return (
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#f4f7fb] px-5 py-12">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="absolute -left-28 -top-28 h-80 w-80 rounded-full bg-emerald-200/35 blur-3xl" />
+        <div className="absolute -bottom-36 -right-20 h-96 w-96 rounded-full bg-cyan-200/35 blur-3xl" />
+        <div className="absolute inset-0 opacity-[0.28]" style={{ backgroundImage: "radial-gradient(#94a3b8 0.7px, transparent 0.7px)", backgroundSize: "22px 22px" }} />
+      </div>
+
+      <section className="relative w-full max-w-md">
+        <div className="mb-7 flex items-center justify-center gap-3">
+          <div className="grid h-12 w-12 place-items-center rounded-2xl bg-emerald-600 text-lg font-bold text-white shadow-lg shadow-emerald-900/15">H</div>
+          <div>
+            <p className="text-sm font-bold tracking-wide text-slate-900">HR MANAGEMENT SYSTEM</p>
+            <p className="mt-0.5 text-[10px] font-semibold tracking-[0.22em] text-slate-400">PEOPLE &amp; OPERATIONS</p>
+          </div>
+        </div>
+
+        <div className="overflow-hidden rounded-[28px] border border-white/80 bg-white/90 p-7 shadow-[0_24px_80px_-35px_rgba(15,23,42,0.28)] backdrop-blur-xl sm:p-9">
+          <div className="flex justify-center">
+            <div className="relative grid h-24 w-24 place-items-center">
+              <div className="absolute inset-1 rounded-full border-[3px] border-emerald-100" />
+              <div className="absolute inset-1 rounded-full border-[3px] border-transparent border-t-emerald-600 border-r-emerald-500 animate-spin" style={{ animationDuration: "1.6s" }} />
+              <div className="absolute inset-3 rounded-full bg-emerald-50" />
+              <ShieldCheck size={34} strokeWidth={1.8} className="relative z-10 text-emerald-700" />
+              <span className="absolute right-1 top-2 h-3 w-3 rounded-full border-2 border-white bg-emerald-500 shadow-sm animate-pulse" />
+            </div>
+          </div>
+
+          <div className="mt-6 text-center" aria-live="polite">
+            <p className="text-[10px] font-bold tracking-[0.2em] text-emerald-700">SECURE WORKSPACE</p>
+            <h1 className="mt-2 text-xl font-semibold tracking-tight text-slate-900">
+              {accessState === "checking" ? "Menyiapkan ruang kerja" : "Akses belum tersedia"}
+            </h1>
+            <p className="mx-auto mt-2 max-w-xs text-sm leading-6 text-slate-500">
+              {accessState === "checking"
+                ? "Kami sedang memverifikasi sesi dan hak akses akun Anda. Mohon tunggu sebentar."
+                : "Verifikasi akses belum dapat diselesaikan. Silakan kembali ke halaman login."}
+            </p>
+          </div>
+
+          <div className="mt-7 rounded-2xl bg-slate-50 p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-600">Status sistem</span>
+              <span className={`inline-flex items-center gap-1.5 text-[10px] font-semibold ${accessState === "checking" ? "text-emerald-700" : "text-amber-700"}`}>
+                <span className={`h-1.5 w-1.5 rounded-full ${accessState === "checking" ? "bg-emerald-500 animate-pulse" : "bg-amber-500"}`} />
+                {accessState === "checking" ? "Memeriksa akses" : "Perlu login"}
+              </span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-slate-200">
+              {accessState === "checking" ? (
+                <div className="h-full w-2/5 rounded-full bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 animate-[loadingbar_1.8s_ease-in-out_infinite]" />
+              ) : (
+                <div className="h-full w-full rounded-full bg-amber-400" />
+              )}
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2 text-[10px] text-slate-500">
+              <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />Koneksi aplikasi</span>
+              <span className="inline-flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${accessState === "checking" ? "bg-amber-400 animate-pulse" : "bg-slate-300"}`} />Validasi pengguna</span>
+            </div>
+          </div>
+
+          {accessState === "denied" && (
+            <a href="/hrm-management-system/login/" className="mt-5 flex w-full items-center justify-center rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-100">
+              Kembali ke halaman login
+            </a>
+          )}
+          <p className="mt-6 text-center text-[10px] text-slate-400">Akses terlindungi · HRM Management System</p>
+        </div>
+        <p className="mt-5 text-center text-[10px] font-medium tracking-wide text-slate-400">{companyName}</p>
+      </section>
+      <style jsx global>{`
+        @keyframes loadingbar {
+          0% { transform: translateX(-110%); }
+          55% { transform: translateX(120%); }
+          100% { transform: translateX(260%); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+        }
+      `}</style>
+    </main>
+  );
 
   return (
     <div className="min-h-screen bg-[#f5f7fb]">
