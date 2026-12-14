@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import * as XLSX from "xlsx";
 import { createClient } from "@/lib/supabase/client";
 import { Upload, FileSpreadsheet, Download, CheckCircle2, AlertCircle, History, Save, UserRoundCheck, Plus, Pencil, Ban, X } from "lucide-react";
 
@@ -116,6 +117,9 @@ export function FingerprintImport(){
  const [mappingStart,setMappingStart]=useState(new Date().toISOString().slice(0,10));
  const [mappingEnd,setMappingEnd]=useState("");
  const [mappingNotes,setMappingNotes]=useState("");
+ const [mappingFile,setMappingFile]=useState<File|null>(null);
+ const [mappingPreview,setMappingPreview]=useState<Array<{row:number;deviceId:string;npk:string;employeeId:string|null;employeeName:string|null;start:string;end:string|null;notes:string;status:"READY"|"ERROR";reason:string}>>([]);
+ const [mappingImportSummary,setMappingImportSummary]=useState("");
  const [workDate,setWorkDate]=useState("");
 
  async function load(){
@@ -243,6 +247,97 @@ export function FingerprintImport(){
    resetMappingForm();await load();
   }catch(e){setError(errMsg(e));}finally{setBusy(false);}
  }
+ async function downloadMappingTemplate(){
+  const rows=[
+   ["No.ID Mesin","NPK","Berlaku Mulai","Berlaku Sampai","Catatan"],
+   ["00125","M082321","2026-12-14","","Plant 1"]
+  ];
+  const wb=XLSX.utils.book_new();
+  const ws=XLSX.utils.aoa_to_sheet(rows);
+  ws["!cols"]=[{wch:18},{wch:16},{wch:18},{wch:18},{wch:30}];
+  XLSX.utils.book_append_sheet(wb,ws,"Pemetaan ID");
+  XLSX.writeFile(wb,"template-pemetaan-id-fingerprint.xlsx");
+ }
+ function parseMappingDate(value:unknown):string|null{
+  if(value===null||value===undefined||value==="")return null;
+  if(value instanceof Date&&!Number.isNaN(value.getTime()))return value.toISOString().slice(0,10);
+  if(typeof value==="number"){
+   const d=XLSX.SSF.parse_date_code(value);if(!d)return null;
+   return new Date(Date.UTC(d.y,d.m-1,d.d)).toISOString().slice(0,10);
+  }
+  const raw=String(value).trim();
+  if(/^\\d{4}-\\d{2}-\\d{2}$/.test(raw))return raw;
+  const m=raw.match(/^(\\d{1,2})[\\/-](\\d{1,2})[\\/-](\\d{4})$/);
+  if(m){const d=new Date(Date.UTC(Number(m[3]),Number(m[2])-1,Number(m[1])));if(d.getUTCFullYear()===Number(m[3])&&d.getUTCMonth()===Number(m[2])-1&&d.getUTCDate()===Number(m[1]))return d.toISOString().slice(0,10);}
+  return null;
+ }
+ async function previewMappingFile(selected:File|null){
+  setMappingFile(selected);setMappingPreview([]);setMappingImportSummary("");setError("");setNotice("");
+  if(!selected)return;
+  if(selected.size>MAX_SIZE){setError("Ukuran file maksimal 10 MB.");return;}
+  try{
+   const buffer=await selected.arrayBuffer();
+   const wb=XLSX.read(buffer,{type:"array",cellDates:true});
+   const ws=wb.Sheets[wb.SheetNames[0]];
+   if(!ws)throw new Error("Sheet pertama tidak ditemukan.");
+   const rows=XLSX.utils.sheet_to_json<Record<string,unknown>>(ws,{defval:"",raw:true});
+   if(!rows.length)throw new Error("File tidak memiliki baris data.");
+   const headerMap=new Map<string,string>();
+   Object.keys(rows[0]).forEach(k=>headerMap.set(norm(k),k));
+   const pick=(r:Record<string,unknown>,...keys:string[])=>{for(const k of keys){const actual=headerMap.get(norm(k));if(actual!==undefined&&r[actual]!==""&&r[actual]!==null)return r[actual];}return "";};
+   const parsed=rows.map((r,i)=>{
+    const deviceId=String(pick(r,"No.ID Mesin","No ID Mesin","No.ID","Device User ID")).trim();
+    const npk=String(pick(r,"NPK","Kode Karyawan")).trim().toUpperCase();
+    const start=parseMappingDate(pick(r,"Berlaku Mulai","Tanggal Mulai","Effective From"));
+    const endRaw=pick(r,"Berlaku Sampai","Tanggal Akhir","Effective To");
+    const end=endRaw===""?null:parseMappingDate(endRaw);
+    const notes=String(pick(r,"Catatan","Keterangan")).trim();
+    const employee=employees.find(e=>e.npk.trim().toUpperCase()===npk);
+    let reason="";
+    if(!deviceId)reason="No.ID Mesin wajib diisi.";
+    else if(!npk)reason="NPK wajib diisi.";
+    else if(!employee)reason="NPK tidak ditemukan pada Master Data Karyawan aktif.";
+    else if(!start)reason="Berlaku Mulai wajib diisi dengan tanggal yang valid.";
+    else if(endRaw!==""&&!end)reason="Berlaku Sampai tidak valid.";
+    else if(end&&start&&end<start)reason="Tanggal akhir lebih awal dari tanggal mulai.";
+    return {row:i+2,deviceId,npk,employeeId:employee?.id||null,employeeName:employee?.full_name||null,start:start||"",end,notes,status:reason?"ERROR" as const:"READY" as const,reason};
+   });
+   const idGroups=new Map<string,typeof parsed>();
+   parsed.forEach(row=>{const key=row.deviceId+"|"+(row.start||"");const group=idGroups.get(key)||[];group.push(row);idGroups.set(key,group);});
+   parsed.forEach(row=>{if(row.status==="READY"&&(idGroups.get(row.deviceId+"|"+row.start)?.length||0)>1){row.status="ERROR";row.reason="No.ID dan tanggal mulai yang sama muncul lebih dari sekali dalam file.";row.employeeId=null;}});
+   const existing=machineMappings;
+   parsed.forEach(row=>{
+    if(row.status!=="READY")return;
+    const endLimit=row.end||"9999-12-31";
+    const overlap=existing.some(m=>m.device_user_id.trim()===row.deviceId&&m.effective_from<=endLimit&&(!m.effective_to||m.effective_to>=row.start));
+    if(overlap){row.status="ERROR";row.reason="Periode bertabrakan dengan pemetaan yang sudah tersimpan; edit/nonaktifkan pemetaan lama terlebih dahulu.";}
+   });
+   // Also guard overlaps between rows within this upload, including distinct start dates.
+   for(let i=0;i<parsed.length;i++){
+    const a=parsed[i];if(a.status!=="READY")continue;
+    for(let j=i+1;j<parsed.length;j++){
+     const b=parsed[j];if(b.status!=="READY"||a.deviceId!==b.deviceId)continue;
+     const aEnd=a.end||"9999-12-31",bEnd=b.end||"9999-12-31";
+     if(a.start<=bEnd&&b.start<=aEnd){a.status="ERROR";a.reason="Periode bertabrakan dengan baris "+b.row+" dalam file.";b.status="ERROR";b.reason="Periode bertabrakan dengan baris "+a.row+" dalam file.";}
+    }
+   }
+   setMappingPreview(parsed);
+   setMappingImportSummary(parsed.filter(x=>x.status==="READY").length+" baris siap diimpor · "+parsed.filter(x=>x.status==="ERROR").length+" baris perlu diperbaiki.");
+  }catch(e){setError(errMsg(e));}
+ }
+ async function importMappingFile(){
+  const ready=mappingPreview.filter(x=>x.status==="READY"&&x.employeeId);
+  if(!ready.length)return;
+  setBusy(true);setError("");setNotice("");
+  try{
+   const db=createClient();const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
+   const payload=ready.map(r=>({source_device:"SOLUTION",device_user_id:r.deviceId,employee_id:r.employeeId!,effective_from:r.start,effective_to:r.end,is_active:!r.end,notes:r.notes||null,created_by:user.id,updated_at:new Date().toISOString()}));
+   const {error:e}=await db.from("fingerprint_employee_mappings").insert(payload);
+   if(e){if(e.code==="23P01"||e.code==="23505")throw new Error("Import ditolak karena ada No.ID atau periode yang bertabrakan. Periksa daftar kesalahan dan data yang sudah tersimpan.");throw e;}
+   setNotice("Import pemetaan berhasil: "+ready.length+" baris ditambahkan. "+(mappingPreview.length-ready.length)+" baris tidak diimpor.");
+   setMappingFile(null);setMappingPreview([]);setMappingImportSummary("");await load();
+  }catch(e){setError(errMsg(e));}finally{setBusy(false);}
+ }
  function resetMappingForm(){
   setMappingId(null);setMappingDeviceId("");setMappingEmployeeId("");setMappingStart(new Date().toISOString().slice(0,10));setMappingEnd("");setMappingNotes("");
  }
@@ -274,6 +369,12 @@ export function FingerprintImport(){
      <label className="text-xs font-medium text-slate-600 sm:col-span-2">Catatan (opsional)<input value={mappingNotes} onChange={e=>setMappingNotes(e.target.value)} placeholder="Contoh: Mesin Plant 1 / pergantian kartu" className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm"/></label>
     </div>
     <div className="mt-4 flex flex-wrap gap-2"><button type="button" onClick={()=>void saveMapping()} disabled={busy} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50"><Save size={15}/>{busy?"Menyimpan...":mappingId?"Simpan Perubahan":"Tambah Pemetaan"}</button>{mappingId&&<button type="button" onClick={resetMappingForm} className="h-10 rounded-xl border border-slate-200 px-4 text-sm text-slate-600">Batal Edit</button>}</div>
+   </div>
+   <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold text-slate-900">Import Pemetaan dari Excel</h3><p className="mt-1 text-xs text-slate-500">Gunakan template. Kolom wajib: No.ID Mesin, NPK, dan Berlaku Mulai. NPK harus terdaftar aktif.</p></div><button type="button" onClick={()=>void downloadMappingTemplate()} className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 px-3 text-xs font-medium"><Download size={14}/> Unduh Template</button></div>
+    <label className="mt-4 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center hover:border-emerald-500"><FileSpreadsheet size={24} className="text-emerald-700"/><span className="mt-2 text-sm font-semibold text-slate-800">{mappingFile?mappingFile.name:"Pilih file Excel pemetaan"}</span><span className="mt-1 text-xs text-slate-500">.xlsx atau .xls · Maksimum 10 MB</span><input type="file" accept=".xlsx,.xls" className="hidden" onChange={e=>void previewMappingFile(e.target.files?.[0]||null)}/></label>
+    {mappingImportSummary&&<p className="mt-3 text-sm font-medium text-slate-700">{mappingImportSummary}</p>}
+    {mappingPreview.length>0&&<div className="mt-4 space-y-3"><div className="overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[850px] text-left text-xs"><thead className="bg-slate-50 text-slate-600"><tr><th className="p-2">Baris</th><th className="p-2">No.ID</th><th className="p-2">NPK</th><th className="p-2">Nama Karyawan</th><th className="p-2">Berlaku Mulai</th><th className="p-2">Berlaku Sampai</th><th className="p-2">Validasi</th></tr></thead><tbody className="divide-y divide-slate-100">{mappingPreview.map(r=><tr key={r.row}><td className="p-2">{r.row}</td><td className="p-2">{r.deviceId||"—"}</td><td className="p-2">{r.npk||"—"}</td><td className="p-2">{r.employeeName||"—"}</td><td className="p-2">{r.start||"—"}</td><td className="p-2">{r.end||"Aktif"}</td><td className={"p-2 "+(r.status==="READY"?"text-emerald-700":"text-rose-700")}>{r.status==="READY"?"Siap diimpor":r.reason}</td></tr>)}</tbody></table></div><div className="flex flex-wrap gap-2"><button type="button" onClick={()=>void importMappingFile()} disabled={busy||!mappingPreview.some(x=>x.status==="READY")} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50"><Save size={15}/>{busy?"Mengimpor...":"Import "+mappingPreview.filter(x=>x.status==="READY").length+" Baris Valid"}</button><button type="button" onClick={()=>{setMappingPreview([]);setMappingFile(null);setMappingImportSummary("");}} className="h-10 rounded-xl border border-slate-200 px-4 text-sm text-slate-600">Batalkan Pratinjau</button></div><p className="text-xs text-slate-500">Baris yang tidak valid tidak akan diimpor. Baris valid dapat diimpor setelah ditinjau. Proses akan ditolak oleh database bila terjadi benturan periode.</p></div>}
    </div>
    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="border-b border-slate-100 p-4"><h3 className="font-semibold text-slate-900">Daftar Pemetaan ID Mesin</h3><p className="mt-1 text-xs text-slate-500">{machineMappings.filter(m=>m.is_active).length} aktif · {machineMappings.filter(m=>!m.is_active).length} nonaktif</p></div><div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">No.ID Mesin</th><th className="p-3">NPK</th><th className="p-3">Nama Karyawan</th><th className="p-3">Mulai</th><th className="p-3">Sampai</th><th className="p-3">Status</th><th className="p-3">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">{machineMappings.map(m=><tr key={m.id}><td className="p-3 font-medium">{m.device_user_id}</td><td className="p-3">{m.employee?.npk||"—"}</td><td className="p-3">{m.employee?.full_name||"Tidak ditemukan"}</td><td className="p-3">{m.effective_from}</td><td className="p-3">{m.effective_to||"—"}</td><td className="p-3"><span className={m.is_active?"font-medium text-emerald-700":"text-slate-500"}>{m.is_active?"Aktif":"Nonaktif"}</span></td><td className="p-3"><div className="flex gap-2"><button type="button" onClick={()=>editMapping(m)} className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700"><Pencil size={13}/> Edit</button>{m.is_active&&<button type="button" disabled={busy} onClick={()=>void deactivateMapping(m)} className="inline-flex items-center gap-1 text-xs font-medium text-rose-700"><Ban size={13}/> Nonaktifkan</button>}</div></td></tr>)}</tbody></table>{!machineMappings.length&&<p className="p-6 text-center text-sm text-slate-500">Belum ada pemetaan ID mesin.</p>}</div></div>
   </section>}
