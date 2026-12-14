@@ -249,12 +249,12 @@ export function FingerprintImport(){
  }
  async function downloadMappingTemplate(){
   const rows=[
-   ["No.ID Mesin","NPK","Berlaku Mulai","Berlaku Sampai","Catatan"],
-   ["00125","M082321","2026-12-14","","Plant 1"]
+   ["No.ID Mesin","NPK","Nama Karyawan","Berlaku Mulai","Berlaku Sampai","Catatan"],
+   ["00125","M082321","AHMAD ROSADI","2026-12-14","","Plant 1"]
   ];
   const wb=XLSX.utils.book_new();
   const ws=XLSX.utils.aoa_to_sheet(rows);
-  ws["!cols"]=[{wch:18},{wch:16},{wch:18},{wch:18},{wch:30}];
+  ws["!cols"]=[{wch:18},{wch:16},{wch:28},{wch:18},{wch:18},{wch:30}];
   XLSX.utils.book_append_sheet(wb,ws,"Pemetaan ID");
   XLSX.writeFile(wb,"template-pemetaan-id-fingerprint.xlsx");
  }
