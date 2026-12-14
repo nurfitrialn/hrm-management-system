@@ -109,15 +109,39 @@ export function EmployeeMaster() {
   function selectVisible(checked:boolean){setSelectedIds(old=>checked?Array.from(new Set([...old,...filtered.map(r=>r.id)])):old.filter(id=>!filtered.some(r=>r.id===id)));}
   async function deleteSelected(){
     if(!selectedIds.length)return;
-    if(!window.confirm("KONFIRMASI PENGHAPUSAN DATA PERCOBAAN\\n\\nAnda akan menghapus "+selectedIds.length+" data karyawan terpilih secara permanen. Data yang terhubung dengan absensi, fingerprint, cuti, lembur, kompensasi, atau payroll tidak akan dapat dihapus. Pastikan pilihan Anda hanya data percobaan. Lanjutkan?"))return;
+    if(!window.confirm("KONFIRMASI PENGHAPUSAN DATA PERCOBAAN\\n\\nAnda akan menghapus "+selectedIds.length+" data karyawan terpilih secara permanen. Data yang mempunyai riwayat/transaksi akan ditolak database. Lanjutkan?"))return;
     setSaving(true);setError("");setNotice("");
+    const ids=[...selectedIds];
     try{
-      const db=createClient();const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
-      const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(pError)throw pError;
+      const db=createClient();
+      const {data:{user},error:authError}=await db.auth.getUser();
+      if(authError)throw authError;
+      if(!user)throw new Error("Sesi login berakhir.");
+      const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();
+      if(pError)throw pError;
       if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Akses ditolak.");
-      const {error:delError}=await db.from("employees").delete().in("id",selectedIds);if(delError)throw new Error("Sebagian atau seluruh data tidak dapat dihapus karena memiliki data transaksi/riwayat terkait. Gunakan status Tidak Aktif atau Resign untuk menjaga histori. Detail: "+delError.message);
-      setSelectedIds([]);setNotice("Data karyawan terpilih berhasil dihapus.");await load();
-    }catch(e){setError(e instanceof Error?e.message:"Data karyawan gagal dihapus.");}finally{setSaving(false);}
+      // Delete individually so one FK-protected employee does not block all removable test rows.
+      const results=await Promise.all(ids.map(async id=>{
+        const row=rows.find(item=>item.id===id);
+        const {error:delError}=await db.from("employees").delete().eq("id",id);
+        return {id,npk:row?.npk||id,error:delError?.message||null};
+      }));
+      const deleted=results.filter(r=>!r.error);
+      const blocked=results.filter(r=>!!r.error);
+      const deletedIds=new Set(deleted.map(r=>r.id));
+      setSelectedIds(ids.filter(id=>!deletedIds.has(id)));
+      if(deleted.length&&blocked.length){
+        setNotice(deleted.length+" karyawan berhasil dihapus. "+blocked.length+" tidak dapat dihapus karena masih memiliki relasi atau riwayat; pilihan yang gagal tetap ditandai.");
+        setError("Data yang tertahan: "+blocked.slice(0,12).map(r=>r.npk+": "+r.error).join(" | ")+(blocked.length>12?" | dan "+(blocked.length-12)+" data lainnya.":""));
+      }else if(blocked.length){
+        setError("Tidak ada data yang dapat dihapus. Rinciannya: "+blocked.slice(0,12).map(r=>r.npk+": "+r.error).join(" | ")+(blocked.length>12?" | dan "+(blocked.length-12)+" data lainnya.":""));
+      }else{
+        setNotice(deleted.length+" data karyawan percobaan berhasil dihapus.");
+        setSelectedIds([]);
+      }
+      await load();
+    }catch(e){setError(e instanceof Error?e.message:"Data karyawan gagal dihapus.");}
+    finally{setSaving(false);}
   }
 
   function openNew(){setEditingId(null);const first=positions[0];setDraft({...emptyDraft(),position_id:first?.id||"",employment_type:first?.default_employment_type||"DAILY"});setNotice("");setModal(true);}
