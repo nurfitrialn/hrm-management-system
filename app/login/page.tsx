@@ -131,6 +131,18 @@ function LoginContent() {
         <div className="login-flow login-flow-two">
           <span className="login-flow-dot" /><span className="login-flow-line" /><span className="login-flow-node"><span>•</span></span>
         </div>
+        <div className="login-people-scene login-people-scene-one">
+          <span className="login-people-connector" />
+          <span className="login-people-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="8" r="3.1" /><path d="M5.8 19.2c.6-3.1 2.8-4.8 6.2-4.8s5.6 1.7 6.2 4.8" /><path d="M3.5 11.5a8.5 8.5 0 1 0 17 0 8.5 8.5 0 0 0-17 0Z" /></svg></span>
+          <span className="login-people-label">PEOPLE</span>
+          <span className="login-team-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="9" cy="8" r="2.5" /><circle cx="16.5" cy="9" r="2" /><path d="M3.8 18c.4-2.7 2.1-4.2 5.2-4.2s4.8 1.5 5.2 4.2M14 14.2c2.8-.8 5.2.5 5.8 3" /></svg></span>
+        </div>
+        <div className="login-people-scene login-people-scene-two">
+          <span className="login-people-connector" />
+          <span className="login-organization-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.2" /><path d="M9 20v-4h6v4M8 8h2M14 8h2M8 12h2M14 12h2" /></svg></span>
+          <span className="login-people-label">ORGANIZATION</span>
+          <span className="login-org-node"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v4m-6 5V9h12v3m-6-5v5m-7 0h6v5H5zm8 0h6v5h-6z" /></svg></span>
+        </div>
         <div className="login-particle login-particle-one" />
         <div className="login-particle login-particle-two" />
         <div className="login-particle login-particle-three" />

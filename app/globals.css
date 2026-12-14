@@ -135,3 +135,81 @@ button, input, select, textarea { font: inherit; }
     animation: none !important;
   }
 }
+
+
+/* Animated People & Organization visuals for login backdrop */
+.login-people-scene {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: rgba(167,243,208,.72);
+  opacity: .64;
+  animation: login-people-float 9s ease-in-out infinite;
+}
+.login-people-scene-one { left: 9%; top: 57%; }
+.login-people-scene-two { right: 8%; top: 17%; animation-delay: -4.5s; }
+.login-people-icon,
+.login-team-icon,
+.login-organization-icon,
+.login-org-node {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border: 1px solid rgba(110,231,183,.34);
+  background: linear-gradient(145deg, rgba(16,185,129,.17), rgba(20,184,166,.06));
+  box-shadow: 0 0 24px rgba(16,185,129,.08), inset 0 1px 0 rgba(255,255,255,.06);
+  backdrop-filter: blur(6px);
+}
+.login-people-icon { width: 46px; height: 46px; border-radius: 15px; animation: login-icon-pulse 5s ease-in-out infinite; }
+.login-team-icon { width: 34px; height: 34px; border-radius: 12px; animation: login-icon-pulse 5s ease-in-out infinite -2.5s; }
+.login-organization-icon { width: 46px; height: 46px; border-radius: 14px; animation: login-icon-pulse 5.5s ease-in-out infinite -1s; }
+.login-org-node { width: 32px; height: 32px; border-radius: 10px; animation: login-icon-pulse 5.5s ease-in-out infinite -3.2s; }
+.login-people-icon svg,.login-team-icon svg,.login-organization-icon svg,.login-org-node svg {
+  width: 22px; height: 22px; stroke: currentColor; stroke-width: 1.6;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.login-people-label {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 8px);
+  transform: translateX(-50%);
+  color: rgba(209,250,229,.54);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .22em;
+  white-space: nowrap;
+}
+.login-people-connector {
+  position: absolute;
+  left: 22px;
+  top: 50%;
+  width: clamp(70px, 12vw, 150px);
+  height: 1px;
+  transform: translateY(-50%);
+  background: linear-gradient(90deg, rgba(110,231,183,.42), rgba(45,212,191,.02));
+  z-index: -1;
+}
+.login-people-scene-two .login-people-connector {
+  left: auto;
+  right: 22px;
+  background: linear-gradient(270deg, rgba(110,231,183,.42), rgba(45,212,191,.02));
+}
+@keyframes login-people-float {
+  0%,100% { transform: translate3d(0,0,0); opacity: .42; }
+  50% { transform: translate3d(0,-13px,0); opacity: .72; }
+}
+@keyframes login-icon-pulse {
+  0%,100% { box-shadow: 0 0 14px rgba(16,185,129,.05), inset 0 1px 0 rgba(255,255,255,.04); }
+  50% { box-shadow: 0 0 26px rgba(16,185,129,.19), inset 0 1px 0 rgba(255,255,255,.1); }
+}
+@media (max-width: 640px) {
+  .login-people-scene-one { left: 4%; top: 25%; transform: scale(.82); transform-origin: left center; }
+  .login-people-scene-two { right: 3%; top: 68%; transform: scale(.82); transform-origin: right center; }
+  .login-people-connector { width: 46px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-people-scene,.login-people-icon,.login-team-icon,.login-organization-icon,.login-org-node {
+    animation: none !important;
+  }
+}
