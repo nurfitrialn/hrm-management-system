@@ -65,6 +65,8 @@ export default function CompanySettingsPage() {
   const [resetPhrase,setResetPhrase] = useState("");
   const [resetBusy,setResetBusy] = useState(false);
   const [resetResult,setResetResult] = useState("");
+  const [resetPreview,setResetPreview] = useState("");
+  const [previewBusy,setPreviewBusy] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -126,9 +128,27 @@ export default function CompanySettingsPage() {
       setResetResult(JSON.stringify(data,null,2));
       setResetPhrase("");
       setNotice("Reset kelompok data terpilih berhasil dijalankan.");
+      setResetPreview("");
+      setResetScope({employees:false,attendance:false,leave:false,overtime:false,payroll:false,compensation:false,fingerprint:false});
     } catch (err) {
       setError(err instanceof Error ? err.message : "Reset data gagal. Respons tidak diketahui dari server.");
     } finally { setResetBusy(false); }
+  }
+
+
+  async function previewSelectedReset() {
+    if (!canEdit) { setError("Hanya Super Admin yang dapat melihat preview reset."); return; }
+    if (!Object.values(resetScope).some(Boolean)) { setError("Pilih minimal satu kelompok data."); return; }
+    setPreviewBusy(true); setError(""); setResetPreview("");
+    try {
+      const db = createClient();
+      const { data, error: rpcError } = await db.rpc("preview_hrm_reset", { p_scope: resetScope });
+      if (rpcError) throw rpcError;
+      setResetPreview(JSON.stringify(data, null, 2));
+      setNotice("Preview selesai. Periksa jumlah data sebelum menjalankan reset.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Preview reset gagal. Pastikan migration 030 sudah dijalankan di Supabase.");
+    } finally { setPreviewBusy(false); }
   }
 
   function update<K extends keyof Company>(key: K, value: Company[K]) {
@@ -245,10 +265,12 @@ export default function CompanySettingsPage() {
               <p className="mt-2 text-xs text-rose-800">Ketik frasa berikut untuk mengaktifkan tombol reset:</p>
               <p className="mt-1 font-mono text-sm font-bold text-rose-900">RESET DATA PERCOBAAN PT APP</p>
               <input value={resetPhrase} onChange={e=>setResetPhrase(e.target.value)} placeholder="Ketik frasa konfirmasi" className="mt-2 h-10 w-full rounded-lg border border-rose-200 bg-white px-3 text-sm"/>
-              <button onClick={()=>void runSelectedReset()} disabled={resetBusy||resetPhrase!=="RESET DATA PERCOBAAN PT APP"||!Object.values(resetScope).some(Boolean)} className="mt-3 h-10 rounded-xl bg-rose-700 px-4 text-sm font-semibold text-white disabled:opacity-40">{resetBusy?"Memproses reset...":"Jalankan Reset Data Terpilih"}</button>
+              <div className="mt-3 flex flex-wrap gap-2"><button onClick={()=>void previewSelectedReset()} disabled={previewBusy||resetBusy||!Object.values(resetScope).some(Boolean)} className="h-10 rounded-xl border border-rose-300 bg-white px-4 text-sm font-semibold text-rose-800 disabled:opacity-40">{previewBusy?"Menghitung...":"Preview jumlah data"}</button><button onClick={()=>void runSelectedReset()} disabled={resetBusy||resetPhrase!=="RESET DATA PERCOBAAN PT APP"||!Object.values(resetScope).some(Boolean)||!resetPreview} className="h-10 rounded-xl bg-rose-700 px-4 text-sm font-semibold text-white disabled:opacity-40">{resetBusy?"Memproses reset...":"Jalankan Reset Data Terpilih"}</button></div>
+              <p className="mt-2 text-[11px] leading-5 text-rose-800">Langkah wajib: pilih kelompok → Preview jumlah data → tinjau hasil → ketik frasa konfirmasi → jalankan reset.</p>
             </div>
             {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</p>}
             {notice && <p role="status" className="mt-3 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800">{notice}</p>}
+            {resetPreview && <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3"><p className="mb-2 text-xs font-semibold text-amber-900">Preview data yang akan diproses (belum dihapus)</p><pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs text-amber-950">{resetPreview}</pre></div>}
             {resetResult && <pre className="mt-3 max-h-64 overflow-auto rounded-lg bg-slate-950 p-3 text-xs text-emerald-200">{resetResult}</pre>}
           </section>}
           <section className="mt-5 rounded-xl border border-emerald-100 bg-emerald-50 p-4"><h3 className="text-sm font-semibold text-emerald-900">Sinkronisasi perangkat</h3><p className="mt-1 text-xs leading-5 text-emerald-800">Identitas perusahaan dibaca dan disimpan di database Supabase. Perubahan yang disimpan Super Admin dapat dilihat pengguna berwenang dari HP maupun komputer setelah memuat ulang halaman.</p></section>
