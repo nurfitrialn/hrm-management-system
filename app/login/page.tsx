@@ -124,9 +124,9 @@ function LoginContent() {
       <section className="relative grid w-full max-w-5xl overflow-hidden rounded-3xl border border-white/10 bg-white shadow-2xl lg:grid-cols-[1.05fr_0.95fr]">
         <div className="hidden flex-col justify-between bg-gradient-to-br from-[#17263a] via-[#1e3b4a] to-[#176044] p-12 text-white lg:flex">
           <div>
-            <div className="mb-12 flex items-center gap-3">
-              <div className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-500 text-xl font-bold">H</div>
-              <div><p className="max-w-xs text-sm font-semibold leading-5 tracking-wide">HUMAN RESOURCE MANAGEMENT SYSTEM</p><p className="mt-1 text-[10px] tracking-[0.22em] text-emerald-100/70">PT ABDI PUTRA PRATAMA</p></div>
+            <div className="mb-12 flex flex-col items-center text-center">
+              <div className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-emerald-500 text-xl font-bold shadow-lg shadow-emerald-950/20">H</div>
+              <p className="max-w-sm text-base font-semibold leading-6 tracking-wide">HUMAN RESOURCE MANAGEMENT SYSTEM</p>
             </div>
             <p className="text-xs font-semibold tracking-[0.2em] text-emerald-300">PEOPLE · ATTENDANCE · PAYROLL</p>
             <h1 className="mt-5 text-4xl font-semibold leading-tight">Manage your people. Empower your operations.</h1>
@@ -141,10 +141,9 @@ function LoginContent() {
         </div>
 
         <div className="p-7 sm:p-12">
-          <div className="mb-10 lg:hidden">
-            <div className="mb-3 grid h-11 w-11 place-items-center rounded-xl bg-[#17263a] text-xl font-bold text-white">H</div>
-            <p className="max-w-xs text-sm font-semibold leading-5 text-slate-900">HUMAN RESOURCE MANAGEMENT SYSTEM</p>
-            <p className="mt-1 text-[10px] tracking-[0.2em] text-slate-400">PT ABDI PUTRA PRATAMA</p>
+          <div className="mb-10 flex flex-col items-center text-center lg:hidden">
+            <div className="mb-3 grid h-12 w-12 place-items-center rounded-2xl bg-[#17263a] text-xl font-bold text-white shadow-md">H</div>
+            <p className="max-w-sm text-base font-semibold leading-6 tracking-wide text-slate-900">HUMAN RESOURCE MANAGEMENT SYSTEM</p>
           </div>
 
           <div className="mb-8">
