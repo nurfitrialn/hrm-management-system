@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { Upload, FileSpreadsheet, Download, CheckCircle2, AlertCircle, History, Save, UserRoundCheck } from "lucide-react";
+import { Upload, FileSpreadsheet, Download, CheckCircle2, AlertCircle, History, Save, UserRoundCheck, Plus, Pencil, Ban, X } from "lucide-react";
 
 type Employee = { id:string; npk:string; full_name:string; department_id:string|null; departments?:{name:string}|null };
 type RawRow = { sourceLine:number; department:string; name:string; deviceId:string; jam:string; statusText:string; locationId:string; pin:string; workCode:string; verifyCode:string; cardNo:string; scanAt:string|null; direction:"IN"|"OUT"|"UNKNOWN"; };
@@ -10,6 +10,7 @@ type RowStatus = "MATCHED"|"REVIEW"|"UNMATCHED";
 type MatchRow = RawRow & { employeeId:string|null; npk:string|null; employeeName:string|null; status:RowStatus; reason:string; duplicate:boolean };
 type ImportHistory = { id:string; file_name:string; imported_at:string; total_rows:number; accepted_rows:number; rejected_rows:number; status:string };
 type Correction = { id:string; import_id:string; source_line:number; source_name:string; source_department:string; matched_employee_id:string|null; matched_npk:string|null; status:string; correction_note:string|null; corrected_at:string };
+type MachineMapping = {id:string;source_device:string;device_user_id:string;employee_id:string;effective_from:string;effective_to:string|null;is_active:boolean;notes:string|null;employee?:{npk:string;full_name:string}|null};
 
 const MAX_SIZE=10*1024*1024;
 const norm=(s:string)=>s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("id-ID").replace(/[^a-z0-9]+/g," ").trim();
@@ -40,17 +41,18 @@ function parseJam(jam:string,workDate:string):string|null{
   const s=jam.trim(); if(!s)return null;
   const localDateTime=(y:number,mo:number,d:number,h:number,mi:number,se:number)=>{
     const value=new Date(y,mo-1,d,h,mi,se,0);
-    if(value.getFullYear()!==y||value.getMonth()!==mo-1||value.getDate()!==d)return null;
+    if(value.getFullYear()!==y||value.getMonth()!==mo-1||value.getDate()!==d||value.getHours()!==h||value.getMinutes()!==mi||value.getSeconds()!==se)return null;
     return value.toISOString();
   };
-  const idMatch=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2})[.:](\d{2})(?:[.:](\d{2}))?$/);
-  if(idMatch)return localDateTime(+idMatch[3],+idMatch[2],+idMatch[1],+idMatch[4],+idMatch[5],+(idMatch[6]||0));
-  const isoMatch=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  // Solution export: dd/mm/yyyy HH.MM.SS (also accept HH:MM:SS).
+  const dateMatch=s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})\s+(\d{1,2})[.:](\d{2})(?:[.:](\d{2}))?$/);
+  if(dateMatch)return localDateTime(+dateMatch[3],+dateMatch[2],+dateMatch[1],+dateMatch[4],+dateMatch[5],+(dateMatch[6]||0));
+  const isoMatch=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2})[.:](\d{2})(?:[.:](\d{2}))?$/);
   if(isoMatch)return localDateTime(+isoMatch[1],+isoMatch[2],+isoMatch[3],+isoMatch[4],+isoMatch[5],+(isoMatch[6]||0));
-  const m=s.match(/^(\d{1,2})[:.]([0-5]\d)(?:[:.]([0-5]\d))?$/);
-  if(!m||!workDate)return null;
+  const timeMatch=s.match(/^(\d{1,2})[.:]([0-5]\d)(?:[.:]([0-5]\d))?$/);
+  if(!timeMatch||!workDate)return null;
   const [year,month,day]=workDate.split("-").map(Number);
-  return localDateTime(year,month,day,+m[1],+m[2],+(m[3]||0));
+  return localDateTime(year,month,day,+timeMatch[1],+timeMatch[2],+(timeMatch[3]||0));
 }
 function excelSerialToIso(value:number):string|null{
   if(!Number.isFinite(value))return null;
@@ -96,6 +98,7 @@ function errMsg(e:unknown){return e&&typeof e==="object"&&"message" in e?String(
 
 export function FingerprintImport(){
  const [employees,setEmployees]=useState<Employee[]>([]);
+ const [machineMappings,setMachineMappings]=useState<MachineMapping[]>([]);
  const [preview,setPreview]=useState<MatchRow[]>([]);
  const [history,setHistory]=useState<ImportHistory[]>([]);
  const [corrections,setCorrections]=useState<Correction[]>([]);
@@ -106,7 +109,13 @@ export function FingerprintImport(){
  const [selectedHistory,setSelectedHistory]=useState<string>("");
  const [manual,setManual]=useState<Record<number,string>>({});
  const [notes,setNotes]=useState<Record<number,string>>({});
- const [tab,setTab]=useState<"IMPORT"|"HISTORY"|"CORRECTIONS">("IMPORT");
+ const [tab,setTab]=useState<"IMPORT"|"MAPPINGS"|"HISTORY"|"CORRECTIONS">("IMPORT");
+ const [mappingId,setMappingId]=useState<string|null>(null);
+ const [mappingDeviceId,setMappingDeviceId]=useState("");
+ const [mappingEmployeeId,setMappingEmployeeId]=useState("");
+ const [mappingStart,setMappingStart]=useState(new Date().toISOString().slice(0,10));
+ const [mappingEnd,setMappingEnd]=useState("");
+ const [mappingNotes,setMappingNotes]=useState("");
  const [workDate,setWorkDate]=useState("");
 
  async function load(){
@@ -115,13 +124,17 @@ export function FingerprintImport(){
    const db=createClient();const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Silakan login sebagai Super Admin atau HRD.");
    const {data:profile,error:pErr}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(pErr)throw pErr;
    if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Menu ini hanya untuk Super Admin dan HRD.");
-   const [e,h,c]=await Promise.all([
+   const [e,h,c,m]=await Promise.all([
     db.from("employees").select("id,npk,full_name,department_id,departments(name)").eq("employment_status","ACTIVE").order("full_name"),
     db.from("attendance_imports").select("id,file_name,imported_at,total_rows,accepted_rows,rejected_rows,status").order("imported_at",{ascending:false}).limit(50),
-    db.from("attendance_import_corrections").select("*").order("corrected_at",{ascending:false}).limit(200)
+    db.from("attendance_import_corrections").select("*").order("corrected_at",{ascending:false}).limit(200),
+    db.from("fingerprint_employee_mappings").select("id,source_device,device_user_id,employee_id,effective_from,effective_to,is_active,notes,employee:employees(npk,full_name)").eq("source_device","SOLUTION").order("is_active",{ascending:false}).order("device_user_id")
    ]);
    if(e.error)throw e.error;if(h.error)throw h.error;
+   if(m.error)throw new Error("Pemetaan ID mesin belum tersedia. Jalankan migration 028_fingerprint_employee_mappings.sql. Detail: "+m.error.message);
    setEmployees((e.data||[]) as unknown as Employee[]);setHistory((h.data||[]) as ImportHistory[]);
+   const mappingRows=(m.data||[]) as Array<Omit<MachineMapping,"employee">&{employee?:MachineMapping["employee"]|NonNullable<MachineMapping["employee"]>[]|null}>;
+    setMachineMappings(mappingRows.map(row=>({...row,employee:Array.isArray(row.employee)?row.employee[0]||null:row.employee||null})));
    if(c.error){setCorrections([]);setNotice("Tabel riwayat koreksi belum tersedia. Terapkan migration 012 di Supabase SQL Editor.");}else setCorrections((c.data||[]) as Correction[]);
   }catch(e){setError(errMsg(e));}finally{setLoading(false);}
  }
@@ -131,17 +144,24 @@ export function FingerprintImport(){
   const seen=new Set<string>();
   return rows.map(r=>{
    const timestamp=parseJam(r.jam,workDate);
+   const day=(timestamp||new Date().toISOString()).slice(0,10);
+   const mapped=machineMappings.filter(m=>m.device_user_id.trim()===r.deviceId.trim()&&m.effective_from<=day&&(!m.effective_to||m.effective_to>=day));
+   const mappedEmployee=mapped.length===1?employees.find(e=>e.id===mapped[0].employee_id):undefined;
    const fullCandidates=employees.filter(e=>exactName(e.full_name)===exactName(r.name));
    const candidates=fullCandidates.length?fullCandidates:employees.filter(e=>norm(e.full_name).startsWith(norm(r.name)+" "));
    const deptCandidates=candidates.filter(e=>norm(e.departments?.name||"")===norm(r.department));
-   let person:Employee|undefined;let status:RowStatus="UNMATCHED";let reason="Nama tidak ditemukan di Master Data Karyawan.";
-   if(!timestamp)reason="Format Tgl/Waktu tidak valid; gunakan tanggal dan jam lengkap, misalnya 29/10/2026 08.00.05.";
-   else if(r.direction==="UNKNOWN")reason="Status scan tidak dikenali. Gunakan C/Masuk atau C/Keluar.";
-   else if(fullCandidates.length===1&&deptCandidates.length===1){person=deptCandidates[0];status="MATCHED";reason="Nama lengkap, departemen, waktu, dan status scan cocok.";}
-   else if(fullCandidates.length===1){status="REVIEW";reason="Nama lengkap ditemukan, tetapi departemen perlu diperiksa.";}
-   else if(fullCandidates.length>1){status="REVIEW";reason="Nama lengkap digunakan lebih dari satu karyawan. Pilih manual.";}
-   else if(deptCandidates.length===1){status="REVIEW";reason="Nama file hanya cocok sebagian. Konfirmasi karyawan secara manual.";}
-   else if(candidates.length>1){status="REVIEW";reason="Nama mirip digunakan beberapa karyawan. Pilih secara manual.";}
+   let person:Employee|undefined;let status:RowStatus="UNMATCHED";
+   let reason="ID mesin belum dipetakan. HRD perlu mencocokkan No.ID dengan NPK.";
+   if(mapped.length>1){status="REVIEW";reason="ID mesin memiliki lebih dari satu pemetaan aktif.";}
+   else if(mapped.length===1&&!mappedEmployee){status="REVIEW";reason="Pemetaan ID mesin menunjuk ke karyawan yang tidak tersedia.";}
+   else if(mappedEmployee){
+    person=mappedEmployee;status="MATCHED";reason="ID mesin dipetakan HRD ke NPK "+mappedEmployee.npk+".";
+    if(fullCandidates.length&&!fullCandidates.some(e=>e.id===mappedEmployee.id)){status="REVIEW";reason="Nama pada file berbeda dari karyawan hasil pemetaan ID mesin. Periksa manual.";}
+   }else if(fullCandidates.length===1&&deptCandidates.length===1){status="REVIEW";reason="Nama cocok, tetapi ID mesin belum dipetakan. Konfirmasi manual.";}
+   else if(fullCandidates.length>1){status="REVIEW";reason="Nama digunakan lebih dari satu karyawan. Pilih manual.";}
+   else if(deptCandidates.length===1||candidates.length>1){status="REVIEW";reason="Nama mirip ditemukan. Pilih karyawan yang benar secara manual.";}
+   if(!timestamp){status="REVIEW";reason="Format Tgl/Waktu tidak valid.";}
+   else if(r.direction==="UNKNOWN"){status="REVIEW";reason="Status scan tidak dikenali. Validasi kode Masuk/Keluar terlebih dahulu.";}
    const key=(person?.npk||"")+"|"+(timestamp||"");
    const duplicate=!!person&&seen.has(key);
    if(person&&key)seen.add(key);
@@ -198,15 +218,68 @@ export function FingerprintImport(){
    setNotice("Import selesai. "+ready.length+" log tersimpan; "+rejected+" baris ditahan untuk perbaikan. Riwayat pencocokan disimpan.");setFile(null);setPreview([]);await load();
   }catch(e){setError(errMsg(e));}finally{setBusy(false);}
  }
+ async function saveMapping(){
+  const deviceId=mappingDeviceId.trim();
+  if(!deviceId||!mappingEmployeeId||!mappingStart){setError("No.ID mesin, karyawan, dan tanggal mulai wajib diisi.");return;}
+  if(mappingEnd&&mappingEnd<mappingStart){setError("Tanggal akhir tidak boleh lebih awal dari tanggal mulai.");return;}
+  setBusy(true);setError("");setNotice("");
+  try{
+   const db=createClient();const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
+   const {data:existingMappings,error:checkError}=await db.from("fingerprint_employee_mappings").select("id,effective_from,effective_to").eq("source_device","SOLUTION").eq("device_user_id",deviceId);
+   if(checkError)throw checkError;
+   const endLimit=mappingEnd||"9999-12-31";
+   const overlaps=(existingMappings||[]).some(row=>row.id!==mappingId&&row.effective_from<=endLimit&&(!row.effective_to||row.effective_to>=mappingStart));
+   if(overlaps)throw new Error("Rentang tanggal No.ID ini bertumpang tindih dengan pemetaan yang sudah ada. Periksa tanggal mulai dan tanggal akhir agar satu No.ID hanya terhubung ke satu karyawan pada tanggal yang sama.");
+   const payload={source_device:"SOLUTION",device_user_id:deviceId,employee_id:mappingEmployeeId,effective_from:mappingStart,effective_to:mappingEnd||null,is_active:!mappingEnd,notes:mappingNotes.trim()||null,created_by:user.id,updated_at:new Date().toISOString()};
+   if(mappingId){
+    const {error:e}=await db.from("fingerprint_employee_mappings").update({device_user_id:deviceId,employee_id:mappingEmployeeId,effective_from:mappingStart,effective_to:mappingEnd||null,is_active:!mappingEnd,notes:mappingNotes.trim()||null,updated_at:new Date().toISOString()}).eq("id",mappingId);
+    if(e)throw e;
+    setNotice("Pemetaan ID mesin berhasil diperbarui.");
+   }else{
+    const {error:e}=await db.from("fingerprint_employee_mappings").insert(payload);
+    if(e){if(e.code==="23505")throw new Error("No.ID mesin tersebut sudah memiliki pemetaan aktif. Edit pemetaan yang ada atau nonaktifkan dahulu.");throw e;}
+    setNotice("Pemetaan ID mesin berhasil ditambahkan.");
+   }
+   resetMappingForm();await load();
+  }catch(e){setError(errMsg(e));}finally{setBusy(false);}
+ }
+ function resetMappingForm(){
+  setMappingId(null);setMappingDeviceId("");setMappingEmployeeId("");setMappingStart(new Date().toISOString().slice(0,10));setMappingEnd("");setMappingNotes("");
+ }
+ function editMapping(m:MachineMapping){
+  setMappingId(m.id);setMappingDeviceId(m.device_user_id);setMappingEmployeeId(m.employee_id);setMappingStart(m.effective_from);setMappingEnd(m.effective_to||"");setMappingNotes(m.notes||"");setTab("MAPPINGS");setError("");setNotice("");
+ }
+ async function deactivateMapping(m:MachineMapping){
+  if(!window.confirm("Nonaktifkan pemetaan ID mesin "+m.device_user_id+" untuk "+(m.employee?.full_name||"karyawan ini")+"?"))return;
+  setBusy(true);setError("");setNotice("");
+  try{
+   const db=createClient();const {error:e}=await db.from("fingerprint_employee_mappings").update({is_active:false,effective_to:new Date().toISOString().slice(0,10),updated_at:new Date().toISOString()}).eq("id",m.id);
+   if(e)throw e;setNotice("Pemetaan berhasil dinonaktifkan.");await load();
+  }catch(e){setError(errMsg(e));}finally{setBusy(false);}
+ }
  async function loadCorrections(id:string){
   setSelectedHistory(id);try{const db=createClient();const {data,error:e}=await db.from("attendance_import_corrections").select("*").eq("import_id",id).order("source_line");if(e)throw e;setCorrections((data||[]) as Correction[]);}catch(e){setError(errMsg(e));}
  }
  return <div className="space-y-6">
   <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold tracking-[.18em] text-emerald-700">TIME MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Import Fingerprint</h1><p className="mt-2 max-w-3xl text-sm text-slate-500">Unggah file mesin Solution, cocokkan nama dan departemen ke Master Data Karyawan, lalu simpan log yang sudah tervalidasi.</p></div><button onClick={templateXlsx} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700"><Download size={16}/> Unduh Template Excel</button></header>
   <div className="grid gap-3 sm:grid-cols-3"><Stat title="Riwayat Import" value={history.length}/><Stat title="Baris Cocok" value={preview.filter(r=>r.status==="MATCHED").length}/><Stat title="Perlu Pemeriksaan / Belum Cocok" value={preview.filter(r=>r.status!=="MATCHED").length}/></div>
-  <div className="flex flex-wrap gap-2 border-b border-slate-200"><Tab active={tab==="IMPORT"} onClick={()=>setTab("IMPORT")}>Import & Pencocokan</Tab><Tab active={tab==="HISTORY"} onClick={()=>setTab("HISTORY")}>Riwayat Import</Tab><Tab active={tab==="CORRECTIONS"} onClick={()=>setTab("CORRECTIONS")}>Riwayat Koreksi</Tab></div>
+  {tab==="MAPPINGS"&&<section className="space-y-4">
+   <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold text-slate-900">{mappingId?"Ubah Pemetaan ID Mesin":"Tambah Pemetaan ID Mesin"}</h2><p className="mt-1 text-xs text-slate-500">Hubungkan No.ID pada mesin Solution dengan NPK karyawan. Satu ID mesin hanya boleh memiliki satu pemetaan aktif.</p></div><button type="button" onClick={resetMappingForm} className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50" title="Kosongkan form"><X size={16}/></button></div>
+    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+     <label className="text-xs font-medium text-slate-600">No.ID Mesin Solution *<input value={mappingDeviceId} onChange={e=>setMappingDeviceId(e.target.value)} placeholder="Contoh: 349" className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm" /></label>
+     <label className="text-xs font-medium text-slate-600">Karyawan / NPK *<select value={mappingEmployeeId} onChange={e=>setMappingEmployeeId(e.target.value)} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="">Pilih karyawan</option>{employees.map(e=><option key={e.id} value={e.id}>{e.npk} · {e.full_name}</option>)}</select></label>
+     <label className="text-xs font-medium text-slate-600">Berlaku Mulai *<input type="date" value={mappingStart} onChange={e=>setMappingStart(e.target.value)} className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm"/></label>
+     <label className="text-xs font-medium text-slate-600">Berlaku Sampai (kosong = aktif)<input type="date" value={mappingEnd} onChange={e=>setMappingEnd(e.target.value)} min={mappingStart} className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm"/></label>
+     <label className="text-xs font-medium text-slate-600 sm:col-span-2">Catatan (opsional)<input value={mappingNotes} onChange={e=>setMappingNotes(e.target.value)} placeholder="Contoh: Mesin Plant 1 / pergantian kartu" className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm"/></label>
+    </div>
+    <div className="mt-4 flex flex-wrap gap-2"><button type="button" onClick={()=>void saveMapping()} disabled={busy} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50"><Save size={15}/>{busy?"Menyimpan...":mappingId?"Simpan Perubahan":"Tambah Pemetaan"}</button>{mappingId&&<button type="button" onClick={resetMappingForm} className="h-10 rounded-xl border border-slate-200 px-4 text-sm text-slate-600">Batal Edit</button>}</div>
+   </div>
+   <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="border-b border-slate-100 p-4"><h3 className="font-semibold text-slate-900">Daftar Pemetaan ID Mesin</h3><p className="mt-1 text-xs text-slate-500">{machineMappings.filter(m=>m.is_active).length} aktif · {machineMappings.filter(m=>!m.is_active).length} nonaktif</p></div><div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">No.ID Mesin</th><th className="p-3">NPK</th><th className="p-3">Nama Karyawan</th><th className="p-3">Mulai</th><th className="p-3">Sampai</th><th className="p-3">Status</th><th className="p-3">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">{machineMappings.map(m=><tr key={m.id}><td className="p-3 font-medium">{m.device_user_id}</td><td className="p-3">{m.employee?.npk||"—"}</td><td className="p-3">{m.employee?.full_name||"Tidak ditemukan"}</td><td className="p-3">{m.effective_from}</td><td className="p-3">{m.effective_to||"—"}</td><td className="p-3"><span className={m.is_active?"font-medium text-emerald-700":"text-slate-500"}>{m.is_active?"Aktif":"Nonaktif"}</span></td><td className="p-3"><div className="flex gap-2"><button type="button" onClick={()=>editMapping(m)} className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700"><Pencil size={13}/> Edit</button>{m.is_active&&<button type="button" disabled={busy} onClick={()=>void deactivateMapping(m)} className="inline-flex items-center gap-1 text-xs font-medium text-rose-700"><Ban size={13}/> Nonaktifkan</button>}</div></td></tr>)}</tbody></table>{!machineMappings.length&&<p className="p-6 text-center text-sm text-slate-500">Belum ada pemetaan ID mesin.</p>}</div></div>
+  </section>}
+  <div className="flex flex-wrap gap-2 border-b border-slate-200"><Tab active={tab==="IMPORT"} onClick={()=>setTab("IMPORT")}>Import & Pencocokan</Tab><Tab active={tab==="MAPPINGS"} onClick={()=>{setTab("MAPPINGS");resetMappingForm();}}>Pemetaan ID Mesin</Tab><Tab active={tab==="HISTORY"} onClick={()=>setTab("HISTORY")}>Riwayat Import</Tab><Tab active={tab==="CORRECTIONS"} onClick={()=>setTab("CORRECTIONS")}>Riwayat Koreksi</Tab></div>
   {tab==="IMPORT"&&<>
-   <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="font-semibold text-slate-900">1. Pilih File Fingerprint</h2><p className="mt-1 text-xs text-slate-500">Format .xlsx, .xls, atau .csv · Maksimum 10 MB. Kolom sesuai ekspor Solution: Departemen, Nama, No.ID, Tgl/Waktu, Status, Lokasi ID, Bagian, Kode Kerja, Kode Verifikasi, No.Kartu.</p><label className="mt-4 block max-w-xs text-xs font-medium text-slate-600">Tanggal scan (hanya diperlukan jika waktu tidak memuat tanggal)<input type="date" value={workDate} onChange={e=>{setWorkDate(e.target.value);setPreview([]);}} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"/></label><label className="mt-4 block max-w-xs text-xs font-medium text-slate-600">Tanggal kerja (wajib apabila kolom Jam hanya berisi HH:MM)<input type="date" value={workDate} onChange={e=>{setWorkDate(e.target.value);setPreview([]);}} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"/></label><label className="mt-4 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center hover:border-emerald-500"><Upload size={25} className="text-emerald-700"/><span className="mt-2 text-sm font-semibold text-slate-800">{file?file.name:"Pilih file dari perangkat"}</span><span className="mt-1 text-xs text-slate-500">Excel / CSV · Maksimum 10 MB</span><input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={e=>void onFile(e.target.files?.[0]||null)}/></label>{busy&&<p className="mt-3 text-sm text-slate-500">Memproses dan mencocokkan data...</p>}</section>
+   <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="font-semibold text-slate-900">1. Pilih File Fingerprint</h2><p className="mt-1 text-xs text-slate-500">Format .xlsx, .xls, atau .csv · Maksimum 10 MB. Kolom sesuai ekspor Solution: Departemen, Nama, No.ID, Tgl/Waktu, Status, Lokasi ID, Bagian, Kode Kerja, Kode Verifikasi, No.Kartu.</p><label className="mt-4 block max-w-xs text-xs font-medium text-slate-600">Tanggal scan (hanya diperlukan jika waktu tidak memuat tanggal)<input type="date" value={workDate} onChange={e=>{setWorkDate(e.target.value);setPreview([]);}} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"/></label><label className="mt-4 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center hover:border-emerald-500"><Upload size={25} className="text-emerald-700"/><span className="mt-2 text-sm font-semibold text-slate-800">{file?file.name:"Pilih file dari perangkat"}</span><span className="mt-1 text-xs text-slate-500">Excel / CSV · Maksimum 10 MB</span><input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={e=>void onFile(e.target.files?.[0]||null)}/></label>{busy&&<p className="mt-3 text-sm text-slate-500">Memproses dan mencocokkan data...</p>}</section>
    {preview.length>0&&<section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="flex flex-col justify-between gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center"><div><h2 className="font-semibold text-slate-900">2. Pemeriksaan & Pencocokan</h2><p className="mt-1 text-xs text-slate-500">{ready.length} siap disimpan · {preview.length-ready.length} ditahan untuk pemeriksaan</p></div><div className="flex flex-wrap gap-2"><select value={filter} onChange={e=>setFilter(e.target.value as typeof filter)} className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="ALL">Semua Status</option><option value="MATCHED">Cocok</option><option value="REVIEW">Perlu Diperiksa</option><option value="UNMATCHED">Belum Cocok</option></select><button onClick={()=>void save()} disabled={!ready.length||busy} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50"><Save size={15}/>{busy?"Menyimpan...":"Simpan "+ready.length+" Baris Cocok"}</button></div></div><div className="overflow-x-auto"><table className="w-full min-w-[1100px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-3 py-3">Baris</th><th className="px-3 py-3">Departemen</th><th className="px-3 py-3">Nama dari File</th><th className="px-3 py-3">No.ID / Bagian</th><th className="px-3 py-3">Tgl/Waktu</th><th className="px-3 py-3">Status Scan</th><th className="px-3 py-3">Hasil Pencocokan</th><th className="px-3 py-3">Status / Koreksi</th></tr></thead><tbody className="divide-y divide-slate-100">{filtered.slice(0,1000).map(r=><tr key={r.sourceLine}><td className="px-3 py-3">{r.sourceLine}</td><td className="px-3 py-3">{r.department}</td><td className="px-3 py-3 font-medium">{r.name}</td><td className="px-3 py-3">{r.deviceId} / {r.pin||"—"}</td><td className="px-3 py-3">{r.jam}</td><td className="px-3 py-3">{r.statusText==="C/Masuk"?"Masuk":r.statusText==="C/Keluar"?"Keluar":r.statusText}</td><td className="px-3 py-3"><select value={manual[r.sourceLine]??r.employeeId??""} onChange={e=>setManualMatch(r.sourceLine,e.target.value)} className="h-9 max-w-[270px] rounded-lg border border-slate-200 bg-white px-2 text-xs"><option value="">Pilih karyawan jika perlu koreksi</option>{employees.map(e=><option key={e.id} value={e.id}>{e.full_name} · {e.npk} · {e.departments?.name||"Tanpa departemen"}</option>)}</select><p className="mt-1 text-[11px] text-slate-500">{r.employeeName||"Belum dipetakan"} {r.npk?"· "+r.npk:""}</p></td><td className="px-3 py-3"><span className={r.status==="MATCHED"?"font-medium text-emerald-700":r.status==="REVIEW"?"font-medium text-amber-700":"font-medium text-rose-700"}>{r.status==="MATCHED"?"Cocok":r.status==="REVIEW"?"Perlu Diperiksa":"Belum Cocok"}</span><p className="mt-1 max-w-[260px] text-[11px] text-slate-500">{r.reason}</p><input value={notes[r.sourceLine]??""} onChange={e=>setNotes(x=>({...x,[r.sourceLine]:e.target.value}))} placeholder="Catatan koreksi (opsional)" className="mt-1 h-8 w-full rounded-lg border border-slate-200 px-2 text-xs"/></td></tr>)}</tbody></table>{filtered.length>1000&&<p className="p-3 text-xs text-slate-500">Tampilan dibatasi 1.000 baris.</p>}</div><p className="border-t border-slate-100 p-3 text-xs text-slate-500">Baris yang belum cocok atau perlu diperiksa tidak disimpan ke log scan. Pilih karyawan yang benar untuk menyelesaikan pencocokan manual.</p></section>}
   </>}
   {tab==="HISTORY"&&<section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="border-b border-slate-100 p-4 font-semibold">Riwayat Import</div><div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">Nama File</th><th className="p-3">Waktu</th><th className="p-3">Total</th><th className="p-3">Diterima</th><th className="p-3">Ditahan</th><th className="p-3">Status</th><th className="p-3">Detail</th></tr></thead><tbody className="divide-y divide-slate-100">{history.map(h=><tr key={h.id}><td className="p-3">{h.file_name}</td><td className="p-3">{new Date(h.imported_at).toLocaleString("id-ID")}</td><td className="p-3">{h.total_rows}</td><td className="p-3 text-emerald-700">{h.accepted_rows}</td><td className="p-3 text-amber-700">{h.rejected_rows}</td><td className="p-3">{h.status}</td><td className="p-3"><button onClick={()=>void loadCorrections(h.id)} className="text-emerald-700 underline">Lihat koreksi</button></td></tr>)}</tbody></table>{!history.length&&<p className="p-6 text-center text-sm text-slate-500">Belum ada riwayat import.</p>}</div></section>}
