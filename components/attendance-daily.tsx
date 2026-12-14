@@ -172,29 +172,56 @@ export function AttendanceDaily(){
       for(let day=startDay;day<=endDay;day.setDate(day.getDate()+1)){
         const workDate=dateKey(day);
         for(const [employeeId,allScans] of employeeLogs){
+          // A scan after midnight already consumed as the previous day's Shift 2 exit
+          // must not become a second attendance event for the current calendar date.
+          const consumedByPreviousShift=allScans.some(scan=>{
+            if(dateKey(scan.stamp)!==workDate||scan.stamp>localStamp(workDate,6,0))return false;
+            const prior=new Date(workDate+"T00:00:00");prior.setDate(prior.getDate()-1);
+            const priorKey=dateKey(prior);
+            return allScans.some(candidate=>dateKey(candidate.stamp)===priorKey&&candidate.direction==="IN"&&candidate.stamp>=localStamp(priorKey,14,0));
+          });
+          if(consumedByPreviousShift)continue;
           const emp=empMap.get(employeeId);
           if(!emp)continue;
           const rule=emp.rule;
           if(!rule){issues.push(emp.full_name+" ("+workDate+"): jabatan belum dipilih atau aturan kerja belum disetel.");continue;}
-          const dayScans=allScans.filter(s=>dateKey(s.stamp)===workDate);
-          const inScans=dayScans.filter(s=>s.direction==="IN").sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
-          const unknownScans=dayScans.filter(s=>s.direction==="UNKNOWN");
-          if(!inScans.length){
-            if(dayScans.some(s=>s.direction==="OUT"))issues.push(emp.full_name+" ("+workDate+"): ada scan pulang tanpa scan masuk; perlu pemeriksaan HRD.");
+          // Define a shift work window first; include next-calendar-day scans for overnight Shift 2.
+          const shift2Start=localStamp(workDate,14,0);
+          const shift1Start=localStamp(workDate,0,0);
+          const shift1End=localStamp(workDate,23,59);
+          const previousDay=new Date(workDate+"T00:00:00");previousDay.setDate(previousDay.getDate()-1);
+          const previousKey=dateKey(previousDay);
+          const nextDay=new Date(workDate+"T00:00:00");nextDay.setDate(nextDay.getDate()+1);
+          const nextKey=dateKey(nextDay);
+          const shift2End=localStamp(nextKey,6,0);
+          const previousShift2Start=localStamp(previousKey,14,0);
+          const previousShift2End=localStamp(workDate,6,0);
+          const previousDayScans=allScans.filter(scan=>dateKey(scan.stamp)===previousKey&&scan.stamp>=previousShift2Start&&scan.stamp<=previousShift2End);
+          const previousHasShift2Entry=previousDayScans.some(scan=>scan.direction==="IN");
+          const carriedOverScans=previousHasShift2Entry?allScans.filter(scan=>dateKey(scan.stamp)===workDate&&scan.stamp<=localStamp(workDate,6,0)):[];
+          const scansForDate=[...carriedOverScans,...allScans.filter(scan=>{
+            const day=dateKey(scan.stamp);
+            return day===workDate || (day===nextKey && scan.stamp<=shift2End);
+          })].sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
+          const inScans=scansForDate.filter(scan=>scan.direction==="IN"&&dateKey(scan.stamp)===workDate&&scan.stamp>=shift1Start);
+          const unknownScans=scansForDate.filter(scan=>scan.direction==="UNKNOWN");
+          const shift2Candidates=inScans.filter(scan=>scan.stamp>=shift2Start);
+          const shift1Candidates=inScans.filter(scan=>scan.stamp<shift2Start);
+          const entryCandidates=shift2Candidates.length?shift2Candidates:shift1Candidates;
+          if(!entryCandidates.length){
+            if(scansForDate.some(scan=>scan.direction==="OUT"))issues.push(emp.full_name+" ("+workDate+"): ada scan pulang tanpa scan masuk; perlu pemeriksaan HRD.");
             else if(unknownScans.length)issues.push(emp.full_name+" ("+workDate+"): keterangan scan tidak dikenali; tidak dibuat otomatis.");
             continue;
           }
-          const entry=inScans[0].stamp;
-          const entryMinutes=entry.getHours()*60+entry.getMinutes();
-          const shift2=entryMinutes>=14*60;
+          const entry=entryCandidates[0].stamp;
+          const shift2=entry>=shift2Start;
           const shift=shift2?"Shift 2":"Shift 1";
-          const nextDay=new Date(workDate+"T00:00:00");nextDay.setDate(nextDay.getDate()+1);
-          const nextKey=dateKey(nextDay);
-          const maxExit=shift2?localStamp(nextKey,6,0):localStamp(workDate,23,59);
-          const outScans=allScans.filter(s=>s.direction==="OUT"&&s.stamp>entry&&s.stamp<=maxExit)
-            .sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
-          const exit=outScans.length===1?outScans[0].stamp:null;
-          const scanCount=inScans.filter(s=>s.stamp<=maxExit).length+outScans.length+unknownScans.filter(s=>s.stamp>=entry&&s.stamp<=(exit||maxExit)).length;
+          const windowEnd=shift2?shift2End:shift1End;
+          const pairedScans=scansForDate.filter(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd);
+          const outScans=pairedScans.filter(scan=>scan.direction==="OUT").sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
+          const inWindowScans=pairedScans.filter(scan=>scan.direction==="IN").sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
+          const exit=outScans.length?outScans[outScans.length-1].stamp:null;
+          const scanCount=pairedScans.length;
           const workday=new Date(workDate+"T00:00:00");
           const dow=workday.getDay();
           if(dow===0||(dow===6&&rule.saturday===0)){
@@ -206,15 +233,16 @@ export function AttendanceDaily(){
           const cap=dow===6?rule.saturday:rule.weekday;
           const elapsed=exit?Math.max(0,Math.round((exit.getTime()-entry.getTime())/60000)):0;
           const effective=exit?Math.max(0,Math.min(cap,elapsed-rule.breakMinutes)):0;
-          const needsReview=!exit||scanCount!==2||inScans.length>1||outScans.length!==1||unknownScans.length>0;
+          const needsReview=!exit||scanCount<2||inWindowScans.length>1||outScans.length>1||unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd);
           const notes=[
             "Draft dari fingerprint Solution ("+shift+").",
-            "Masuk: scan IN pertama; pulang hanya ditetapkan bila tepat satu scan OUT tersedia.",
+            "Masuk: scan IN pertama pada jendela shift; pulang: scan OUT terakhir pada jendela shift.",
+            "Scan tambahan dipertahankan untuk audit dan ditandai untuk pemeriksaan HRD.",
             "Jumlah scan terkait: "+scanCount+".",
             scanCount>2?"Terdapat scan tambahan; periksa rangkaian scan HRD.":null,
-            outScans.length>1?"Terdapat beberapa scan keluar; jam pulang perlu dipilih HRD.":null,
-            inScans.length>1?"Terdapat lebih dari satu scan masuk.":null,
-            unknownScans.length?"Terdapat scan dengan keterangan tidak dikenali.":null,
+            outScans.length>1?"Terdapat beberapa scan keluar; sistem memakai scan terakhir sebagai kandidat pulang, HRD wajib memeriksa.":null,
+            inWindowScans.length>1?"Terdapat scan masuk berulang, misalnya setelah istirahat; periksa pasangan scan HRD.":null,
+            unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd)?"Terdapat scan dengan keterangan tidak dikenali dalam jendela kerja.":null,
             !exit?"Scan pulang belum dapat ditentukan otomatis.":null,
             "Istirahat "+rule.breakMinutes+" menit dikurangkan dari durasi.",
             "Wajib diverifikasi HRD."
