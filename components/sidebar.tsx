@@ -66,11 +66,11 @@ export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
       }
       const { data: profile } = await supabase
         .from("user_profiles")
-        .select("full_name,role")
+        .select("full_name,role,is_active")
         .eq("id", user.id)
         .maybeSingle();
       if (!active) return;
-      const allowed = Boolean(profile && ["SUPER_ADMIN", "HRD"].includes(profile.role));
+      const allowed = Boolean(profile && profile.is_active === true && ["SUPER_ADMIN", "HRD"].includes(profile.role));
       setAuthorized(allowed);
       setDisplayName(profile?.full_name || user.user_metadata?.full_name || user.email || "Pengguna HRM");
       setDisplayRole(profile?.role || "Menunggu persetujuan");
