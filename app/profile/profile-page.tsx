@@ -14,6 +14,7 @@ type Profile = {
   role: string;
   is_active: boolean;
   employee_id: string | null;
+  avatar_path: string | null;
 };
 type Employee = {
   npk: string;
@@ -47,6 +48,9 @@ export default function ProfilePage() {
   const [employee,setEmployee] = useState<Employee|null>(null);
   const [email,setEmail] = useState("");
   const [userId,setUserId] = useState("");
+  const [avatarUrl,setAvatarUrl] = useState<string | null>(null);
+  const [uploadingAvatar,setUploadingAvatar] = useState(false);
+  const [avatarMessage,setAvatarMessage] = useState("");
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState("");
 
@@ -81,7 +85,7 @@ export default function ProfilePage() {
       setUserId(user.id);
       const {data:account,error:profileError} = await supabase
         .from("user_profiles")
-        .select("full_name,role,is_active,employee_id")
+        .select("full_name,role,is_active,employee_id,avatar_path")
         .eq("id",user.id)
         .maybeSingle();
       if(profileError) {
@@ -94,6 +98,15 @@ export default function ProfilePage() {
         return;
       }
       setProfile(account as Profile);
+      if (account.avatar_path) {
+        const { data: signedAvatar, error: avatarError } = await supabase.storage
+          .from("profile-photos")
+          .createSignedUrl(account.avatar_path, 60 * 60);
+        if (avatarError) console.warn("[HRM profile] foto profil tidak dapat dimuat:", avatarError.message);
+        setAvatarUrl(signedAvatar?.signedUrl || null);
+      } else {
+        setAvatarUrl(null);
+      }
       if(account.employee_id) {
         const {data:person,error:employeeError} = await supabase
           .from("employees")
@@ -135,6 +148,83 @@ export default function ProfilePage() {
 
   useEffect(()=>{ void loadProfile(); },[]);
 
+  async function handleAvatarChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !userId) return;
+    setAvatarMessage("");
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setAvatarMessage("Gunakan foto JPG, PNG, atau WEBP.");
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setAvatarMessage("Ukuran foto maksimal 2 MB.");
+      return;
+    }
+    setUploadingAvatar(true);
+    try {
+      const supabase = createClient();
+      const extension = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+      const path = `${userId}/avatar.${extension}`;
+      const { error: uploadError } = await supabase.storage
+        .from("profile-photos")
+        .upload(path, file, { upsert: true, contentType: file.type, cacheControl: "3600" });
+      if (uploadError) throw uploadError;
+
+      const { error: updateError } = await supabase
+        .from("user_profiles")
+        .update({ avatar_path: path })
+        .eq("id", userId);
+      if (updateError) {
+        await supabase.storage.from("profile-photos").remove([path]);
+        throw updateError;
+      }
+
+      const { data: signedAvatar, error: signedError } = await supabase.storage
+        .from("profile-photos")
+        .createSignedUrl(path, 60 * 60);
+      if (signedError) throw signedError;
+      setAvatarUrl(signedAvatar.signedUrl);
+      setProfile(current => current ? { ...current, avatar_path: path } : current);
+      setAvatarMessage("Foto profil berhasil diperbarui.");
+      window.dispatchEvent(new Event("hrm-profile-updated"));
+    } catch (uploadError) {
+      const message = uploadError instanceof Error ? uploadError.message : "Foto profil gagal disimpan.";
+      setAvatarMessage(`Gagal menyimpan foto profil: ${message}`);
+      console.error("[HRM profile] upload foto gagal:", uploadError);
+    } finally {
+      setUploadingAvatar(false);
+    }
+  }
+
+  async function handleRemoveAvatar() {
+    if (!userId || !profile?.avatar_path || uploadingAvatar) return;
+    const confirmed = window.confirm("Hapus foto profil saat ini?");
+    if (!confirmed) return;
+    setUploadingAvatar(true);
+    setAvatarMessage("");
+    try {
+      const supabase = createClient();
+      const oldPath = profile.avatar_path;
+      const { error: updateError } = await supabase
+        .from("user_profiles")
+        .update({ avatar_path: null })
+        .eq("id", userId);
+      if (updateError) throw updateError;
+      const { error: deleteError } = await supabase.storage.from("profile-photos").remove([oldPath]);
+      if (deleteError) console.warn("[HRM profile] file foto lama tidak terhapus:", deleteError.message);
+      setAvatarUrl(null);
+      setProfile(current => current ? { ...current, avatar_path: null } : current);
+      setAvatarMessage("Foto profil telah dihapus.");
+      window.dispatchEvent(new Event("hrm-profile-updated"));
+    } catch (removeError) {
+      const message = removeError instanceof Error ? removeError.message : "Foto profil gagal dihapus.";
+      setAvatarMessage(`Gagal menghapus foto profil: ${message}`);
+    } finally {
+      setUploadingAvatar(false);
+    }
+  }
+
   const role = profile ? roleLabels[profile.role] || profile.role : "Belum ditetapkan";
   const createdAt = "Informasi tanggal pembuatan akun tidak tersedia melalui profil HRM.";
 
@@ -166,10 +256,26 @@ export default function ProfilePage() {
             <div className="space-y-5">
               <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
                 <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-                  <div className="grid h-20 w-20 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-700"><UserCircle2 size={42}/></div>
+                  <div className="relative h-20 w-20 shrink-0">
+                    <div className="grid h-20 w-20 place-items-center overflow-hidden rounded-2xl bg-emerald-50 text-emerald-700">
+                      {avatarUrl ? <img src={avatarUrl} alt="Foto profil pengguna" className="h-full w-full object-cover"/> : <UserCircle2 size={42}/>}
+                    </div>
+                    <label htmlFor="profile-photo-upload" title="Unggah foto profil" className="absolute -bottom-2 -right-2 grid h-8 w-8 cursor-pointer place-items-center rounded-full border-2 border-white bg-emerald-700 text-white shadow hover:bg-emerald-800">
+                      <UserCircle2 size={15}/>
+                    </label>
+                    <input id="profile-photo-upload" type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={handleAvatarChange} disabled={uploadingAvatar}/>
+                  </div>
                   <div className="min-w-0 flex-1">
                     <h2 className="text-2xl font-semibold text-slate-900">{profile.full_name}</h2>
                     <p className="mt-1 text-sm text-slate-500">{role}</p>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <label htmlFor="profile-photo-upload" className="cursor-pointer rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-emerald-400 hover:text-emerald-700">
+                        {uploadingAvatar ? "Mengunggah..." : avatarUrl ? "Ganti foto" : "Unggah foto"}
+                      </label>
+                      {avatarUrl && <button type="button" onClick={()=>void handleRemoveAvatar()} disabled={uploadingAvatar} className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50">Hapus foto</button>}
+                    </div>
+                    <p className="mt-2 text-xs text-slate-400">JPG, PNG, atau WEBP. Maksimal 2 MB.</p>
+                    {avatarMessage && <p role="status" className="mt-2 text-xs text-slate-600">{avatarMessage}</p>}
                     <div className="mt-3 flex flex-wrap gap-2">
                       <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${profile.is_active ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}><span className={`h-1.5 w-1.5 rounded-full ${profile.is_active ? "bg-emerald-500" : "bg-rose-500"}`}/>{profile.is_active ? "Akun aktif" : "Akun tidak aktif"}</span>
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600"><BadgeCheck size={13}/> Profil HRM terdaftar</span>
