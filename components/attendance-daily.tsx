@@ -171,8 +171,6 @@ export function AttendanceDaily(){
       const issues:string[]=[...mappingIssues];
       for(let day=startDay;day<=endDay;day.setDate(day.getDate()+1)){
         const workDate=dateKey(day);
-        const nextCalendarDay=new Date(workDate+"T00:00:00");nextCalendarDay.setDate(nextCalendarDay.getDate()+1);
-        const nextCalendarKey=dateKey(nextCalendarDay);
         for(const [employeeId,allScans] of employeeLogs){
           // A scan after midnight already consumed as the previous day's Shift 2 exit
           // must not become a second attendance event for the current calendar date.
