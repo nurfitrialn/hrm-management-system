@@ -149,7 +149,18 @@ export function AccessManagement() {
   const hrdCount = accounts.filter(a => a.role === "HRD" && a.is_active).length;
   const inactiveCount = accounts.filter(a => !a.is_active).length;
 
-  if (loading) return <section className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Memeriksa hak akses dan memuat daftar akun...</section>;
+  if (loading) return <section aria-live="polite" className="space-y-5">
+    <div className="overflow-hidden rounded-2xl border border-emerald-100 bg-gradient-to-r from-white via-emerald-50/70 to-white p-6 shadow-sm">
+      <div className="flex items-center gap-3">
+        <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-emerald-100 text-emerald-700"><ShieldCheck size={21} className="animate-pulse"/></div>
+        <div className="min-w-0 flex-1"><p className="font-semibold text-slate-800">Menyiapkan Manajemen Akses</p><p className="mt-1 text-xs text-slate-500">Memeriksa hak akses dan mengambil data akun dengan aman...</p></div>
+        <div className="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-emerald-200 border-t-emerald-600"/>
+      </div>
+      <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-emerald-100"><div className="h-full w-1/3 animate-pulse rounded-full bg-emerald-500"/></div>
+    </div>
+    <div className="grid gap-3 sm:grid-cols-3">{[1,2,3].map(item=><div key={item} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="h-3 w-28 animate-pulse rounded bg-slate-100"/><div className="mt-4 h-7 w-12 animate-pulse rounded bg-slate-100"/></div>)}</div>
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="border-b border-slate-100 p-5"><div className="h-4 w-36 animate-pulse rounded bg-slate-100"/><div className="mt-2 h-3 w-64 max-w-full animate-pulse rounded bg-slate-100"/></div>{[1,2].map(item=><div key={item} className="flex items-center gap-4 border-b border-slate-100 p-5"><div className="h-10 w-10 animate-pulse rounded-full bg-slate-100"/><div className="flex-1"><div className="h-3 w-40 animate-pulse rounded bg-slate-100"/><div className="mt-2 h-3 w-56 max-w-full animate-pulse rounded bg-slate-100"/></div><div className="hidden h-9 w-28 animate-pulse rounded-lg bg-slate-100 sm:block"/></div>)}</div>
+  </section>;
   if (!isSuperAdmin) return <section className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800"><LockKeyhole className="mb-2" size={20}/><b>Akses khusus Super Admin</b><p className="mt-1">{error || "Anda tidak memiliki izin untuk membuka halaman ini."}</p></section>;
 
   return <div className="space-y-5">
