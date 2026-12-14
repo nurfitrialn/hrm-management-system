@@ -14,6 +14,7 @@ import { PayrollManagement } from "@/components/payroll-management";
 import { AttendanceAnalysis } from "@/components/attendance-analysis";
 import { PayrollAnalysis } from "@/components/payroll-analysis";
 import { PayslipManagement } from "@/components/payslip-management";
+import { HRReport } from "@/components/hr-report";
 
 export const dynamicParams = false;
 
@@ -55,6 +56,9 @@ export default async function ModulePage({ params }: { params: Promise<{ module:
   }
   if (path === "/payslips") {
     return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses HRM" userRole="Verifikasi akun" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><PayslipManagement/></div></main></div>;
+  }
+  if (path === "/reports") {
+    return <HRReport/>;
   }
   if (path === "/reports/attendance") {
     return <AttendanceAnalysis/>;
