@@ -74,6 +74,10 @@ export function PayrollManagement() {
   const [bpjsHealthMethod,setBpjsHealthMethod]=useState<"FIXED"|"PERCENTAGE">("FIXED");
   const [bpjsEmploymentMethod,setBpjsEmploymentMethod]=useState<"FIXED"|"PERCENTAGE">("FIXED");
   const [bpjsEffectiveFrom,setBpjsEffectiveFrom]=useState(today());
+  const [previewOpen,setPreviewOpen]=useState(false);
+  const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{name:string;type:string;method:string;amount:number;note:string}>;grossKnown:number;deductionKnown:number;issues:string[]}>>([]);
+  const [previewLoading,setPreviewLoading]=useState(false);
+
 
 
   async function load() {
@@ -109,6 +113,47 @@ export function PayrollManagement() {
   const compEmployee=employees.find(e=>e.id===compEmployeeId);
   const compMatches=compEmployeeSearch.trim()?employees.filter(e=>(e.npk+" "+e.full_name).toLowerCase().includes(compEmployeeSearch.trim().toLowerCase())).slice(0,10):[];
 
+  async function buildPayrollPreview(){
+    if(!currentPeriod){setError("Pilih periode payroll terlebih dahulu.");return;}
+    setPreviewLoading(true);setError("");setNotice("");
+    try{
+      const db=createClient();
+      const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
+      const [attendanceResult,overtimeResult,leaveResult]=await Promise.all([
+        db.from("attendance_records").select("employee_id,attendance_date,status,verification_status").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",currentPeriod.end_date).limit(30000),
+        db.from("overtime_records").select("employee_id,work_date,approved_minutes,status").gte("work_date",currentPeriod.start_date).lte("work_date",currentPeriod.end_date).in("status",["APPROVED","PAID"]).limit(20000),
+        db.from("leave_requests").select("employee_id,start_date,end_date,requested_days,status,is_paid").gte("start_date",currentPeriod.start_date).lte("start_date",currentPeriod.end_date).in("status",["APPROVED"]).limit(10000)
+      ]);
+      if(attendanceResult.error)throw new Error("Data absensi: "+attendanceResult.error.message);
+      if(overtimeResult.error)throw new Error("Data lembur: "+overtimeResult.error.message);
+      if(leaveResult.error)throw new Error("Data cuti/izin: "+leaveResult.error.message);
+      const rows=employees.map(employee=>{
+        const comp=compensations.find(c=>c.employee_id===employee.id&&c.effective_from<=currentPeriod.end_date&&(!c.effective_to||c.effective_to>=currentPeriod.start_date))||null;
+        const assigned=employeeComponents.filter(x=>x.employee_id===employee.id&&x.effective_from<=currentPeriod.end_date&&(!x.effective_to||x.effective_to>=currentPeriod.start_date));
+        const items=assigned.map(x=>{
+          const component=components.find(c=>c.id===x.salary_component_id);
+          return {name:component?.name||"Komponen tidak dikenal",type:component?.component_type||"UNKNOWN",method:component?.calculation_method||"FIXED",amount:Number(x.amount||0),note:component?.calculation_method==="PERCENTAGE"?"Persentase perlu dasar hitung yang tervalidasi":"Nominal tersimpan"};
+        });
+        const earning=items.filter(x=>x.type==="EARNING"&&x.method==="FIXED").reduce((sum,x)=>sum+x.amount,0);
+        const deduction=items.filter(x=>x.type==="DEDUCTION"&&x.method==="FIXED").reduce((sum,x)=>sum+x.amount,0);
+        const attendanceRows=(attendanceResult.data||[]).filter(x=>x.employee_id===employee.id);
+        const overtimeRows=(overtimeResult.data||[]).filter(x=>x.employee_id===employee.id);
+        const approvedLeave=(leaveResult.data||[]).filter(x=>x.employee_id===employee.id&&x.is_paid);
+        const issues:string[]=[];
+        if(!comp)issues.push("Kompensasi tidak ditemukan untuk periode.");
+        else if(comp.pay_type==="DAILY")issues.push("Hari dibayar belum direkonsiliasi dengan aturan hari kerja dan absensi terverifikasi.");
+        else issues.push("Prorata gaji bulanan untuk ketidakhadiran belum ditetapkan.");
+        if(attendanceRows.some(x=>!["VERIFIED","LOCKED"].includes(x.verification_status)))issues.push("Ada absensi belum diverifikasi.");
+        if(overtimeRows.length)issues.push("Lembur disetujui ada, tetapi tarif per jam belum dikonfirmasi.");
+        if(approvedLeave.length)issues.push("Cuti berbayar tercatat; perlakuan hari dan perhitungan belum direkonsiliasi.");
+        if(items.some(x=>x.method==="PERCENTAGE"))issues.push("Ada komponen persentase yang dasar hitungnya belum tervalidasi.");
+        if(policy?.pph21_mode==="CALCULATED")issues.push("PPh 21 belum dihitung; data TER/PTKP dan metode perlu validasi.");
+        return {employee,compensation:comp,items,grossKnown:earning,deductionKnown:deduction,issues};
+      });
+      setPreviewEmployees(rows);setPreviewOpen(true);
+    }catch(e){setError(errorText(e));}
+    finally{setPreviewLoading(false);}
+  }
   async function createPeriod(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();setSaving(true);setError("");setNotice("");
     try {
@@ -307,7 +352,7 @@ export function PayrollManagement() {
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h2 className="font-semibold text-slate-900">Periode Penggajian</h2><p className="mt-1 text-xs text-slate-500">Cut-off tanggal 29 bulan sebelumnya sampai tanggal 28 bulan berjalan; pembayaran tanggal 5.</p></div><button onClick={()=>setPeriodOpen(true)} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white"><Plus size={15}/> Buat Periode</button></div>
       <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-3 py-3">Kode</th><th className="px-3 py-3">Periode</th><th className="px-3 py-3">Pembayaran</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Karyawan belum diatur</th><th className="px-3 py-3">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">{loading?<tr><td colSpan={6} className="p-8 text-center text-slate-500">Memuat...</td></tr>:periods.length===0?<tr><td colSpan={6} className="p-8 text-center text-slate-500">Belum ada periode payroll.</td></tr>:periods.map(p=><tr key={p.id}><td className="px-3 py-3 font-medium">{p.period_code}</td><td className="px-3 py-3">{dateLabel(p.start_date)} – {dateLabel(p.end_date)}</td><td className="px-3 py-3">{dateLabel(p.payment_date)}</td><td className="px-3 py-3">{statusLabels[p.status]}</td><td className="px-3 py-3">{employees.length-activeComp.size} karyawan</td><td className="px-3 py-3"><div className="flex gap-1"><button onClick={()=>setSelectedPeriod(p.id)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs">Pilih</button><button onClick={()=>void deletePeriod(p)} title="Hapus periode" disabled={saving||!["OPEN","PROCESSING"].includes(p.status)} className="rounded-lg border border-rose-200 p-1.5 text-rose-700 disabled:opacity-30"><Trash2 size={14}/></button></div></td></tr>)}</tbody></table></div>
-      {selectedPeriodDetails&&<div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50/40 p-4"><div className="flex flex-col justify-between gap-2 sm:flex-row"><div><h3 className="font-semibold text-slate-900">{selectedPeriodDetails.period_label}</h3><p className="mt-1 text-xs text-slate-600">Cakupan kompensasi aktif: {coverage} dari {employees.length} karyawan.</p></div><span className="text-xs font-semibold text-emerald-800">{statusLabels[selectedPeriodDetails.status]}</span></div><div className="mt-3 flex flex-wrap gap-2"><button onClick={()=>void updatePeriodStatus(selectedPeriodDetails,"PROCESSING")} disabled={saving||selectedPeriodDetails.status!=="OPEN"} className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium disabled:opacity-40">Tandai Diproses</button><button onClick={()=>void updatePeriodStatus(selectedPeriodDetails,"REVIEWED")} disabled={saving||selectedPeriodDetails.status!=="PROCESSING"} className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium disabled:opacity-40">Tandai Ditinjau</button></div></div>}
+      {selectedPeriodDetails&&<div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50/40 p-4"><div className="flex flex-col justify-between gap-2 sm:flex-row"><div><h3 className="font-semibold text-slate-900">{selectedPeriodDetails.period_label}</h3><p className="mt-1 text-xs text-slate-600">Cakupan kompensasi aktif: {coverage} dari {employees.length} karyawan.</p></div><span className="text-xs font-semibold text-emerald-800">{statusLabels[selectedPeriodDetails.status]}</span></div><div className="mt-3 flex flex-wrap gap-2"><button onClick={()=>void updatePeriodStatus(selectedPeriodDetails,"PROCESSING")} disabled={saving||selectedPeriodDetails.status!=="OPEN"} className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium disabled:opacity-40">Tandai Diproses</button><button onClick={()=>void updatePeriodStatus(selectedPeriodDetails,"REVIEWED")} disabled={saving||selectedPeriodDetails.status!=="PROCESSING"} className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium disabled:opacity-40">Tandai Ditinjau</button></div></div><button onClick={()=>void buildPayrollPreview()} disabled={previewLoading||saving} className="h-9 rounded-lg bg-[#176044] px-3 text-xs font-semibold text-white disabled:opacity-50">{previewLoading?"Menyiapkan...":"Pratinjau Rincian Payroll"}</button></div>}
     </section>
     <section className="grid gap-4 xl:grid-cols-2">
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex justify-between gap-2"><div><h2 className="font-semibold">Kompensasi Karyawan</h2><p className="mt-1 text-xs text-slate-500">Gaji harian atau bulanan dengan tanggal mulai berlaku.</p></div><button onClick={()=>setCompOpen(true)} className="h-9 rounded-lg bg-[#176044] px-3 text-xs font-semibold text-white"><Plus size={14} className="mr-1 inline"/> Atur Gaji</button></div>
@@ -332,6 +377,15 @@ export function PayrollManagement() {
       <p className="text-xs text-slate-500">Nominal disimpan sebagai komponen penghasilan karyawan. Nilai ini belum otomatis dihitung ke pembayaran sampai mesin payroll diaktifkan.</p>
       <ModalButtons saving={saving} onCancel={()=>setAllowanceOpen(false)}/>
     </form></Modal>}
+    {previewOpen&&<Modal title={"Pratinjau Payroll · "+(selectedPeriodDetails?.period_code||"")} onClose={()=>setPreviewOpen(false)}><div className="space-y-3">
+      <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900"><b>Pratinjau, bukan hasil gaji final.</b> Belum membuat payroll run atau slip gaji. Nilai komponen yang ditampilkan berasal dari konfigurasi tersimpan; gaji pokok/prorata, lembur dan PPh 21 belum dihitung.</div>
+      <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3"><div className="rounded-lg bg-slate-50 p-3"><span className="text-slate-500">Karyawan</span><p className="mt-1 text-lg font-semibold">{previewEmployees.length}</p></div><div className="rounded-lg bg-slate-50 p-3"><span className="text-slate-500">Siap tanpa catatan</span><p className="mt-1 text-lg font-semibold">{previewEmployees.filter(x=>x.issues.length===0).length}</p></div><div className="rounded-lg bg-slate-50 p-3"><span className="text-slate-500">Perlu validasi</span><p className="mt-1 text-lg font-semibold">{previewEmployees.filter(x=>x.issues.length>0).length}</p></div></div>
+      <div className="max-h-[55vh] space-y-3 overflow-auto">{previewEmployees.map(row=><div key={row.employee.id} className="rounded-xl border border-slate-200 p-3"><div className="flex flex-wrap justify-between gap-2"><div><b className="text-sm">{row.employee.full_name}</b><p className="text-xs text-slate-500">{row.employee.npk} · {row.compensation?(row.compensation.pay_type==="DAILY"?"Harian":"Bulanan"):"Belum ada kompensasi"}</p></div><span className={row.issues.length?"text-xs font-semibold text-amber-700":"text-xs font-semibold text-emerald-700"}>{row.issues.length?"Perlu validasi":"Data konfigurasi tersedia"}</span></div>
+      {row.compensation&&<p className="mt-2 text-xs text-slate-700">Tarif tersimpan: {Number(row.compensation.pay_type==="DAILY"?row.compensation.daily_rate:row.compensation.monthly_salary||0).toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0})} · {row.compensation.pay_type==="DAILY"?"per hari":"per bulan"}</p>}
+      <div className="mt-2 space-y-1">{row.items.length?row.items.map((x,i)=><div key={i} className="flex justify-between gap-2 text-xs"><span>{x.name} · {x.type==="EARNING"?"Penghasilan":"Potongan"}{x.method==="PERCENTAGE"?" · "+x.amount+"%":""}</span><b>{x.method==="FIXED"?x.amount.toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}):"Perlu dasar hitung"}</b></div>):<p className="text-xs text-slate-400">Belum ada tunjangan/potongan per karyawan.</p>}</div>
+      {row.issues.length>0&&<ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-amber-800">{row.issues.map((issue,i)=><li key={i}>{issue}</li>)}</ul>}</div>)}</div>
+      <div className="flex justify-end"><button type="button" onClick={()=>setPreviewOpen(false)} className="h-9 rounded-lg border border-slate-200 px-4 text-sm">Tutup Pratinjau</button></div>
+    </div></Modal>}
     {bpjsOpen&&<Modal title="Atur Potongan BPJS per Karyawan" onClose={()=>setBpjsOpen(false)}><form onSubmit={saveBpjs} className="space-y-4">
       <label className={fieldLabel}>Cari karyawan (NPK/Nama)<input value={bpjsEmployeeSearch} onChange={e=>{setBpjsEmployeeSearch(e.target.value);setBpjsEmployeeId("");}} required={!bpjsEmployee} className={input} placeholder="Ketik NPK atau nama"/></label>
       {bpjsEmployeeSearch&&!bpjsEmployee&&<div className="max-h-36 overflow-auto rounded-xl border border-slate-200">{bpjsMatches.map(e=><button type="button" key={e.id} onClick={()=>{setBpjsEmployeeId(e.id);setBpjsEmployeeSearch(e.npk+" — "+e.full_name);}} className="flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-emerald-50"><span>{e.full_name}</span><span className="text-slate-500">{e.npk}</span></button>)}</div>}
