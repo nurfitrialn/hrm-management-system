@@ -79,7 +79,7 @@ export function AttendanceDaily(){
   const count=(s:AttendanceStatus)=>rows.filter(r=>r.status===s).length;
   const verified=rows.filter(r=>r.verification_status==="VERIFIED"||r.verification_status==="LOCKED").length;
 
-  type RawLog={id:string;npk:string;scan_at:string;raw_payload:Record<string,unknown>};
+  type RawLog={id:string;npk:string|null;device_user_id:string|null;scan_at:string;raw_payload:Record<string,unknown>};
   type DraftLog={employee_id:string;npk:string;name:string;attendance_date:string;check_in:string|null;check_out:string|null;status:string;notes:string;logs:number;late_minutes:number;effective_work_minutes:number;shift:string;review:boolean};
   const [draftLogs,setDraftLogs]=useState<DraftLog[]>([]);
   const [draftRange,setDraftRange]=useState<{from:string;to:string}|null>(null);
@@ -109,11 +109,19 @@ export function AttendanceDaily(){
       const db=createClient();
       const from=new Date(dateFrom+"T00:00:00");from.setDate(from.getDate()-1);
       const to=new Date(dateTo+"T23:59:59");to.setDate(to.getDate()+1);
-      const {data:logs,error:logError}=await db.from("attendance_raw_logs")
-        .select("id,npk,scan_at,raw_payload")
-        .gte("scan_at",from.toISOString()).lte("scan_at",to.toISOString()).order("scan_at");
-      if(logError)throw logError;
-      const raw=(logs||[]) as RawLog[];
+      const raw:RawLog[]=[];
+      const pageSize=1000;
+      for(let offset=0;offset<100000;offset+=pageSize){
+        const {data:page,error:pageError}=await db.from("attendance_raw_logs")
+          .select("id,npk,device_user_id,scan_at,raw_payload")
+          .gte("scan_at",from.toISOString()).lte("scan_at",to.toISOString())
+          .order("scan_at").order("id").range(offset,offset+pageSize-1);
+        if(pageError)throw pageError;
+        const batch=(page||[]) as RawLog[];
+        raw.push(...batch);
+        if(batch.length<pageSize)break;
+        if(offset+pageSize>=100000)throw new Error("Lebih dari 100.000 log ditemukan. Pecah rentang tanggal menjadi beberapa proses.");
+      }
       const {data:empData,error:empError}=await db.from("employees")
         .select("id,npk,full_name,position_id").eq("employment_status","ACTIVE");
       if(empError)throw empError;
@@ -125,27 +133,46 @@ export function AttendanceDaily(){
         const p=e.position_id?positionsMap.get(e.position_id):undefined;
         const group=p?.employee_group;
         const fallbackSix=group==="OPERATOR"||group==="LEADER";
-        return [e.npk,{...e,rule:p?{
+        return [e.id,{...e,rule:p?{
           weekday:p.effective_minutes_per_day??(fallbackSix?430:490),
           saturday:p.saturday_effective_minutes??(fallbackSix?300:0),
           breakMinutes:p.break_minutes??50
         }:null}] as const;
       }));
+      const {data:mappingData,error:mappingError}=await db.from("fingerprint_employee_mappings")
+        .select("source_device,device_user_id,employee_id,effective_from,effective_to")
+        .eq("source_device","SOLUTION");
+      if(mappingError)throw new Error("Pemetaan No.ID fingerprint belum dapat dibaca. Pastikan Migration 028 sudah diterapkan dan akses HRD aktif. Detail: "+mappingError.message);
+      const mappings=(mappingData||[]) as Array<{source_device:string;device_user_id:string;employee_id:string;effective_from:string;effective_to:string|null}>;
       const employeeLogs=new Map<string,Array<{stamp:Date;direction:"IN"|"OUT"|"UNKNOWN"}>>();
+      const mappingIssues=new Set<string>();
       raw.forEach(log=>{
-        if(!log.scan_at||!empMap.has(log.npk))return;
+        if(!log.scan_at)return;
         const stamp=new Date(log.scan_at);
         if(Number.isNaN(stamp.getTime()))return;
-        const bucket=employeeLogs.get(log.npk)||[];
+        const deviceId=String(log.device_user_id||log.raw_payload?.no_id||"").trim();
+        if(!deviceId){mappingIssues.add("Log "+log.id+": No.ID mesin tidak tersedia; tidak dibuat draft.");return;}
+        const scanDay=dateKey(stamp);
+        const matched=mappings.filter(m=>m.device_user_id.trim()===deviceId&&m.effective_from<=scanDay&&(!m.effective_to||m.effective_to>=scanDay));
+        if(matched.length!==1){
+          mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): "+(matched.length===0?"belum dipetakan":"memiliki lebih dari satu pemetaan untuk tanggal tersebut")+"; log ditahan untuk HRD.");
+          return;
+        }
+        const employeeId=matched[0].employee_id;
+        if(!empMap.has(employeeId)){
+          mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): karyawan hasil pemetaan tidak aktif atau tidak ditemukan.");
+          return;
+        }
+        const bucket=employeeLogs.get(employeeId)||[];
         bucket.push({stamp,direction:scanDirection(log.raw_payload||{})});
-        employeeLogs.set(log.npk,bucket);
+        employeeLogs.set(employeeId,bucket);
       });
       const preview:DraftLog[]=[];
-      const issues:string[]=[];
+      const issues:string[]=[...mappingIssues];
       for(let day=startDay;day<=endDay;day.setDate(day.getDate()+1)){
         const workDate=dateKey(day);
-        for(const [npk,allScans] of employeeLogs){
-          const emp=empMap.get(npk);
+        for(const [employeeId,allScans] of employeeLogs){
+          const emp=empMap.get(employeeId);
           if(!emp)continue;
           const rule=emp.rule;
           if(!rule){issues.push(emp.full_name+" ("+workDate+"): jabatan belum dipilih atau aturan kerja belum disetel.");continue;}
