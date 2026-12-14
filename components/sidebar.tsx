@@ -18,8 +18,8 @@ const groups = [
     { label: "Identitas Perusahaan", href: "/company", icon: Building2 }
   ]},
   { title: "TIME MANAGEMENT", items: [
-    { label: "Absensi Harian", href: "/attendance", icon: CalendarCheck },
     { label: "Import Fingerprint", href: "/attendance/import", icon: FileText },
+    { label: "Absensi Harian", href: "/attendance", icon: CalendarCheck },
     { label: "Shift & Jadwal", href: "/schedules", icon: Clock3 },
     { label: "Cuti & Izin", href: "/leave", icon: CalendarDays },
     { label: "Lembur", href: "/overtime", icon: Clock3 }
