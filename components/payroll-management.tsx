@@ -134,7 +134,7 @@ export function PayrollManagement() {
       const db=createClient();
       const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
       const [attendanceResult,overtimeResult,leaveResult]=await Promise.all([
-        db.from("attendance_records").select("employee_id,attendance_date,status,verification_status").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",currentPeriod.end_date).limit(30000),
+        db.from("attendance_records").select("employee_id,attendance_date,status,verification_status,effective_work_minutes,late_minutes").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",currentPeriod.end_date).in("verification_status",["VERIFIED","LOCKED"]).limit(30000),
         db.from("overtime_records").select("employee_id,work_date,approved_minutes,status").gte("work_date",currentPeriod.start_date).lte("work_date",currentPeriod.end_date).in("status",["APPROVED","PAID"]).limit(20000),
         db.from("leave_requests").select("employee_id,start_date,end_date,requested_days,status,is_paid").gte("start_date",currentPeriod.start_date).lte("start_date",currentPeriod.end_date).in("status",["APPROVED"]).limit(10000)
       ]);
@@ -155,9 +155,11 @@ export function PayrollManagement() {
         const approvedLeave=(leaveResult.data||[]).filter(x=>x.employee_id===employee.id&&x.is_paid);
         const issues:string[]=[];
         if(!comp)issues.push("Kompensasi tidak ditemukan untuk periode.");
-        if(comp?.pay_type==="DAILY")issues.push("Gaji harian belum dihitung: hari dibayar harus memakai absensi terverifikasi dan aturan hari kerja.");
+        if(comp?.pay_type==="DAILY")issues.push("Gaji harian belum dihitung otomatis; preview memakai data absensi terverifikasi, tetapi formula hari kerja dan pengecualian belum disahkan.");
         if(comp?.pay_type==="MONTHLY")issues.push("Gaji bulanan belum dihitung: rumus prorata dan perlakuan ketidakhadiran belum dikonfirmasi.");
-        if(attendanceRows.some(x=>!["VERIFIED","LOCKED"].includes(x.verification_status)))issues.push("Ada absensi belum diverifikasi.");
+        const unverifiedAttendance=attendanceResult.data===null?false:false;
+        if(attendanceRows.length===0)issues.push("Tidak ada absensi terverifikasi/terkunci dalam periode.");
+        if(unverifiedAttendance)issues.push("Ada absensi belum diverifikasi.");
         if(overtimeRows.length)issues.push("Lembur disetujui ada, tetapi tarif dan aturan lembur belum dikonfirmasi.");
         if(approvedLeave.length)issues.push("Cuti berbayar tercatat; perlakuan hari perlu direkonsiliasi.");
         if(items.some(x=>x.method==="PERCENTAGE"))issues.push("Ada komponen persentase yang dasar hitungnya belum tervalidasi.");
