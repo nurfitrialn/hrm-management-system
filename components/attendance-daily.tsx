@@ -144,6 +144,11 @@ export function AttendanceDaily(){
         .eq("source_device","SOLUTION");
       if(mappingError)throw new Error("Pemetaan No.ID fingerprint belum dapat dibaca. Pastikan Migration 028 sudah diterapkan dan akses HRD aktif. Detail: "+mappingError.message);
       const mappings=(mappingData||[]) as Array<{source_device:string;device_user_id:string;employee_id:string;effective_from:string;effective_to:string|null}>;
+      const {data:scheduleData,error:scheduleError}=await db.from("work_schedules")
+        .select("id,employee_id,shift_id,work_date,schedule_status,shifts:shifts(id,shift_code,shift_name,start_time,end_time,break_minutes,is_overnight)")
+        .gte("work_date",dateFrom).lte("work_date",dateTo);
+      if(scheduleError)throw new Error("Jadwal kerja belum dapat dibaca. Pastikan Migration 013 dan hak akses jadwal sudah aktif. Detail: "+scheduleError.message);
+      const scheduleMap=new Map((scheduleData||[]).map((row:any)=>[row.employee_id+"|"+row.work_date,row]));
       const employeeLogs=new Map<string,Array<{stamp:Date;direction:"IN"|"OUT"|"UNKNOWN"}>>();
       const mappingIssues=new Set<string>();
       raw.forEach(log=>{
@@ -185,6 +190,19 @@ export function AttendanceDaily(){
           if(!emp)continue;
           const rule=emp.rule;
           if(!rule){issues.push(emp.full_name+" ("+workDate+"): jabatan belum dipilih atau aturan kerja belum disetel.");continue;}
+          const scheduled=scheduleMap.get(employeeId+"|"+workDate);
+          if(scheduled?.schedule_status==="DAY_OFF"||scheduled?.schedule_status==="HOLIDAY"){
+            issues.push(emp.full_name+" ("+workDate+"): ada scan pada jadwal "+scheduled.schedule_status+"; tidak dibuat otomatis, periksa HRD.");
+            continue;
+          }
+          if(!scheduled){
+            issues.push(emp.full_name+" ("+workDate+"): jadwal kerja belum ditetapkan; draft ditahan agar absensi tidak terhubung ke jadwal yang salah.");
+            continue;
+          }
+          if(!scheduled.shift_id||!scheduled.shifts){
+            issues.push(emp.full_name+" ("+workDate+"): shift belum dipilih pada jadwal; draft ditahan untuk HRD.");
+            continue;
+          }
           // Define a shift work window first; include next-calendar-day scans for overnight Shift 2.
           const shift2Start=localStamp(workDate,14,0);
           const shift1Start=localStamp(workDate,0,0);
@@ -214,9 +232,17 @@ export function AttendanceDaily(){
             continue;
           }
           const entry=entryCandidates[0].stamp;
-          const shift2=entry>=shift2Start;
-          const shift=shift2?"Shift 2":"Shift 1";
-          const windowEnd=shift2?shift2End:shift1End;
+          const scheduleShift=scheduled.shifts as {shift_code:string;start_time:string;end_time:string;break_minutes:number;is_overnight:boolean};
+          const shift2=scheduleShift.shift_code==="S2" || scheduleShift.is_overnight;
+          const shift=scheduleShift.shift_name;
+          const scheduledStart=String(scheduleShift.start_time).slice(0,5).split(":").map(Number);
+          const expectedStart=localStamp(workDate,scheduledStart[0],scheduledStart[1]);
+          const scheduledEnd=String(scheduleShift.end_time).slice(0,5).split(":").map(Number);
+          const windowEnd=shift2?shift2End:localStamp(workDate,scheduledEnd[0],scheduledEnd[1]);
+          if((shift2&&entry<localStamp(workDate,14,0))||(!shift2&&entry>=localStamp(workDate,14,0))){
+            issues.push(emp.full_name+" ("+workDate+"): waktu scan tidak sesuai shift "+shift+" pada jadwal; periksa HRD.");
+            continue;
+          }
           const pairedScans=scansForDate.filter(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd);
           const outScans=pairedScans.filter(scan=>scan.direction==="OUT").sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
           const inWindowScans=pairedScans.filter(scan=>scan.direction==="IN").sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
@@ -228,11 +254,10 @@ export function AttendanceDaily(){
             issues.push(emp.full_name+" ("+workDate+"): terdapat scan pada hari yang tidak dijadwalkan; periksa manual.");
             continue;
           }
-          const expectedStart=localStamp(workDate,shift2?16:8,0);
           const late=Math.max(0,Math.round((entry.getTime()-expectedStart.getTime())/60000));
           const cap=dow===6?rule.saturday:rule.weekday;
           const elapsed=exit?Math.max(0,Math.round((exit.getTime()-entry.getTime())/60000)):0;
-          const effective=exit?Math.max(0,Math.min(cap,elapsed-rule.breakMinutes)):0;
+          const effective=exit?Math.max(0,Math.min(cap,elapsed-(scheduleShift.break_minutes??rule.breakMinutes))):0;
           const needsReview=!exit||scanCount<2||inWindowScans.length>1||outScans.length>1||unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd);
           const notes=[
             "Draft dari fingerprint Solution ("+shift+").",
@@ -274,7 +299,7 @@ export function AttendanceDaily(){
       if(existingError)throw existingError;
       const existingMap=new Map((existing||[]).map((r:{id:string;employee_id:string;attendance_date:string;verification_status:string})=>[r.employee_id+"|"+r.attendance_date,r]));
       const inserts=draftLogs.filter(d=>!existingMap.has(d.employee_id+"|"+d.attendance_date)).map(d=>({
-        employee_id:d.employee_id,work_schedule_id:null,attendance_date:d.attendance_date,
+        employee_id:d.employee_id,work_schedule_id:scheduleMap.get(d.employee_id+"|"+d.attendance_date)?.id??null,attendance_date:d.attendance_date,
         check_in:d.check_in,check_out:d.check_out,late_minutes:d.late_minutes,
         effective_work_minutes:d.effective_work_minutes,status:d.status,
         verification_status:"UNVERIFIED",notes:d.notes
