@@ -14,8 +14,8 @@ import {
 const modules = [
   { title: "Data Karyawan", description: "Master data, status kerja, dan riwayat karyawan.", href: "/employees", icon: Users, group: "People" },
   { title: "Organisasi", description: "Departemen, jabatan, dan kelompok karyawan.", href: "/organization", icon: Building2, group: "People" },
-  { title: "Absensi Harian", description: "Pantau kehadiran dan status verifikasi absensi.", href: "/attendance", icon: UserCheck, group: "Time Management" },
   { title: "Import Fingerprint", description: "Unggah dan validasi file dari mesin Solution.", href: "/attendance/import", icon: FileSpreadsheet, group: "Time Management" },
+  { title: "Absensi Harian", description: "Pantau kehadiran dan status verifikasi absensi.", href: "/attendance", icon: UserCheck, group: "Time Management" },
   { title: "Shift & Jadwal", description: "Kelola shift dan jadwal kerja setiap karyawan.", href: "/schedules", icon: Clock3, group: "Time Management" },
   { title: "Cuti & Izin", description: "Permohonan, persetujuan, dan saldo cuti.", href: "/leave", icon: CalendarDays, group: "Time Management" },
   { title: "Lembur", description: "Pengajuan dan persetujuan jam lembur.", href: "/overtime", icon: ClipboardCheck, group: "Time Management" },
