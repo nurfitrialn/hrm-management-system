@@ -157,9 +157,7 @@ export function PayrollManagement() {
         if(!comp)issues.push("Kompensasi tidak ditemukan untuk periode.");
         if(comp?.pay_type==="DAILY")issues.push("Gaji harian belum dihitung otomatis; preview memakai data absensi terverifikasi, tetapi formula hari kerja dan pengecualian belum disahkan.");
         if(comp?.pay_type==="MONTHLY")issues.push("Gaji bulanan belum dihitung: rumus prorata dan perlakuan ketidakhadiran belum dikonfirmasi.");
-        const unverifiedAttendance=attendanceResult.data===null?false:false;
         if(attendanceRows.length===0)issues.push("Tidak ada absensi terverifikasi/terkunci dalam periode.");
-        if(unverifiedAttendance)issues.push("Ada absensi belum diverifikasi.");
         if(overtimeRows.length)issues.push("Lembur disetujui ada, tetapi tarif dan aturan lembur belum dikonfirmasi.");
         if(approvedLeave.length)issues.push("Cuti berbayar tercatat; perlakuan hari perlu direkonsiliasi.");
         if(items.some(x=>x.method==="PERCENTAGE"))issues.push("Ada komponen persentase yang dasar hitungnya belum tervalidasi.");
