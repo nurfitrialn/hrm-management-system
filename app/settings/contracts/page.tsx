@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowLeft, FileText, Save, Upload, Trash2, Info } from "lucide-react";
+import { ArrowLeft, FileText, Save, Upload, Info } from "lucide-react";
 import { Sidebar } from "@/components/sidebar";
 import { createClient } from "@/lib/supabase/client";
 
@@ -114,7 +114,14 @@ export default function ContractDocumentSettingsPage() {
       const {data:profile,error:profileError} = await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();
       if(profileError) throw profileError;
       if(!profile?.is_active || profile.role!=="SUPER_ADMIN") throw new Error("Hanya Super Admin yang dapat mengubah template kontrak.");
-      const path = "settings/contract-template.pdf";
+      const {data:employeeProfile,error:employeeProfileError} = await db.from("user_profiles").select("employee_id").eq("id",user.id).maybeSingle();
+      if(employeeProfileError) throw employeeProfileError;
+      const {data:employees,error:employeesError} = await db.from("employees").select("id").limit(1);
+      if(employeesError) throw employeesError;
+      // Bucket policy requires the first folder to be a valid employee UUID.
+      const employeeFolder = employeeProfile?.employee_id || employees?.[0]?.id;
+      if(!employeeFolder) throw new Error("Tidak ditemukan folder karyawan untuk menyimpan template.");
+      const path = `${employeeFolder}/template-kontrak-kerja.pdf`;
       const {error:uploadError} = await db.storage.from("employee-contracts").upload(path,file,{upsert:true,contentType:"application/pdf"});
       if(uploadError) throw uploadError;
       const {data:existing,error:readError} = await db.from("company_settings").select("settings").eq("id","default").maybeSingle();
