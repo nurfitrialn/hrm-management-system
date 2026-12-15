@@ -10,4 +10,7 @@ create index if not exists idx_employees_nik
   on public.employees(nik)
   where nik is not null;
 
+alter table public.employee_contracts
+  add column if not exists project text;
+
 notify pgrst, 'reload schema';
