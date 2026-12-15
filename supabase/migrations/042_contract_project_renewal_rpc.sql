@@ -6,8 +6,7 @@ create or replace function public.renew_employee_contract(
   p_contract_type text,
   p_start_date date,
   p_end_date date,
-  p_notes text default null,
-  p_project text default null
+  p_notes text default null
 )
 returns uuid
 language plpgsql
@@ -64,10 +63,10 @@ begin
   end if;
 
   insert into public.employee_contracts(
-    employee_id, contract_number, contract_type, start_date, end_date, notes, project, status, created_by
+    employee_id, contract_number, contract_type, start_date, end_date, notes, status, created_by
   ) values (
     p_employee_id, nullif(trim(p_contract_number), ''), p_contract_type,
-    p_start_date, p_end_date, nullif(trim(p_notes), ''), nullif(trim(p_project), ''), 'ACTIVE', auth.uid()
+    p_start_date, p_end_date, nullif(trim(p_notes), ''), 'ACTIVE', auth.uid()
   ) returning id into v_new_id;
 
   update public.employees
@@ -81,8 +80,8 @@ end;
 $$;
 
 revoke all on function public.renew_employee_contract(uuid,text,text,date,date,text) from public;
-revoke all on function public.renew_employee_contract(uuid,text,text,date,date,text,text) from public;
+revoke all on function public.renew_employee_contract(uuid,text,text,date,date,text) from public;
 grant execute on function public.renew_employee_contract(uuid,text,text,date,date,text,text) to authenticated;
 
 comment on function public.renew_employee_contract(uuid,text,text,date,date,text,text) is
-'Atomically renews an employee contract, retaining prior contract history, persisting project, and updating employee end date. Supports PKWT, PKWTT, PHL, Probation, and Other.';
+'Atomically renews an employee contract, retaining prior contract history, persisting and updating employee end date. Supports PKWT, PKWTT, PHL, Probation, and Other.';
