@@ -218,7 +218,10 @@ export function EmployeeMaster() {
       }
       const deptMap=new Map(departments.map(d=>[d.name.toLowerCase(),d.id]));
       const posMap=new Map(positions.map(p=>[p.name.toLowerCase(),p.id]));
-      const existingNpk=new Set(rows.map(r=>r.npk.toUpperCase()));
+      // Read the full employee NPK index from the database, not only the current UI page.
+      const {data:existingEmployees,error:existingError}=await createClient().from("employees").select("npk");
+      if(existingError)throw existingError;
+      const existingNpk=new Set((existingEmployees||[]).map((r:{npk:string})=>String(r.npk||"").trim().toUpperCase()).filter(Boolean));
       const seen=new Set<string>();
       const normalizeDate=(value:string)=>{
         const v=value.trim();
@@ -238,7 +241,7 @@ export function EmployeeMaster() {
         const normalizedJoinDate=normalizeDate(row.join_date);
         const dateOk=/^\d{4}-\d{2}-\d{2}$/.test(normalizedJoinDate)&&!Number.isNaN(new Date(normalizedJoinDate+"T00:00:00").getTime());
         const issues:string[]=[];
-        if(!row.npk)issues.push("NPK wajib");else if(existingNpk.has(row.npk)||seen.has(row.npk))issues.push("NPK duplikat");
+        if(!row.npk)issues.push("NPK wajib");else if(seen.has(row.npk))issues.push("NPK duplikat di file");
         if(!row.full_name)issues.push("Nama wajib");
         if(!department_id)issues.push("Departemen tidak ditemukan");
         if(!position_id)issues.push("Jabatan tidak ditemukan");
@@ -246,7 +249,8 @@ export function EmployeeMaster() {
         if(!validStatus)issues.push("Status tidak valid");
         if(!validType)issues.push("Jenis penggajian harus DAILY/MONTHLY");
         if(row.npk)seen.add(row.npk);
-        return {...row,join_date:normalizedJoinDate,phone:row.phone.replace(/\.0$/,""),employment_type:resolvedEmploymentType,employment_status:validStatus?status:"ACTIVE",department_id,position_id,issue:issues.join("; ")};
+        const skipExisting=Boolean(row.npk)&&existingNpk.has(row.npk);
+        return {...row,join_date:normalizedJoinDate,phone:row.phone.replace(/\.0$/,""),employment_type:resolvedEmploymentType,employment_status:validStatus?status:"ACTIVE",department_id,position_id,issue:issues.join("; "),skipExisting};
       });
       setImportRows(mapped);setImportMessage(mapped.filter(row=>!row.issue).length+" baris siap diimpor; "+mapped.filter(row=>row.issue).length+" baris perlu diperbaiki.");
     }catch(e){setImportMessage(e instanceof Error?e.message:"File gagal dibaca.");}
@@ -260,7 +264,6 @@ export function EmployeeMaster() {
         const issues:string[]=[];
         const npk=row.npk.trim().toUpperCase();
         if(!npk)issues.push("NPK wajib");
-        else if(existingNpk.has(npk))issues.push("NPK sudah terdaftar");
         else if(seen.has(npk))issues.push("NPK duplikat di file");
         if(npk)seen.add(npk);
         if(!row.full_name.trim())issues.push("Nama wajib");
@@ -292,13 +295,14 @@ export function EmployeeMaster() {
   }
 
   async function saveImport(){
-    const ready=importRows.filter(r=>!r.issue);if(!ready.length)return;
+    const ready=importRows.filter(r=>!r.issue&&!r.skipExisting);if(!ready.length)return;
     setImporting(true);setImportMessage("");
     try{
       const db=createClient();const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
       const payload=ready.map(r=>({npk:r.npk,full_name:r.full_name,email:r.email||null,phone:r.phone||null,address:r.address||null,kelurahan:r.kelurahan||null,kecamatan:r.kecamatan||null,kabupaten_kota:r.kabupaten_kota||null,provinsi:r.provinsi||null,birth_place:r.birth_place||null,birth_date:r.birth_date||null,nik:r.nik||null,placement:r.placement||null,department_id:r.department_id,position_id:r.position_id,employment_type:r.employment_type,employment_status:r.employment_status,join_date:r.join_date}));
       const {error:e}=await db.from("employees").insert(payload);if(e)throw e;
-      setImportMessage(ready.length+" karyawan berhasil diimpor.");setImportFile(null);setImportRows([]);await load();
+      const skipped=importRows.filter(r=>r.skipExisting).length;
+      setImportMessage(ready.length+" karyawan baru berhasil diimpor; "+skipped+" NPK yang sudah terdaftar dilewati.");setImportFile(null);setImportRows([]);await load();
     }catch(e){setImportMessage(e instanceof Error?e.message:"Import gagal disimpan.");}
     finally{setImporting(false);}
   }
