@@ -100,6 +100,10 @@ export default function ContractDocumentSettingsPage() {
     tanggal_lahir: "TANGGAL LAHIR",
     nik: "NIK KARYAWAN",
     alamat: "ALAMAT LENGKAP",
+    kelurahan: "KELURAHAN/DESA",
+    kecamatan: "KECAMATAN",
+    kabupaten_kota: "KABUPATEN/KOTA",
+    provinsi: "PROVINSI",
     jenis_kontrak: "PHL (PEKERJA HARIAN LEPAS)",
     jangka_waktu: "11 bulan",
     mulai_tanggal: "15 Desember 2026",
@@ -264,7 +268,7 @@ export default function ContractDocumentSettingsPage() {
     <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="mb-4 flex items-start gap-3"><span className="rounded-xl bg-emerald-50 p-3 text-emerald-700"><FileText size={20}/></span><div><h2 className="font-semibold text-slate-900">Editor template kontrak kerja</h2><p className="mt-1 text-xs leading-5 text-slate-500">Buat dan ubah naskah kontrak langsung di sistem. Sisipkan placeholder agar data karyawan dan masa kontrak dapat diisi otomatis saat dokumen dibuat.</p></div></div>
       <div className="mb-3 flex flex-wrap gap-2">
-        {["{{nomor_kontrak}}","{{nama_karyawan}}","{{tempat_lahir}}","{{tanggal_lahir}}","{{nik}}","{{alamat}}","{{jenis_kontrak}}","{{jangka_waktu}}","{{mulai_tanggal}}","{{berakhir_tanggal}}","{{project}}"].map(token=><button key={token} type="button" onClick={()=>insertTemplateToken(token)} className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-700 hover:bg-emerald-50">{token}</button>)}
+        {["{{nomor_kontrak}}","{{nama_karyawan}}","{{tempat_lahir}}","{{tanggal_lahir}}","{{nik}}","{{alamat}}","{{kelurahan}}","{{kecamatan}}","{{kabupaten_kota}}","{{provinsi}}","{{jenis_kontrak}}","{{jangka_waktu}}","{{mulai_tanggal}}","{{berakhir_tanggal}}","{{project}}"].map(token=><button key={token} type="button" onClick={()=>insertTemplateToken(token)} className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-700 hover:bg-emerald-50">{token}</button>)}
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-3">
         <span className="mr-1 text-xs font-semibold text-emerald-900">Sisipkan gambar:</span>
