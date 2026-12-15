@@ -225,7 +225,7 @@ export default function SignUpPage() {
 
                 {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
 
-                <button disabled={busy} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#176044] px-5 text-sm font-semibold text-white shadow-lg shadow-emerald-900/10 transition hover:bg-[#124d37] disabled:cursor-not-allowed disabled:opacity-60">{busy ? "Mendaftarkan..." : "Buat akun HRM"} {!busy && <ArrowRight size={17}/>}</button>
+                <button disabled={busy} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#176044] px-5 text-sm font-semibold text-white shadow-lg shadow-emerald-900/10 transition hover:bg-[#124d37] disabled:cursor-not-allowed disabled:opacity-60">{busy ? "Mendaftarkan..." : "Buat Akun"} {!busy && <ArrowRight size={17}/>}</button>
               </form>
 
               <p className="mt-7 text-center text-sm text-slate-500">Sudah punya akun? <Link href="/login" className="font-semibold text-emerald-700 hover:text-emerald-900">Masuk di sini</Link></p>
