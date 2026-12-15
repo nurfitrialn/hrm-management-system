@@ -31,13 +31,33 @@ export default function ResetSettingsPage(){
     let contractDeleted=0;
     let contractDocsDeleted=0;
     if(scope.contracts){
-      const {data:docs,error:docsError}=await db.storage.from("employee-contracts").list("",{limit:1000});
-      if(docsError)throw docsError;
-      const paths=(docs||[]).filter(x=>x.name && x.id).map(x=>x.name);
-      if(paths.length){
-        const {data:removed,error:removeError}=await db.storage.from("employee-contracts").remove(paths);
-        if(removeError)throw removeError;
-        contractDocsDeleted=removed?.length??paths.length;
+      // Contract files are stored inside employee-ID folders, so list recursively.
+      const collectContractFiles = async (folder = ""): Promise<string[]> => {
+        const { data: entries, error: listError } = await db.storage
+          .from("employee-contracts")
+          .list(folder, { limit: 1000 });
+        if (listError) throw listError;
+
+        const found: string[] = [];
+        for (const entry of entries ?? []) {
+          if (!entry.name) continue;
+          const path = folder ? `${folder}/${entry.name}` : entry.name;
+          if (entry.id) {
+            found.push(path);
+          } else {
+            found.push(...(await collectContractFiles(path)));
+          }
+        }
+        return found;
+      };
+
+      const paths = await collectContractFiles();
+      if (paths.length) {
+        const { data: removed, error: removeError } = await db.storage
+          .from("employee-contracts")
+          .remove(paths);
+        if (removeError) throw removeError;
+        contractDocsDeleted = removed?.length ?? paths.length;
       }
       const {data:historyResult,error:historyError}=await db.rpc("reset_employee_contract_history",{p_confirmation:phrase});
       if(historyError)throw historyError;
