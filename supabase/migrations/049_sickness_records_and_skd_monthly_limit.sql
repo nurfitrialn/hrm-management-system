@@ -1,4 +1,31 @@
 -- HRM PT APP: categorized sickness / medical leave records.
+
+-- Private Storage bucket and HR-only object policies for medical evidence.
+insert into storage.buckets (id,name,public,file_size_limit,allowed_mime_types)
+values ('sickness-documents','sickness-documents',false,10485760,array['application/pdf','image/png','image/jpeg'])
+on conflict (id) do update set
+  public=false,
+  file_size_limit=10485760,
+  allowed_mime_types=array['application/pdf','image/png','image/jpeg'];
+
+drop policy if exists "sickness_documents_hr_read" on storage.objects;
+create policy "sickness_documents_hr_read" on storage.objects
+for select to authenticated
+using (bucket_id='sickness-documents' and public.is_hr_admin());
+drop policy if exists "sickness_documents_hr_insert" on storage.objects;
+create policy "sickness_documents_hr_insert" on storage.objects
+for insert to authenticated
+with check (bucket_id='sickness-documents' and public.is_hr_admin());
+drop policy if exists "sickness_documents_hr_update" on storage.objects;
+create policy "sickness_documents_hr_update" on storage.objects
+for update to authenticated
+using (bucket_id='sickness-documents' and public.is_hr_admin())
+with check (bucket_id='sickness-documents' and public.is_hr_admin());
+drop policy if exists "sickness_documents_hr_delete" on storage.objects;
+create policy "sickness_documents_hr_delete" on storage.objects
+for delete to authenticated
+using (bucket_id='sickness-documents' and public.is_hr_admin());
+
 -- SKD payment policy: at most one paid sickness day per calendar month.
 -- Work accident cases remain separate and are flagged for HRD review;
 -- this migration does not invent an accident-benefit amount or legal entitlement.
