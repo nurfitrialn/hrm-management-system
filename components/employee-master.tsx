@@ -51,6 +51,7 @@ export function EmployeeMaster() {
   const [identityImportRows,setIdentityImportRows]=useState<Array<{line:number;npk:string;nik:string;address:string;kelurahan:string;kecamatan:string;kabupaten_kota:string;provinsi:string;employee_id:string|null;issue:string;skip:boolean}>>([]);
   const [identityImportMessage,setIdentityImportMessage]=useState("");
   const [identityImportBusy,setIdentityImportBusy]=useState(false);
+  const [identityImportPreviewed,setIdentityImportPreviewed]=useState(false);
   async function load() {
     setLoading(true);setError("");setNotice("");
     try {
@@ -340,7 +341,7 @@ export function EmployeeMaster() {
   }
 
   async function previewIdentityImport(file:File|null){
-    setIdentityImportFile(file);setIdentityImportRows([]);setIdentityImportMessage("");
+    setIdentityImportFile(file);setIdentityImportRows([]);setIdentityImportMessage("");setIdentityImportPreviewed(false);
     if(!file)return;
     if(file.size>5*1024*1024){setIdentityImportMessage("Ukuran file maksimal 5 MB.");return;}
     try{
@@ -371,13 +372,15 @@ export function EmployeeMaster() {
         return {...r,employee_id,issue,skip:duplicate||!employee_id};
       });
       setIdentityImportRows(mapped);
-      setIdentityImportMessage(mapped.filter(r=>!r.issue).length+" baris siap diperbarui; "+mapped.filter(r=>r.skip).length+" baris dilewati/perlu diperiksa.");
+      setIdentityImportPreviewed(true);
+      setIdentityImportMessage(mapped.filter(r=>!r.issue&&!r.skip).length+" baris cocok dan siap diperbarui; "+mapped.filter(r=>r.skip).length+" baris dilewati/perlu diperiksa. Periksa pratinjau sebelum menyimpan.");
     }catch(e){setIdentityImportMessage(e instanceof Error?e.message:"File identitas gagal dibaca.");}
   }
 
   async function saveIdentityImport(){
+    if(!identityImportPreviewed){setIdentityImportMessage("Buat dan periksa pratinjau terlebih dahulu.");return;}
     const ready=identityImportRows.filter(r=>!r.issue&&!r.skip&&r.employee_id);
-    if(!ready.length)return;
+    if(!ready.length){setIdentityImportMessage("Tidak ada baris valid untuk diperbarui.");return;}
     setIdentityImportBusy(true);setIdentityImportMessage("");
     try{
       const db=createClient();
@@ -462,8 +465,8 @@ export function EmployeeMaster() {
         {identityImportFile&&<div className="border-b border-slate-100 bg-slate-50/70 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold text-slate-800">Pratinjau Import Identitas</p><p className="text-xs text-slate-500">{identityImportFile.name} · {identityImportRows.length} baris</p></div><button onClick={()=>{setIdentityImportFile(null);setIdentityImportRows([]);setIdentityImportMessage("");}} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600">Batalkan</button></div>
           {identityImportMessage&&<p className="mt-3 rounded-lg bg-white p-3 text-sm text-slate-700">{identityImportMessage}</p>}
-          {identityImportRows.length>0&&<><div className="mt-3 max-h-72 overflow-auto rounded-lg border border-slate-200 bg-white"><table className="w-full min-w-[1050px] text-left text-xs"><thead className="sticky top-0 bg-slate-100 text-slate-600"><tr><th className="p-2">Baris</th><th className="p-2">NPK</th><th className="p-2">NIK</th><th className="p-2">Alamat</th><th className="p-2">Kelurahan</th><th className="p-2">Kecamatan</th><th className="p-2">Kabupaten/Kota</th><th className="p-2">Provinsi</th><th className="p-2">Status</th></tr></thead><tbody>{identityImportRows.map(r=><tr key={r.line} className="border-t border-slate-100"><td className="p-2">{r.line}</td><td className="p-2 font-semibold">{r.npk||"—"}</td><td className="p-2">{r.nik||"—"}</td><td className="p-2">{r.address||"—"}</td><td className="p-2">{r.kelurahan||"—"}</td><td className="p-2">{r.kecamatan||"—"}</td><td className="p-2">{r.kabupaten_kota||"—"}</td><td className="p-2">{r.provinsi||"—"}</td><td className={"p-2 font-medium "+(r.issue?"text-rose-700":r.skip?"text-amber-700":"text-emerald-700")}>{r.issue||"Siap diperbarui"}</td></tr>)}</tbody></table></div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-slate-600">{identityImportRows.filter(r=>!r.issue&&!r.skip).length} siap diperbarui · {identityImportRows.filter(r=>r.skip).length} dilewati/perlu diperiksa</p><button onClick={()=>void saveIdentityImport()} disabled={identityImportBusy||!identityImportRows.some(r=>!r.issue&&!r.skip)} className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#176044] px-4 text-xs font-semibold text-white disabled:opacity-40"><Save size={14}/>{identityImportBusy?"Menyimpan...":"Simpan Data Identitas"}</button></div></>}
+          {identityImportRows.length>0&&<><div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-4"><div className="rounded-lg border border-emerald-100 bg-emerald-50 p-3"><p className="text-xs text-emerald-700">Siap diperbarui</p><p className="mt-1 text-lg font-semibold text-emerald-900">{identityImportRows.filter(r=>!r.issue&&!r.skip).length}</p></div><div className="rounded-lg border border-amber-100 bg-amber-50 p-3"><p className="text-xs text-amber-700">Dilewati</p><p className="mt-1 text-lg font-semibold text-amber-900">{identityImportRows.filter(r=>r.skip).length}</p></div><div className="rounded-lg border border-rose-100 bg-rose-50 p-3"><p className="text-xs text-rose-700">Perlu diperiksa</p><p className="mt-1 text-lg font-semibold text-rose-900">{identityImportRows.filter(r=>r.issue).length}</p></div><div className="rounded-lg border border-slate-200 bg-white p-3"><p className="text-xs text-slate-600">Total baris</p><p className="mt-1 text-lg font-semibold text-slate-900">{identityImportRows.length}</p></div></div><div className="mt-3 max-h-72 overflow-auto rounded-lg border border-slate-200 bg-white"><table className="w-full min-w-[1050px] text-left text-xs"><thead className="sticky top-0 bg-slate-100 text-slate-600"><tr><th className="p-2">Baris</th><th className="p-2">NPK</th><th className="p-2">NIK</th><th className="p-2">Alamat</th><th className="p-2">Kelurahan</th><th className="p-2">Kecamatan</th><th className="p-2">Kabupaten/Kota</th><th className="p-2">Provinsi</th><th className="p-2">Status</th></tr></thead><tbody>{identityImportRows.map(r=><tr key={r.line} className="border-t border-slate-100"><td className="p-2">{r.line}</td><td className="p-2 font-semibold">{r.npk||"—"}</td><td className="p-2">{r.nik||"—"}</td><td className="p-2">{r.address||"—"}</td><td className="p-2">{r.kelurahan||"—"}</td><td className="p-2">{r.kecamatan||"—"}</td><td className="p-2">{r.kabupaten_kota||"—"}</td><td className="p-2">{r.provinsi||"—"}</td><td className={"p-2 font-medium "+(r.issue?"text-rose-700":r.skip?"text-amber-700":"text-emerald-700")}>{r.issue||"Siap diperbarui"}</td></tr>)}</tbody></table></div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-slate-600">{identityImportRows.filter(r=>!r.issue&&!r.skip).length} siap diperbarui · {identityImportRows.filter(r=>r.skip).length} dilewati/perlu diperiksa</p><button onClick={()=>void saveIdentityImport()} disabled={identityImportBusy||!identityImportPreviewed||!identityImportRows.some(r=>!r.issue&&!r.skip)} className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#176044] px-4 text-xs font-semibold text-white disabled:opacity-40"><Save size={14}/>{identityImportBusy?"Menyimpan...":"Simpan Data Identitas"}</button></div></>}
         </div>}
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1250px] text-left text-sm">
