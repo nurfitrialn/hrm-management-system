@@ -239,8 +239,8 @@ export function EmployeeMaster() {
       const seen=new Set<string>();
       const normalizeDate=(value:string)=>{
         const v=value.trim();
-        if(/^\\d{4}-\\d{2}-\\d{2}$/.test(v))return v;
-        const match=v.match(/^(\\d{1,2})[\\/.-](\\d{1,2})[\\/.-](\\d{4})$/);
+        if(/^\d{4}-\d{2}-\d{2}$/.test(v))return v;
+        const match=v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
         if(match){const day=Number(match[1]),month=Number(match[2]),year=Number(match[3]);const d=new Date(Date.UTC(year,month-1,day));if(d.getUTCFullYear()===year&&d.getUTCMonth()===month-1&&d.getUTCDate()===day)return year+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");}
         return v;
       };
@@ -253,7 +253,7 @@ export function EmployeeMaster() {
         const resolvedEmploymentType=row.employment_type||selectedPosition?.default_employment_type||"DAILY";
         const validType=["DAILY","MONTHLY"].includes(resolvedEmploymentType);
         const normalizedJoinDate=normalizeDate(row.join_date);
-        const dateOk=/^\\d{4}-\\d{2}-\\d{2}$/.test(normalizedJoinDate)&&!Number.isNaN(new Date(normalizedJoinDate+"T00:00:00").getTime());
+        const dateOk=/^\d{4}-\d{2}-\d{2}$/.test(normalizedJoinDate)&&!Number.isNaN(new Date(normalizedJoinDate+"T00:00:00").getTime());
         const issues:string[]=[];
         if(!row.npk)issues.push("NPK wajib");else if(existingNpk.has(row.npk)||seen.has(row.npk))issues.push("NPK duplikat");
         if(!row.full_name)issues.push("Nama wajib");
