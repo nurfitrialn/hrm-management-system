@@ -189,7 +189,7 @@ export default function SignUpPage() {
               <div className="mb-8">
                 <p className="text-xs font-semibold tracking-[0.16em] text-emerald-700">CREATE ACCOUNT</p>
                 <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">Sign up</h2>
-                <p className="mt-2 text-sm leading-6 text-slate-500">Daftarkan akun menggunakan email aktif Anda.</p>
+
               </div>
 
               <form onSubmit={handleSubmit} className="space-y-5">
@@ -229,7 +229,7 @@ export default function SignUpPage() {
               </form>
 
               <p className="mt-7 text-center text-sm text-slate-500">Sudah punya akun? <Link href="/login" className="font-semibold text-emerald-700 hover:text-emerald-900">Masuk di sini</Link></p>
-              <p className="mt-5 text-center text-xs leading-5 text-slate-400">Akun baru menunggu verifikasi email dan persetujuan administrator sebelum memperoleh akses HRM.</p>
+
             </>
           )}
         </div>
