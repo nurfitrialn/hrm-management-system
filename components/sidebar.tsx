@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  LayoutDashboard, Users, CalendarCheck, Clock3, CalendarDays, CalendarClock, Wallet,
+  LayoutDashboard, Users, CalendarCheck, Clock3, CalendarDays, CalendarClock, HeartPulse, Wallet,
   FileText, ChartNoAxesCombined, Menu, X, Building2, LogOut, Settings,
   UserCircle2, ChevronUp, ShieldCheck, Shield, SlidersHorizontal, FileClock,
 } from "lucide-react";
@@ -27,6 +27,7 @@ const groups = [
     { label: "Jadwal OFF / DAY OFF", href: "/day-off", icon: CalendarClock },
     { label: "Import Fingerprint", href: "/attendance/import", icon: FileText },
     { label: "Absensi Harian", href: "/attendance", icon: CalendarCheck },
+    { label: "Sakit", href: "/sickness", icon: HeartPulse },
     { label: "Cuti & Izin", href: "/leave", icon: CalendarDays },
     { label: "Lembur", href: "/overtime", icon: Clock3 }
   ]},
