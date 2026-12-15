@@ -178,7 +178,7 @@ export function EmployeeMaster() {
     const ws=XLSX.utils.aoa_to_sheet([headers,sample]);
     ws["!cols"]=[{wch:16},{wch:28},{wch:28},{wch:18},{wch:22},{wch:22},{wch:30},{wch:20},{wch:18},{wch:18}];
     ws["!freeze"]={xSplit:0,ySplit:1,topLeftCell:"A2",activePane:"bottomLeft",state:"frozen"};
-    ws["!autofilter"]={ref:"A1:J2"};
+    ws["!autofilter"]={ref:"A1:R2"};
     const instructions=[
       ["PETUNJUK IMPORT DATA KARYAWAN"],
       ["Isi seluruh data pada sheet Template Karyawan. Hapus atau ganti baris contoh sebelum import."],
@@ -286,7 +286,7 @@ export function EmployeeMaster() {
     const data=rejected.map(r=>[r.line,r.npk,r.full_name,r.email,r.phone,r.address,r.kelurahan,r.kecamatan,r.kabupaten_kota,r.provinsi,r.department,r.position,r.placement,r.birth_place,r.birth_date,r.nik,r.employment_type,r.employment_status,r.join_date,r.issue]);
     const ws=XLSX.utils.aoa_to_sheet([headers,...data]);
     ws["!cols"]=[{wch:12},{wch:16},{wch:28},{wch:25},{wch:18},{wch:22},{wch:22},{wch:20},{wch:18},{wch:16},{wch:16},{wch:48}];
-    ws["!autofilter"]={ref:"A1:L"+(data.length+1)};
+    ws["!autofilter"]={ref:"A1:T"+(data.length+1)};
     const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"Belum Diimpor");
     XLSX.writeFile(wb,"data-karyawan-belum-diimpor.xlsx");
   }
@@ -310,7 +310,7 @@ export function EmployeeMaster() {
     const ws=XLSX.utils.aoa_to_sheet([headers,...data]);
     ws["!cols"]=[{wch:16},{wch:28},{wch:28},{wch:18},{wch:22},{wch:22},{wch:20},{wch:18},{wch:18},{wch:18}];
     ws["!freeze"]={xSplit:0,ySplit:1,topLeftCell:"A2",activePane:"bottomLeft",state:"frozen"};
-    ws["!autofilter"]={ref:"A1:J"+Math.max(1,data.length+1)};
+    ws["!autofilter"]={ref:"A1:R"+Math.max(1,data.length+1)};
     const wb=XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb,ws,"Data Karyawan");
     XLSX.writeFile(wb,"data-karyawan.xlsx");
