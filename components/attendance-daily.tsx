@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { CalendarDays, RefreshCw, Search, Download, CheckCircle2, Clock3, AlertCircle, Save, X, Trash2 } from "lucide-react";
 
-type AttendanceStatus = "PENDING"|"PRESENT"|"LATE"|"ABSENT"|"SICK"|"LEAVE"|"PERMISSION"|"MISSING_IN"|"MISSING_OUT"|"HOLIDAY";
+type AttendanceStatus = "PENDING"|"PRESENT"|"LATE"|"ABSENT"|"SICK"|"WORK_ACCIDENT"|"LEAVE"|"PERMISSION"|"MISSING_IN"|"MISSING_OUT"|"HOLIDAY";
 type Verification = "UNVERIFIED"|"VERIFIED"|"LOCKED";
 type Attendance = {
   id:string; employee_id:string; work_schedule_id:string; attendance_date:string;
@@ -14,7 +14,7 @@ type Attendance = {
 type Employee = {id:string;npk:string;full_name:string;department_id:string|null;position_id:string|null};
 type Lookup = {id:string;name:string};
 type Draft = {status:AttendanceStatus;notes:string;check_in:string;check_out:string};
-const statusLabels:Record<AttendanceStatus,string>={PENDING:"Menunggu",PRESENT:"Hadir",LATE:"Terlambat",ABSENT:"Tidak Hadir",SICK:"Sakit",LEAVE:"Cuti",PERMISSION:"Izin",MISSING_IN:"Tidak Scan Masuk",MISSING_OUT:"Tidak Scan Pulang",HOLIDAY:"Libur"};
+const statusLabels:Record<AttendanceStatus,string>={PENDING:"Menunggu",PRESENT:"Hadir",LATE:"Terlambat",ABSENT:"Tidak Hadir",SICK:"Sakit (SKD)",WORK_ACCIDENT:"Kecelakaan Kerja",LEAVE:"Cuti",PERMISSION:"Izin",MISSING_IN:"Tidak Scan Masuk",MISSING_OUT:"Tidak Scan Pulang",HOLIDAY:"Libur"};
 const verificationLabels:Record<Verification,string>={UNVERIFIED:"Belum Diverifikasi",VERIFIED:"Terverifikasi",LOCKED:"Dikunci"};
 const statuses=Object.keys(statusLabels) as AttendanceStatus[];
 function localDate(){const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);}
