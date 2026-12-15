@@ -25,6 +25,8 @@ const label="block text-xs font-medium text-slate-600";
 const relationName=(value:{name:string}|{name:string}[]|null|undefined)=>Array.isArray(value)?value[0]?.name||"":value?.name||"";
 const contractTypeLabel=(value:string)=>({PKWT:"PKWT",PKWTT:"PKWTT",PHL:"PHL (Pekerja Harian Lepas)",PROBATION:"Probation",OTHER:"Lainnya"}[value]||value);
 const MAX_CONTRACT_FILE_SIZE=10*1024*1024;
+const monthRoman=(date:string)=>["I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII"][new Date(date+"T00:00:00").getMonth()]||"I";
+const durationLabel=(start:string,end:string|null)=>{if(!end)return "Tidak ditentukan";const a=new Date(start+"T00:00:00"),b=new Date(end+"T00:00:00");let months=(b.getFullYear()-a.getFullYear())*12+b.getMonth()-a.getMonth();if(b.getDate()<a.getDate())months--;if(months<1)return Math.max(1,Math.ceil((b.getTime()-a.getTime())/86400000)+1)+" hari";const years=Math.floor(months/12),remaining=months%12;return [years?years+" tahun":null,remaining?remaining+" bulan":null].filter(Boolean).join(" ")};
 const printDate=(value:string)=>dateLabel(value);
 
 export function EmployeeContracts(){
@@ -264,8 +266,9 @@ export function EmployeeContracts(){
     <div className="contract-print-logo">{company?.logoText||"APP"}</div>
     <div className="contract-print-company"><h1>{company?.legalName||company?.name||"NAMA PERUSAHAAN"}</h1><p>{company?.headOfficeAddress||"Alamat kantor pusat belum diisi"}</p><p>{[company?.headOfficeCity,company?.headOfficeProvince,company?.headOfficePostalCode].filter(Boolean).join(", ")}</p><p>{[company?.phone,company?.email,company?.website].filter(Boolean).join(" | ")}</p></div>
    </header>
-   <div className="contract-print-title"><h2>DRAFT PERJANJIAN KERJA</h2><p>{contractTypeLabel(printTarget.contract.contract_type).toUpperCase()}</p></div>
-   <p className="contract-print-intro">Nomor: {printTarget.contract.contract_number||"____________________________"}</p>
+   <div className="contract-print-title"><h2>PERJANJIAN KERJA HARIAN LEPAS</h2></div>
+   <p className="contract-print-intro">Nomor: {printTarget.contract.contract_number||"________"}/SPKHL/APP HRD/{monthRoman(printTarget.contract.start_date)}/{new Date(printTarget.contract.start_date+"T00:00:00").getFullYear()}</p>
+   <p className="contract-print-page2-number">Nomor : {printTarget.contract.contract_number||"________"}/SPKHL/APP-HRD/{monthRoman(printTarget.contract.start_date)}/{new Date(printTarget.contract.start_date+"T00:00:00").getFullYear()}</p>
    <p>Pada tanggal <strong>{printDate(printTarget.contract.start_date)}</strong>, para pihak di bawah ini bermaksud membuat perjanjian kerja dengan rincian identitas sebagai berikut:</p>
    <h3>PIHAK PERTAMA — PERUSAHAAN</h3>
    <table><tbody>
@@ -277,20 +280,17 @@ export function EmployeeContracts(){
    </tbody></table>
    <h3>PIHAK KEDUA — KARYAWAN</h3>
    <table><tbody>
-    <tr><td>Nama lengkap</td><td>{printTarget.employee.full_name}</td></tr>
-    <tr><td>NPK</td><td>{printTarget.employee.npk}</td></tr>
-    <tr><td>Departemen</td><td>{relationName(printTarget.employee.departments)||"Belum diisi"}</td></tr>
-    <tr><td>Jabatan</td><td>{relationName(printTarget.employee.positions)||"Belum diisi"}</td></tr>
-    <tr><td>Penempatan</td><td>Data penempatan mengikuti Master Data Karyawan</td></tr>
-    <tr><td>Tanggal masuk</td><td>{dateLabel(printTarget.employee.join_date)}</td></tr>
+    <tr><td>Nama</td><td>{printTarget.employee.full_name}</td></tr>
+    <tr><td>Tempat/Tgl Lahir</td><td>{printTarget.employee.birth_place||"«TEMPAT_LAHIR»"}, {printTarget.employee.birth_date?dateLabel(printTarget.employee.birth_date):"«TANGGAL_LAHIR»"}</td></tr>
+    <tr><td>Alamat</td><td>{printTarget.employee.address||"«ALAMAT»"}</td></tr>
+    <tr><td>No. KTP</td><td>{printTarget.employee.nik||"«NIK»"}</td></tr>
    </tbody></table>
    <h3>RINGKASAN KETENTUAN KERJA</h3>
    <table><tbody>
-    <tr><td>Jenis hubungan kerja</td><td>{contractTypeLabel(printTarget.contract.contract_type)}</td></tr>
-    <tr><td>Nomor kontrak</td><td>{printTarget.contract.contract_number||"Belum ditentukan"}</td></tr>
-    <tr><td>Tanggal mulai</td><td>{dateLabel(printTarget.contract.start_date)}</td></tr>
-    <tr><td>Tanggal berakhir</td><td>{dateLabel(printTarget.contract.end_date)}</td></tr>
-    <tr><td>Catatan HRD</td><td>{printTarget.contract.notes||"Tidak ada catatan"}</td></tr>
+    <tr><td>Jangka Waktu</td><td>{durationLabel(printTarget.contract.start_date,printTarget.contract.end_date)}</td></tr>
+    <tr><td>Mulai Tanggal</td><td>{dateLabel(printTarget.contract.start_date)}</td></tr>
+    <tr><td>Berakhir Tanggal</td><td>{dateLabel(printTarget.contract.end_date)}</td></tr>
+    <tr><td>Project</td><td>{printTarget.contract.project||"____________________________"}</td></tr>
    </tbody></table>
    <div className="contract-print-warning"><strong>PERHATIAN — DRAFT UNTUK DILENGKAPI</strong><br/>Dokumen ini merupakan format awal untuk keperluan administrasi. Klausul mengenai ruang lingkup pekerjaan, upah dan tunjangan, waktu kerja, hak dan kewajiban, cuti, disiplin, jaminan sosial, pengakhiran hubungan kerja, penyelesaian perselisihan, serta ketentuan khusus perusahaan belum dimasukkan. Lengkapi dan tinjau oleh HRD/personalia dan pihak berwenang sebelum digunakan atau ditandatangani.</div>
    <h3>PERSETUJUAN PARA PIHAK</h3>
