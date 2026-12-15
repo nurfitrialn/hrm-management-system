@@ -15,6 +15,7 @@ import { AttendanceAnalysis } from "@/components/attendance-analysis";
 import { PayrollAnalysis } from "@/components/payroll-analysis";
 import { PayslipManagement } from "@/components/payslip-management";
 import { HRReport } from "@/components/hr-report";
+import { EmployeeContracts } from "@/components/employee-contracts";
 
 export const dynamicParams = false;
 
@@ -29,6 +30,9 @@ export default async function ModulePage({ params }: { params: Promise<{ module:
   if (!entry) notFound();
   if (path === "/employees") {
     return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses HRM" userRole="Verifikasi akun" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><EmployeeMaster/></div></main></div>;
+  }
+  if (path === "/contracts") {
+    return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses HRM" userRole="Verifikasi akun" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><EmployeeContracts/></div></main></div>;
   }
   if (path === "/organization") {
     return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses HRM" userRole="Verifikasi akun" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><OrganizationMaster/></div></main></div>;
