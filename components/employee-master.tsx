@@ -16,7 +16,7 @@ type Employee = {
 };
 type Lookup = { id: string; name: string };
 type PositionLookup=Lookup & { employee_group?:string; workdays_per_week?:number; effective_minutes_per_day?:number; saturday_effective_minutes?:number; break_minutes?:number; default_employment_type?:"DAILY"|"MONTHLY" };
-type ImportRow={line:number;npk:string;full_name:string;email:string;phone:string;department:string;position:string;employment_type:string;employment_status:Employee["employment_status"];join_date:string;end_date:string;department_id:string|null;position_id:string|null;issue:string};
+type ImportRow={line:number;npk:string;full_name:string;email:string;phone:string;department:string;position:string;placement:string;employment_type:string;employment_status:Employee["employment_status"];join_date:string;department_id:string|null;position_id:string|null;issue:string};
 type Draft = {
   npk:string; full_name:string; email:string; phone:string; placement:string; department_id:string;
   position_id:string; employment_type:string; employment_status:Employee["employment_status"];
@@ -159,9 +159,9 @@ export function EmployeeMaster() {
   async function downloadImportTemplate(){
     const XLSX=await import("xlsx");
     const headers=["NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Penempatan","Jenis Penggajian","Status","Tanggal Masuk"];
-    const sample=["APP001","Contoh Nama","nama@email.com","08123456789","FINISHING","OPERATOR","DAILY","ACTIVE","01-01-2026",""];
+    const sample=["APP001","Contoh Nama","nama@email.com","08123456789","FINISHING","OPERATOR","Plant 1 / Area Produksi","DAILY","ACTIVE","01-01-2026"];
     const ws=XLSX.utils.aoa_to_sheet([headers,sample]);
-    ws["!cols"]=[{wch:16},{wch:28},{wch:28},{wch:18},{wch:22},{wch:22},{wch:20},{wch:18},{wch:18},{wch:18}];
+    ws["!cols"]=[{wch:16},{wch:28},{wch:28},{wch:18},{wch:22},{wch:22},{wch:28},{wch:20},{wch:18},{wch:18}];
     ws["!freeze"]={xSplit:0,ySplit:1,topLeftCell:"A2",activePane:"bottomLeft",state:"frozen"};
     ws["!autofilter"]={ref:"A1:J2"};
     const instructions=[
@@ -169,11 +169,12 @@ export function EmployeeMaster() {
       ["Isi data pada sheet Template Karyawan. Hapus atau ganti baris contoh sebelum import."],
       ["Kolom wajib: NPK, Nama Lengkap, Departemen, Jabatan, Tanggal Masuk."],
       ["Departemen dan Jabatan harus sama persis dengan data pada menu Organisasi."],
+      ["Penempatan: lokasi/area kerja karyawan, misalnya Plant 1, Plant 2, atau Area Produksi."],
       ["Jenis Penggajian: DAILY atau MONTHLY."],
       ["Status: ACTIVE, INACTIVE, RESIGNED, atau CONTRACT_ENDED."],
       ["Format tanggal: DD-MM-YYYY, contoh 31-01-2026. Format YYYY-MM-DD juga diterima."],
       ["NPK harus unik dan tidak boleh sudah terdaftar."],
-      ["Kolom Email, Telepon, dan Tanggal Akhir boleh dikosongkan jika tidak diperlukan."]
+      ["Email dan Telepon boleh dikosongkan jika tidak diperlukan."]
     ];
     const guide=XLSX.utils.aoa_to_sheet(instructions);
     guide["!cols"]=[{wch:105}];
@@ -289,7 +290,7 @@ export function EmployeeMaster() {
 
   async function exportExcel(){
     const XLSX=await import("xlsx");
-    const headers=["NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Jenis Penggajian","Status","Tanggal Masuk","Tanggal Akhir"];
+    const headers=["NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Penempatan","Jenis Penggajian","Status","Tanggal Masuk"];
     const data=filtered.map(r=>[r.npk,r.full_name,r.email||"",r.phone||"",r.departments?.[0]?.name||"",r.positions?.[0]?.name||"",r.placement||"",r.employment_type||"",r.employment_status,r.join_date]);
     const ws=XLSX.utils.aoa_to_sheet([headers,...data]);
     ws["!cols"]=[{wch:16},{wch:28},{wch:28},{wch:18},{wch:22},{wch:22},{wch:20},{wch:18},{wch:18},{wch:18}];
