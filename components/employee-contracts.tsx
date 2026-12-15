@@ -96,18 +96,16 @@ export function EmployeeContracts(){
    const active=contracts.filter(c=>c.employee_id===draft.employee_id&&c.status==="ACTIVE").sort((a,b)=>b.start_date.localeCompare(a.start_date))[0];
    if(active&&draft.start_date<=active.start_date)throw new Error("Tanggal mulai kontrak baru harus lebih baru dari kontrak aktif.");
    if(active&&active.end_date&&draft.start_date<=active.end_date)throw new Error("Tanggal mulai kontrak baru harus setelah tanggal akhir kontrak aktif.");
-   if(active){
-    const {error:updateError}=await db.from("employee_contracts").update({status:"SUPERSEDED",updated_at:new Date().toISOString()}).eq("id",active.id);
-    if(updateError)throw updateError;
-   }
-   const {error:insertError}=await db.from("employee_contracts").insert({
-    employee_id:draft.employee_id,contract_number:draft.contract_number.trim()||null,
-    contract_type:draft.contract_type,start_date:draft.start_date,end_date:draft.end_date||null,
-    notes:draft.notes.trim()||null,status:"ACTIVE",created_by:user.id
+   const {data:renewed,error:renewError}=await db.rpc("renew_employee_contract",{
+    p_employee_id:draft.employee_id,
+    p_contract_number:draft.contract_number.trim()||null,
+    p_contract_type:draft.contract_type,
+    p_start_date:draft.start_date,
+    p_end_date:draft.end_date||null,
+    p_notes:draft.notes.trim()||null
    });
-   if(insertError)throw insertError;
-   const {error:employeeError}=await db.from("employees").update({end_date:draft.end_date||null,employment_status:"ACTIVE",updated_at:new Date().toISOString()}).eq("id",draft.employee_id);
-   if(employeeError)throw employeeError;
+   if(renewError)throw renewError;
+   if(!renewed)throw new Error("Pembaruan kontrak tidak menghasilkan catatan baru.");
    setModal(false);setNotice("Kontrak kerja berhasil disimpan. Riwayat kontrak sebelumnya tetap tersimpan.");
    await load();
   }catch(e){setError(e instanceof Error?e.message:"Kontrak gagal disimpan.");}
