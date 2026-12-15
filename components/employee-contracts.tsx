@@ -57,7 +57,7 @@ export function EmployeeContracts(){
 
  const enriched=useMemo(()=>employees.map(employee=>{
   const rows=contracts.filter(c=>c.employee_id===employee.id);
-  const current=rows.find(c=>c.status==="ACTIVE")||null;
+  const current=rows.find(c=>c.status==="ACTIVE")||(!rows.length&&employee.end_date?{id:"legacy",employee_id:employee.id,contract_number:null,contract_type:"OTHER",start_date:employee.join_date,end_date:employee.end_date,notes:"Tanggal akhir berasal dari Master Data Karyawan; belum ada arsip kontrak terverifikasi.",document_path:null,status:"ACTIVE" as const,created_at:""}:null);
   const end=current?.end_date||employee.end_date;
   const days=end?Math.ceil((new Date(end+"T00:00:00").getTime()-new Date(today()+"T00:00:00").getTime())/86400000):null;
   const status=current?.status==="ACTIVE"?(days===null?"TANPA BATAS":days<0?"BERAKHIR":days<=90?"SEGERA BERAKHIR":"AKTIF"):end?(days!==null&&days<0?"BERAKHIR":"BELUM DICATAT"):"BELUM DICATAT";
@@ -80,7 +80,8 @@ export function EmployeeContracts(){
  function beginRenewal(employeeId:string){
   const emp=employees.find(e=>e.id===employeeId);
   const active=contracts.filter(c=>c.employee_id===employeeId&&c.status==="ACTIVE").sort((a,b)=>b.start_date.localeCompare(a.start_date))[0];
-  const nextStart=active?.end_date?new Date(new Date(active.end_date+"T00:00:00").getTime()+86400000).toLocaleDateString("en-CA",{timeZone:"Asia/Jakarta"}):today();
+  const baseEnd=active?.end_date||emp?.end_date||null;
+  const nextStart=baseEnd?new Date(new Date(baseEnd+"T00:00:00").getTime()+86400000).toLocaleDateString("en-CA",{timeZone:"Asia/Jakarta"}):today();
   setDraft({...blank(),employee_id:employeeId,start_date:nextStart,contract_type:active?.contract_type||"PKWT"});
   setError("");setNotice("");setModal(true);
  }
@@ -94,8 +95,10 @@ export function EmployeeContracts(){
    const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(pError)throw pError;
    if(!profile?.is_active||![ "SUPER_ADMIN","HRD","ADMIN" ].includes(profile.role))throw new Error("Akses ditolak.");
    const active=contracts.filter(c=>c.employee_id===draft.employee_id&&c.status==="ACTIVE").sort((a,b)=>b.start_date.localeCompare(a.start_date))[0];
+   const employee=employees.find(e=>e.id===draft.employee_id);
    if(active&&draft.start_date<=active.start_date)throw new Error("Tanggal mulai kontrak baru harus lebih baru dari kontrak aktif.");
    if(active&&active.end_date&&draft.start_date<=active.end_date)throw new Error("Tanggal mulai kontrak baru harus setelah tanggal akhir kontrak aktif.");
+   if(!active&&employee?.end_date&&draft.start_date<=employee.end_date)throw new Error("Tanggal mulai kontrak baru harus setelah tanggal akhir kerja pada Master Data.");
    const {data:renewed,error:renewError}=await db.rpc("renew_employee_contract",{
     p_employee_id:draft.employee_id,
     p_contract_number:draft.contract_number.trim()||null,
