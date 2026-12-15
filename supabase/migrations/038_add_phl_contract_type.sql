@@ -70,10 +70,10 @@ begin
   end if;
 
   insert into public.employee_contracts(
-    employee_id, contract_number, contract_type, start_date, end_date, notes, project, status, created_by
+    employee_id, contract_number, contract_type, start_date, end_date, notes, status, created_by
   ) values (
     p_employee_id, nullif(trim(p_contract_number), ''), p_contract_type,
-    p_start_date, p_end_date, nullif(trim(p_notes), ''), nullif(trim(p_project), ''), 'ACTIVE', auth.uid()
+    p_start_date, p_end_date, nullif(trim(p_notes), ''), 'ACTIVE', auth.uid()
   ) returning id into v_new_id;
 
   update public.employees
