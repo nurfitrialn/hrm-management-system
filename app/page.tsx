@@ -170,22 +170,6 @@ export default function HomePage() {
 
           </section>
 
-          <section className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-4">
-            {[
-              { label: "Karyawan Aktif", value: "—", note: "Total tenaga kerja aktif", icon: Users, tone: "emerald", index: "01" },
-              { label: "Hadir Hari Ini", value: "—", note: "Ringkasan kehadiran harian", icon: UserCheck, tone: "sky", index: "02" },
-              { label: "Pengajuan Menunggu", value: "—", note: "Cuti, izin, dan lembur", icon: ClipboardCheck, tone: "amber", index: "03" },
-              { label: "Periode Payroll", value: "29–28", note: "Pembayaran setiap tanggal 5", icon: Wallet, tone: "violet", index: "04" }
-            ].map(({label,value,note,icon:Icon,tone,index}) => <article key={label} className="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_4px_18px_-12px_rgba(15,23,42,0.22)] transition duration-200 hover:-translate-y-1 hover:border-emerald-200 hover:shadow-lg">
-              <div className="absolute -right-6 -top-8 h-24 w-24 rounded-full bg-slate-50 transition group-hover:scale-125"/>
-              <div className="relative flex items-start justify-between gap-3">
-                <div><p className="text-sm font-semibold text-slate-600">{label}</p><p className="mt-4 text-3xl font-bold tracking-tight text-slate-900">{value}</p></div>
-                <span className={`grid h-12 w-12 place-items-center rounded-2xl ${tone === "emerald" ? "bg-emerald-50 text-emerald-700" : tone === "sky" ? "bg-sky-50 text-sky-700" : tone === "amber" ? "bg-amber-50 text-amber-700" : "bg-violet-50 text-violet-700"}`}><Icon size={21}/></span>
-              </div>
-              <div className="relative mt-4 flex items-center justify-between border-t border-slate-100 pt-3"><p className="text-xs text-slate-500">{note}</p><span className="text-[10px] font-bold tracking-wider text-slate-300">{index}</span></div>
-            </article>)}
-          </section>
-
           <section className="grid gap-5 2xl:grid-cols-[1.55fr_0.85fr]">
             <div className="relative isolate overflow-hidden rounded-[28px] bg-gradient-to-br from-[#101c2c] via-[#18394a] to-[#176044] p-6 text-white shadow-[0_18px_50px_-25px_rgba(16,28,44,0.6)] sm:p-9">
               <div aria-hidden="true" className="pointer-events-none absolute -right-14 -top-24 h-72 w-72 rounded-full border border-emerald-100/10 bg-emerald-200/[0.04]"/>
@@ -211,6 +195,22 @@ export default function HomePage() {
                 </div>
               </div>
             </div>
+          </section>
+
+          <section className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-4">
+            {[
+              { label: "Karyawan Aktif", value: "—", note: "Total tenaga kerja aktif", icon: Users, tone: "emerald", index: "01" },
+              { label: "Hadir Hari Ini", value: "—", note: "Ringkasan kehadiran harian", icon: UserCheck, tone: "sky", index: "02" },
+              { label: "Pengajuan Menunggu", value: "—", note: "Cuti, izin, dan lembur", icon: ClipboardCheck, tone: "amber", index: "03" },
+              { label: "Periode Payroll", value: "29–28", note: "Pembayaran setiap tanggal 5", icon: Wallet, tone: "violet", index: "04" }
+            ].map(({label,value,note,icon:Icon,tone,index}) => <article key={label} className="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_4px_18px_-12px_rgba(15,23,42,0.22)] transition duration-200 hover:-translate-y-1 hover:border-emerald-200 hover:shadow-lg">
+              <div className="absolute -right-6 -top-8 h-24 w-24 rounded-full bg-slate-50 transition group-hover:scale-125"/>
+              <div className="relative flex items-start justify-between gap-3">
+                <div><p className="text-sm font-semibold text-slate-600">{label}</p><p className="mt-4 text-3xl font-bold tracking-tight text-slate-900">{value}</p></div>
+                <span className={`grid h-12 w-12 place-items-center rounded-2xl ${tone === "emerald" ? "bg-emerald-50 text-emerald-700" : tone === "sky" ? "bg-sky-50 text-sky-700" : tone === "amber" ? "bg-amber-50 text-amber-700" : "bg-violet-50 text-violet-700"}`}><Icon size={21}/></span>
+              </div>
+              <div className="relative mt-4 flex items-center justify-between border-t border-slate-100 pt-3"><p className="text-xs text-slate-500">{note}</p><span className="text-[10px] font-bold tracking-wider text-slate-300">{index}</span></div>
+            </article>)}
           </section>
 
           <section className="space-y-5">
