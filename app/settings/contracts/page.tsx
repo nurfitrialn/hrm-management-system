@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowLeft, FileText, Save, Upload, Info } from "lucide-react";
+import { ArrowLeft, FileText, Save, Info } from "lucide-react";
 import { Sidebar } from "@/components/sidebar";
 import { createClient } from "@/lib/supabase/client";
 
@@ -36,8 +36,9 @@ function romanMonth(month:number) {
 export default function ContractDocumentSettingsPage() {
   const [role,setRole] = useState("");
   const [settings,setSettings] = useState<ContractSettings>(defaults);
-  const [file,setFile] = useState<File|null>(null);
-  const [currentFile,setCurrentFile] = useState("");
+  const [templateBody,setTemplateBody] = useState("");
+  const [templateSaved,setTemplateSaved] = useState(false);
+  const [showTemplatePreview,setShowTemplatePreview] = useState(false);
   const [loading,setLoading] = useState(true);
   const [saving,setSaving] = useState(false);
   const [message,setMessage] = useState("");
@@ -58,9 +59,9 @@ export default function ContractDocumentSettingsPage() {
         const {data,error:settingsError} = await db.from("company_settings").select("settings").eq("id","default").maybeSingle();
         if(settingsError) throw settingsError;
         const stored = (data?.settings as Record<string,unknown>|null)?.contractDocument as Partial<ContractSettings>|undefined;
-        const path = (data?.settings as Record<string,unknown>|null)?.contractTemplatePath;
+        const savedBody = (data?.settings as Record<string,unknown>|null)?.contractTemplateBody;
         if(alive && stored) setSettings({...defaults,...stored});
-        if(alive && typeof path==="string") setCurrentFile(path);
+        if(alive && typeof savedBody==="string") { setTemplateBody(savedBody); setTemplateSaved(true); }
       } catch(e) {
         if(alive) setError(e instanceof Error?e.message:"Pengaturan dokumen gagal dimuat.");
       } finally {
@@ -69,6 +70,49 @@ export default function ContractDocumentSettingsPage() {
     })();
     return () => { alive=false; };
   }, []);
+
+  const sampleData:Record<string,string> = {
+    nomor_kontrak: "SPKHL/APP-HRD/IV/001/XII/2026/APP-HRD",
+    nama_karyawan: "NAMA KARYAWAN",
+    tempat_lahir: "TEMPAT LAHIR",
+    tanggal_lahir: "TANGGAL LAHIR",
+    nik: "NIK KARYAWAN",
+    alamat: "ALAMAT LENGKAP",
+    jenis_kontrak: "PHL (PEKERJA HARIAN LEPAS)",
+    jangka_waktu: "11 bulan",
+    mulai_tanggal: "15 Desember 2026",
+    berakhir_tanggal: "14 November 2027",
+    project: "NAMA PROJECT"
+  };
+
+  function renderTemplate(source:string,data:Record<string,string>) {
+    return source.replace(/{{\\s*([a-z_]+)\\s*}}/g,(_,key:string)=>data[key]??"["+key.toUpperCase()+"]");
+  }
+
+  async function saveTemplateBody() {
+    setSaving(true);setError("");setMessage("");
+    try {
+      const db=createClient();
+      const {data:{user},error:authError}=await db.auth.getUser();
+      if(authError) throw authError;
+      if(!user) throw new Error("Sesi login berakhir.");
+      const {data:profile,error:profileError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();
+      if(profileError) throw profileError;
+      if(!profile?.is_active || profile.role!=="SUPER_ADMIN") throw new Error("Hanya Super Admin yang dapat mengubah template kontrak.");
+      if(!templateBody.trim()) throw new Error("Naskah template kontrak belum diisi.");
+      const {data:existing,error:readError}=await db.from("company_settings").select("settings").eq("id","default").maybeSingle();
+      if(readError) throw readError;
+      const merged={...((existing?.settings||{}) as Record<string,unknown>),contractTemplateBody:templateBody};
+      const {error:writeError}=await db.from("company_settings").upsert({id:"default",settings:merged,updated_by:user.id},{onConflict:"id"});
+      if(writeError) throw writeError;
+      setTemplateSaved(true);
+      setMessage("Naskah template kontrak berhasil disimpan.");
+    } catch(e) {
+      setError(e instanceof Error?e.message:"Naskah template gagal disimpan.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const preview = [
     settings.numberPrefix.trim(),
@@ -101,49 +145,6 @@ export default function ContractDocumentSettingsPage() {
     }
   }
 
-  async function uploadTemplate() {
-    if(!file) return;
-    if(file.type!=="application/pdf") {setError("Template kontrak harus berupa PDF.");return;}
-    if(file.size>10*1024*1024) {setError("Ukuran template maksimal 10 MB.");return;}
-    setSaving(true);setError("");setMessage("");
-    try {
-      const db = createClient();
-      const {data:{user},error:authError} = await db.auth.getUser();
-      if(authError) throw authError;
-      if(!user) throw new Error("Sesi login berakhir.");
-      const {data:profile,error:profileError} = await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();
-      if(profileError) throw profileError;
-      if(!profile?.is_active || profile.role!=="SUPER_ADMIN") throw new Error("Hanya Super Admin yang dapat mengubah template kontrak.");
-      // Company-level template uses a dedicated folder, not an employee UUID folder.
-      // Migration 048 grants active HR administrators access to this templates/ path.
-      const path = "templates/kontrak-kerja.pdf";
-      const {error:uploadError} = await db.storage.from("employee-contracts").upload(path,file,{upsert:true,contentType:"application/pdf"});
-      if(uploadError) throw uploadError;
-      const {data:existing,error:readError} = await db.from("company_settings").select("settings").eq("id","default").maybeSingle();
-      if(readError) throw readError;
-      const merged = {...((existing?.settings||{}) as Record<string,unknown>),contractTemplatePath:path};
-      const {error:writeError} = await db.from("company_settings").upsert({id:"default",settings:merged,updated_by:user.id},{onConflict:"id"});
-      if(writeError) throw writeError;
-      setCurrentFile(path);setFile(null);setMessage("Template kontrak berhasil diunggah.");
-    } catch(e) {
-      setError(e instanceof Error?e.message:"Template kontrak gagal diunggah.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function openTemplate() {
-    if(!currentFile) return;
-    try {
-      const db = createClient();
-      const {data,error} = await db.storage.from("employee-contracts").createSignedUrl(currentFile,300);
-      if(error) throw error;
-      if(!data?.signedUrl) throw new Error("Tautan dokumen tidak tersedia.");
-      window.open(data.signedUrl,"_blank","noopener,noreferrer");
-    } catch(e) {
-      setError(e instanceof Error?e.message:"Template tidak dapat dibuka.");
-    }
-  }
 
   return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar/><main className="min-h-screen px-4 py-7 sm:px-6 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-5xl">
     <Link href="/settings" className="mb-5 inline-flex items-center gap-2 text-sm text-slate-500"><ArrowLeft size={16}/> Kembali ke Pengaturan</Link>
@@ -151,10 +152,17 @@ export default function ContractDocumentSettingsPage() {
     {error&&<div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
     {message&&<div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{message}</div>}
     <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="mb-4 flex items-start gap-3"><span className="rounded-xl bg-emerald-50 p-3 text-emerald-700"><FileText size={20}/></span><div><h2 className="font-semibold text-slate-900">Template kontrak kerja</h2><p className="mt-1 text-xs leading-5 text-slate-500">Simpan PDF template resmi yang menjadi acuan HRD. Berkas disimpan privat di Supabase Storage.</p></div></div>
-      <label className={label}>Unggah template resmi (PDF, maksimal 10 MB)<input type="file" accept="application/pdf,.pdf" onChange={e=>setFile(e.target.files?.[0]||null)} className="mt-1.5 block w-full rounded-xl border border-slate-200 p-2 text-xs text-slate-600"/></label>
-      {file&&<p className="mt-2 text-xs text-emerald-700">{file.name}</p>}
-      <div className="mt-4 flex flex-wrap gap-2"><button onClick={()=>void uploadTemplate()} disabled={!file||saving} className="inline-flex h-10 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white disabled:opacity-40"><Upload size={15}/> Unggah template</button><button onClick={()=>void openTemplate()} disabled={!currentFile} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-4 text-sm text-slate-700 disabled:opacity-40"><FileText size={15}/> Buka template tersimpan</button>{currentFile&&<span className="self-center text-xs text-slate-500">Template sudah tersimpan</span>}</div>
+      <div className="mb-4 flex items-start gap-3"><span className="rounded-xl bg-emerald-50 p-3 text-emerald-700"><FileText size={20}/></span><div><h2 className="font-semibold text-slate-900">Editor template kontrak kerja</h2><p className="mt-1 text-xs leading-5 text-slate-500">Buat dan ubah naskah kontrak langsung di sistem. Sisipkan placeholder agar data karyawan dan masa kontrak dapat diisi otomatis saat dokumen dibuat.</p></div></div>
+      <div className="mb-3 flex flex-wrap gap-2">
+        {["{{nomor_kontrak}}","{{nama_karyawan}}","{{tempat_lahir}}","{{tanggal_lahir}}","{{nik}}","{{alamat}}","{{jenis_kontrak}}","{{jangka_waktu}}","{{mulai_tanggal}}","{{berakhir_tanggal}}","{{project}}"].map(token=><button key={token} type="button" onClick={()=>setTemplateBody(v=>v+(v && !v.endsWith("\n")?"\n":"")+token)} className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-700 hover:bg-emerald-50">{token}</button>)}
+      </div>
+      <label className={label}>Naskah template<textarea value={templateBody} onChange={e=>setTemplateBody(e.target.value)} rows={22} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white p-4 font-mono text-sm leading-6 text-slate-800 outline-none focus:border-emerald-500" placeholder="Tuliskan isi perjanjian kerja di sini..."/></label>
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <button onClick={()=>void saveTemplateBody()} disabled={saving||loading||role!=="SUPER_ADMIN"} className="inline-flex h-10 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white disabled:opacity-40"><Save size={15}/> Simpan naskah</button>
+        <button onClick={()=>setShowTemplatePreview(v=>!v)} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-4 text-sm text-slate-700"><FileText size={15}/>{showTemplatePreview?"Tutup pratinjau":"Pratinjau"}</button>
+        {templateSaved&&<span className="text-xs text-emerald-700">Naskah tersimpan</span>}
+      </div>
+      {showTemplatePreview&&<div className="mt-4 rounded-xl border border-slate-200 bg-white p-5"><p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Contoh pratinjau (data ilustrasi)</p><div className="whitespace-pre-wrap text-sm leading-7 text-slate-800">{renderTemplate(templateBody,sampleData)}</div></div>}
     </section>
     <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 className="font-semibold text-slate-900">Format nomor kontrak</h2><p className="mt-1 text-xs leading-5 text-slate-500">Atur awalan, urutan, bulan Romawi, tahun, dan akhiran nomor dokumen. Perubahan berlaku untuk nomor baru setelah diterapkan.</p>
@@ -169,6 +177,6 @@ export default function ContractDocumentSettingsPage() {
       <button onClick={()=>void saveSettings()} disabled={saving||loading||role!=="SUPER_ADMIN"} className="mt-4 inline-flex h-10 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white disabled:opacity-40"><Save size={15}/> Simpan pengaturan</button>
       {role!=="SUPER_ADMIN"&&!loading&&<p className="mt-2 text-xs text-amber-700">HRD dapat melihat pengaturan, tetapi hanya Super Admin yang dapat mengubahnya.</p>}
     </section>
-    <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-xs leading-5 text-blue-900"><Info size={15} className="mb-1"/> Catatan: pengaturan ini menyimpan template dan pola nomor sebagai referensi konfigurasi. Nomor kontrak pada riwayat yang sudah ada tidak diubah. Fitur generator nomor otomatis pada transaksi kontrak perlu diaktifkan sebagai tahap integrasi berikutnya agar nomor urut tidak ganda.</div>
+    <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-xs leading-5 text-blue-900"><Info size={15} className="mb-1"/> Catatan: naskah template dan pola nomor disimpan sebagai konfigurasi. Placeholder akan dihubungkan ke data karyawan dan kontrak ketika generator dokumen pada transaksi Kontrak Kerja diintegrasikan. Nomor pada riwayat lama tidak diubah.</div>
   </div></main></div>;
 }
