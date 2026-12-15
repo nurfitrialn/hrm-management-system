@@ -1,0 +1,149 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+import { Search, RefreshCw, FileClock, AlertTriangle, CheckCircle2, CalendarDays, Plus, X, Save, History, FileText } from "lucide-react";
+
+type Employee = {
+  id:string; npk:string; full_name:string; employment_status:string; join_date:string; end_date:string|null;
+  departments?:{name:string}[]|null; positions?:{name:string}[]|null;
+};
+type Contract = {
+  id:string; employee_id:string; contract_number:string|null; contract_type:string;
+  start_date:string; end_date:string|null; notes:string|null; document_path:string|null;
+  status:"ACTIVE"|"SUPERSEDED"|"ENDED"|"CANCELLED"; created_at:string;
+  employees?:Employee|Employee[]|null;
+};
+type Draft = { employee_id:string; contract_number:string; contract_type:string; start_date:string; end_date:string; notes:string };
+const today=()=>new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Jakarta"});
+const dateLabel=(v:string|null)=>v?new Date(v+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"long",year:"numeric"}):"Tidak ditentukan";
+const blank=():Draft=>({employee_id:"",contract_number:"",contract_type:"PKWT",start_date:today(),end_date:"",notes:""});
+const field="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100";
+const label="block text-xs font-medium text-slate-600";
+
+export function EmployeeContracts(){
+ const [employees,setEmployees]=useState<Employee[]>([]);
+ const [contracts,setContracts]=useState<Contract[]>([]);
+ const [loading,setLoading]=useState(true);
+ const [saving,setSaving]=useState(false);
+ const [error,setError]=useState("");
+ const [notice,setNotice]=useState("");
+ const [search,setSearch]=useState("");
+ const [filter,setFilter]=useState("ALL");
+ const [employeeFilter,setEmployeeFilter]=useState("ALL");
+ const [modal,setModal]=useState(false);
+ const [history,setHistory]=useState<Employee|null>(null);
+ const [draft,setDraft]=useState<Draft>(blank());
+
+ async function load(){
+  setLoading(true);setError("");
+  try{
+   const db=createClient();
+   const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;
+   if(!user)throw new Error("Silakan masuk kembali untuk mengakses kontrak kerja.");
+   const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(pError)throw pError;
+   if(!profile?.is_active||![ "SUPER_ADMIN","HRD","ADMIN" ].includes(profile.role))throw new Error("Menu Kontrak Kerja hanya dapat dikelola Super Admin, Admin, atau HRD.");
+   const [e,c]=await Promise.all([
+    db.from("employees").select("id,npk,full_name,employment_status,join_date,end_date,departments(name),positions(name)").order("full_name").limit(10000),
+    db.from("employee_contracts").select("id,employee_id,contract_number,contract_type,start_date,end_date,notes,document_path,status,created_at,employees(id,npk,full_name,employment_status,join_date,end_date,departments(name),positions(name))").order("start_date",{ascending:false}).limit(20000)
+   ]);
+   if(e.error)throw e.error;if(c.error)throw c.error;
+   setEmployees((e.data||[]) as unknown as Employee[]);
+   setContracts((c.data||[]) as unknown as Contract[]);
+  }catch(e){setError(e instanceof Error?e.message:"Data kontrak gagal dimuat.");}
+  finally{setLoading(false);}
+ }
+ useEffect(()=>{void load();},[]);
+
+ const enriched=useMemo(()=>employees.map(employee=>{
+  const rows=contracts.filter(c=>c.employee_id===employee.id);
+  const current=rows.find(c=>c.status==="ACTIVE")||null;
+  const end=current?.end_date||employee.end_date;
+  const days=end?Math.ceil((new Date(end+"T00:00:00").getTime()-new Date(today()+"T00:00:00").getTime())/86400000):null;
+  const status=current?.status==="ACTIVE"?(days===null?"TANPA BATAS":days<0?"BERAKHIR":days<=90?"SEGERA BERAKHIR":"AKTIF"):end?(days!==null&&days<0?"BERAKHIR":"BELUM DICATAT"):"BELUM DICATAT";
+  return {employee,rows,current,end,days,status};
+ }),[employees,contracts]);
+ const visible=enriched.filter(item=>{
+  const hay=[item.employee.npk,item.employee.full_name,item.employee.departments?.[0]?.name||"",item.employee.positions?.[0]?.name||"",item.current?.contract_number||""].join(" ").toLowerCase();
+  const okSearch=!search||hay.includes(search.toLowerCase());
+  const okStatus=filter==="ALL"||item.status===filter;
+  const okEmployee=employeeFilter==="ALL"||item.employee.id===employeeFilter;
+  return okSearch&&okStatus&&okEmployee;
+ });
+ const stats=[
+  {label:"Total Karyawan",value:employees.length,icon:<FileText size={18}/>,tone:"bg-slate-100 text-slate-700"},
+  {label:"Kontrak Aktif",value:enriched.filter(x=>x.status==="AKTIF"||x.status==="SEGERA BERAKHIR"||x.status==="TANPA BATAS").length,icon:<CheckCircle2 size={18}/>,tone:"bg-emerald-50 text-emerald-700"},
+  {label:"Segera Berakhir (90 hari)",value:enriched.filter(x=>x.status==="SEGERA BERAKHIR").length,icon:<AlertTriangle size={18}/>,tone:"bg-amber-50 text-amber-700"},
+  {label:"Sudah Berakhir",value:enriched.filter(x=>x.status==="BERAKHIR").length,icon:<CalendarDays size={18}/>,tone:"bg-rose-50 text-rose-700"}
+ ];
+
+ function beginRenewal(employeeId:string){
+  const emp=employees.find(e=>e.id===employeeId);
+  const active=contracts.filter(c=>c.employee_id===employeeId&&c.status==="ACTIVE").sort((a,b)=>b.start_date.localeCompare(a.start_date))[0];
+  const nextStart=active?.end_date?new Date(new Date(active.end_date+"T00:00:00").getTime()+86400000).toLocaleDateString("en-CA",{timeZone:"Asia/Jakarta"}):today();
+  setDraft({...blank(),employee_id:employeeId,start_date:nextStart,contract_type:active?.contract_type||"PKWT"});
+  setError("");setNotice("");setModal(true);
+ }
+ async function save(){
+  if(!draft.employee_id||!draft.start_date){setError("Karyawan dan tanggal mulai kontrak wajib diisi.");return;}
+  if(draft.end_date&&draft.end_date<draft.start_date){setError("Tanggal akhir kontrak tidak boleh sebelum tanggal mulai.");return;}
+  setSaving(true);setError("");setNotice("");
+  try{
+   const db=createClient();
+   const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
+   const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(pError)throw pError;
+   if(!profile?.is_active||![ "SUPER_ADMIN","HRD","ADMIN" ].includes(profile.role))throw new Error("Akses ditolak.");
+   const active=contracts.filter(c=>c.employee_id===draft.employee_id&&c.status==="ACTIVE").sort((a,b)=>b.start_date.localeCompare(a.start_date))[0];
+   if(active&&draft.start_date<=active.start_date)throw new Error("Tanggal mulai kontrak baru harus lebih baru dari kontrak aktif.");
+   if(active&&active.end_date&&draft.start_date<=active.end_date)throw new Error("Tanggal mulai kontrak baru harus setelah tanggal akhir kontrak aktif.");
+   if(active){
+    const {error:updateError}=await db.from("employee_contracts").update({status:"SUPERSEDED",updated_at:new Date().toISOString()}).eq("id",active.id);
+    if(updateError)throw updateError;
+   }
+   const {error:insertError}=await db.from("employee_contracts").insert({
+    employee_id:draft.employee_id,contract_number:draft.contract_number.trim()||null,
+    contract_type:draft.contract_type,start_date:draft.start_date,end_date:draft.end_date||null,
+    notes:draft.notes.trim()||null,status:"ACTIVE",created_by:user.id
+   });
+   if(insertError)throw insertError;
+   const {error:employeeError}=await db.from("employees").update({end_date:draft.end_date||null,employment_status:"ACTIVE",updated_at:new Date().toISOString()}).eq("id",draft.employee_id);
+   if(employeeError)throw employeeError;
+   setModal(false);setNotice("Kontrak kerja berhasil disimpan. Riwayat kontrak sebelumnya tetap tersimpan.");
+   await load();
+  }catch(e){setError(e instanceof Error?e.message:"Kontrak gagal disimpan.");}
+  finally{setSaving(false);}
+ }
+
+ return <div className="space-y-6">
+  <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+   <div><p className="text-xs font-semibold tracking-[.18em] text-emerald-700">PEOPLE · EMPLOYMENT</p><h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Kontrak Kerja</h1><p className="mt-2 max-w-2xl text-sm text-slate-500">Pantau masa kontrak karyawan dan catat perpanjangan tanpa menghapus riwayat kontrak sebelumnya.</p></div>
+   <button onClick={()=>void load()} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700"><RefreshCw size={15}/> Muat Ulang</button>
+  </header>
+  {error&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
+  {notice&&<div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
+  <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{stats.map(s=><article key={s.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex items-center justify-between"><span className="text-xs font-medium text-slate-500">{s.label}</span><span className={"rounded-xl p-2 "+s.tone}>{s.icon}</span></div><p className="mt-3 text-2xl font-semibold tabular-nums text-slate-900">{loading?"—":s.value}</p></article>)}</section>
+  <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+   <div className="grid gap-3 md:grid-cols-[1fr_220px_230px]">
+    <label className={label}>Cari karyawan / NPK / nomor kontrak<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Ketik nama, NPK, atau nomor kontrak..." className={field}/></label>
+    <label className={label}>Status kontrak<select value={filter} onChange={e=>setFilter(e.target.value)} className={field}><option value="ALL">Semua status</option><option value="AKTIF">Aktif</option><option value="SEGERA BERAKHIR">Segera berakhir (90 hari)</option><option value="BERAKHIR">Sudah berakhir</option><option value="BELUM DICATAT">Belum dicatat</option><option value="TANPA BATAS">Tanpa batas waktu</option></select></label>
+    <label className={label}>Karyawan<select value={employeeFilter} onChange={e=>setEmployeeFilter(e.target.value)} className={field}><option value="ALL">Semua karyawan</option>{employees.map(e=><option key={e.id} value={e.id}>{e.npk} · {e.full_name}</option>)}</select></label>
+   </div>
+  </section>
+  <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+   <div className="flex flex-col justify-between gap-2 border-b border-slate-100 p-5 sm:flex-row sm:items-center"><div><h2 className="font-semibold text-slate-900">Daftar Masa Kontrak</h2><p className="mt-1 text-xs text-slate-500">Status segera berakhir menggunakan ambang 90 hari dari tanggal hari ini.</p></div><span className="text-xs text-slate-500">{visible.length} dari {employees.length} karyawan</span></div>
+   <div className="overflow-x-auto"><table className="w-full min-w-[1000px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3 font-semibold">NPK / Karyawan</th><th className="px-4 py-3 font-semibold">Departemen</th><th className="px-4 py-3 font-semibold">Jabatan</th><th className="px-4 py-3 font-semibold">Jenis Kontrak</th><th className="px-4 py-3 font-semibold">Nomor Kontrak</th><th className="px-4 py-3 font-semibold">Mulai</th><th className="px-4 py-3 font-semibold">Berakhir</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 text-right font-semibold">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">
+    {loading?<tr><td colSpan={9} className="p-10 text-center text-slate-400">Memuat data kontrak...</td></tr>:visible.length===0?<tr><td colSpan={9} className="p-10 text-center text-slate-400">Belum ada data karyawan atau data sesuai filter.</td></tr>:visible.map(item=><tr key={item.employee.id} className="hover:bg-slate-50/70"><td className="px-4 py-3"><p className="font-semibold text-slate-800">{item.employee.npk}</p><p className="mt-0.5 text-xs text-slate-500">{item.employee.full_name}</p></td><td className="px-4 py-3 text-slate-600">{item.employee.departments?.[0]?.name||"—"}</td><td className="px-4 py-3 text-slate-600">{item.employee.positions?.[0]?.name||"—"}</td><td className="px-4 py-3">{item.current?.contract_type||"—"}</td><td className="px-4 py-3 text-slate-600">{item.current?.contract_number||"—"}</td><td className="whitespace-nowrap px-4 py-3 text-slate-600">{dateLabel(item.current?.start_date||null)}</td><td className="whitespace-nowrap px-4 py-3 text-slate-600">{dateLabel(item.end||null)}</td><td className="px-4 py-3"><span className={"rounded-full px-2.5 py-1 text-xs font-semibold "+(item.status==="AKTIF"||item.status==="TANPA BATAS"?"bg-emerald-50 text-emerald-700":item.status==="SEGERA BERAKHIR"?"bg-amber-50 text-amber-700":item.status==="BERAKHIR"?"bg-rose-50 text-rose-700":"bg-slate-100 text-slate-600")}>{item.status}</span></td><td className="px-4 py-3 text-right"><div className="inline-flex gap-1.5"><button onClick={()=>beginRenewal(item.employee.id)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs font-semibold text-white"><Plus size={13}/> Perbarui</button><button onClick={()=>setHistory(item.employee)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600"><History size={13}/> Riwayat</button></div></td></tr>)}
+   </tbody></table></div>
+  </section>
+  {modal&&<div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><div className="my-6 w-full max-w-2xl rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">Perbarui Kontrak Kerja</h2><p className="mt-1 text-xs text-slate-500">Pembaruan membuat catatan baru dan mempertahankan kontrak sebelumnya.</p></div><button onClick={()=>setModal(false)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X size={18}/></button></div><div className="grid gap-4 p-5 sm:grid-cols-2">
+   <label className={label}>Karyawan *<select value={draft.employee_id} onChange={e=>setDraft({...draft,employee_id:e.target.value})} className={field}><option value="">Pilih karyawan</option>{employees.filter(e=>e.employment_status==="ACTIVE").map(e=><option key={e.id} value={e.id}>{e.npk} · {e.full_name}</option>)}</select></label>
+   <label className={label}>Jenis kontrak *<select value={draft.contract_type} onChange={e=>setDraft({...draft,contract_type:e.target.value})} className={field}><option value="PKWT">PKWT</option><option value="PKWTT">PKWTT</option><option value="PROBATION">Probation</option><option value="OTHER">Lainnya</option></select></label>
+   <label className={label}>Nomor kontrak<input value={draft.contract_number} onChange={e=>setDraft({...draft,contract_number:e.target.value})} className={field} placeholder="Nomor dokumen kontrak"/></label>
+   <label className={label}>Tanggal mulai *<input type="date" value={draft.start_date} onChange={e=>setDraft({...draft,start_date:e.target.value})} className={field}/></label>
+   <label className={label}>Tanggal berakhir<input type="date" value={draft.end_date} onChange={e=>setDraft({...draft,end_date:e.target.value})} className={field}/></label>
+   <label className={label+" sm:col-span-2"}>Catatan<textarea rows={3} value={draft.notes} onChange={e=>setDraft({...draft,notes:e.target.value})} className="mt-1.5 w-full rounded-xl border border-slate-200 p-3 text-sm outline-none focus:border-emerald-500" placeholder="Contoh: Perpanjangan kontrak sesuai addendum nomor ..."/></label>
+   {error&&<div className="sm:col-span-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
+  </div><div className="flex flex-col-reverse gap-2 border-t border-slate-100 px-5 py-4 sm:flex-row sm:justify-end"><button onClick={()=>setModal(false)} className="h-10 rounded-xl border border-slate-200 px-4 text-sm font-medium text-slate-600">Batal</button><button onClick={()=>void save()} disabled={saving} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#176044] px-5 text-sm font-semibold text-white disabled:opacity-50"><Save size={15}/>{saving?"Menyimpan...":"Simpan Kontrak"}</button></div></div></div>}
+  {history&&<div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><div className="my-6 w-full max-w-2xl rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">Riwayat Kontrak</h2><p className="mt-1 text-xs text-slate-500">{history.npk} · {history.full_name}</p></div><button onClick={()=>setHistory(null)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X size={18}/></button></div><div className="max-h-[65vh] overflow-y-auto p-5"><div className="space-y-3">{contracts.filter(c=>c.employee_id===history.id).sort((a,b)=>b.start_date.localeCompare(a.start_date)).map(c=><article key={c.id} className="rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-semibold text-slate-800">{c.contract_type} {c.contract_number||""}</p><p className="mt-1 text-xs text-slate-500">{dateLabel(c.start_date)} — {dateLabel(c.end_date)}</p></div><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">{c.status}</span></div>{c.notes&&<p className="mt-2 text-sm text-slate-600">{c.notes}</p>}</article>)}{contracts.filter(c=>c.employee_id===history.id).length===0&&<p className="text-sm text-slate-500">Belum ada riwayat kontrak tercatat.</p>}</div></div><div className="border-t border-slate-100 px-5 py-4 text-right"><button onClick={()=>setHistory(null)} className="h-10 rounded-xl border border-slate-200 px-4 text-sm">Tutup</button></div></div></div>}
+ </div>;
+}
