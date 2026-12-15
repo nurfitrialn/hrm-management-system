@@ -44,6 +44,8 @@ export default function ContractDocumentSettingsPage() {
   const [letterheadFile,setLetterheadFile] = useState<File|null>(null);
   const [brandImageUrl,setBrandImageUrl] = useState("");
   const [letterheadImageUrl,setLetterheadImageUrl] = useState("");
+  const [brandImagePath,setBrandImagePath] = useState("");
+  const [letterheadImagePath,setLetterheadImagePath] = useState("");
   const [archiveRows,setArchiveRows] = useState<Array<{id:string;employeeName:string;npk:string;contractNumber:string;contractType:string;startDate:string;endDate:string|null;documentPath:string;createdAt:string}>>([]);
   const [archiveLoading,setArchiveLoading] = useState(false);
   const [archiveSearch,setArchiveSearch] = useState("");
@@ -70,8 +72,16 @@ export default function ContractDocumentSettingsPage() {
         const stored = (data?.settings as Record<string,unknown>|null)?.contractDocument as Partial<ContractSettings>|undefined;
         const settingsObject=(data?.settings as Record<string,unknown>|null)||{};
         const savedBody = settingsObject.contractTemplateBody;
-        if(alive && typeof settingsObject.contractBrandImageUrl==="string") setBrandImageUrl(settingsObject.contractBrandImageUrl);
-        if(alive && typeof settingsObject.contractLetterheadImageUrl==="string") setLetterheadImageUrl(settingsObject.contractLetterheadImageUrl);
+        if(alive && typeof settingsObject.contractBrandImagePath==="string") {
+          setBrandImagePath(settingsObject.contractBrandImagePath);
+          const {data:signed}=await db.storage.from("employee-contracts").createSignedUrl(settingsObject.contractBrandImagePath,60*60);
+          if(signed?.signedUrl) setBrandImageUrl(signed.signedUrl);
+        }
+        if(alive && typeof settingsObject.contractLetterheadImagePath==="string") {
+          setLetterheadImagePath(settingsObject.contractLetterheadImagePath);
+          const {data:signed}=await db.storage.from("employee-contracts").createSignedUrl(settingsObject.contractLetterheadImagePath,60*60);
+          if(signed?.signedUrl) setLetterheadImageUrl(signed.signedUrl);
+        }
         if(alive && stored) setSettings({...defaults,...stored});
         if(alive && typeof savedBody==="string") { setTemplateBody(savedBody); setTemplateSaved(true); }
       } catch(e) {
@@ -101,6 +111,24 @@ export default function ContractDocumentSettingsPage() {
     return source.replace(/{{\s*([a-z_]+)\s*}}/g,(_,key:string)=>data[key]??"["+key.toUpperCase()+"]");
   }
 
+  function insertTemplateToken(token:string) {
+    setTemplateBody(value=>value+(value&&!value.endsWith("\\n")?"\\n":"")+token+"\\n");
+    setMessage(token+" ditambahkan ke naskah.");
+  }
+
+  function renderTemplateHtml(source:string) {
+    const escaped=renderTemplate(source,sampleData)
+      .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+      .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+    const logo=brandImageUrl ? '<img src="'+brandImageUrl+'" alt="Logo perusahaan" style="display:block;max-height:90px;max-width:180px;object-fit:contain;margin:8px auto" />' : '<span style="color:#94a3b8">[LOGO BELUM DIUNGGAH]</span>';
+    const letterhead=letterheadImageUrl ? '<img src="'+letterheadImageUrl+'" alt="Kepala surat" style="display:block;width:100%;max-height:150px;object-fit:contain;margin:0 auto 12px" />' : '<span style="color:#94a3b8">[KEPALA SURAT BELUM DIUNGGAH]</span>';
+    return escaped
+      .replace(/\\{\\{logo_perusahaan\\}\\}/gi,logo)
+      .replace(/\\{\\{kepala_surat\\}\\}/gi,letterhead)
+      .replace(/\\n/g,"<br/>")
+      .replace(/&lt;img/g,"<img").replace(/\\/>/g,"/>");
+  }
+
   async function uploadBrandAsset(kind:"logo"|"letterhead") {
     const selected=kind==="logo"?brandFile:letterheadFile;
     if(!selected) throw new Error("Pilih gambar terlebih dahulu.");
@@ -125,8 +153,8 @@ export default function ContractDocumentSettingsPage() {
     if(writeError) throw writeError;
     const {data:signed,error:signedError}=await db.storage.from("employee-contracts").createSignedUrl(path,60*60*24*7);
     if(signedError) throw signedError;
-    if(kind==="logo"){setBrandImageUrl(signed.signedUrl);setBrandFile(null);}
-    else {setLetterheadImageUrl(signed.signedUrl);setLetterheadFile(null);}
+    if(kind==="logo"){setBrandImageUrl(signed.signedUrl);setBrandImagePath(path);setBrandFile(null);}
+    else {setLetterheadImageUrl(signed.signedUrl);setLetterheadImagePath(path);setLetterheadFile(null);}
     setMessage(kind==="logo"?"Logo perusahaan berhasil diunggah.":"Gambar kepala surat berhasil diunggah.");
   }
 
@@ -239,7 +267,13 @@ export default function ContractDocumentSettingsPage() {
     <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="mb-4 flex items-start gap-3"><span className="rounded-xl bg-emerald-50 p-3 text-emerald-700"><FileText size={20}/></span><div><h2 className="font-semibold text-slate-900">Editor template kontrak kerja</h2><p className="mt-1 text-xs leading-5 text-slate-500">Buat dan ubah naskah kontrak langsung di sistem. Sisipkan placeholder agar data karyawan dan masa kontrak dapat diisi otomatis saat dokumen dibuat.</p></div></div>
       <div className="mb-3 flex flex-wrap gap-2">
-        {["{{nomor_kontrak}}","{{nama_karyawan}}","{{tempat_lahir}}","{{tanggal_lahir}}","{{nik}}","{{alamat}}","{{jenis_kontrak}}","{{jangka_waktu}}","{{mulai_tanggal}}","{{berakhir_tanggal}}","{{project}}"].map(token=><button key={token} type="button" onClick={()=>setTemplateBody(v=>v+(v && !v.endsWith("\n")?"\n":"")+token)} className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-700 hover:bg-emerald-50">{token}</button>)}
+        {["{{nomor_kontrak}}","{{nama_karyawan}}","{{tempat_lahir}}","{{tanggal_lahir}}","{{nik}}","{{alamat}}","{{jenis_kontrak}}","{{jangka_waktu}}","{{mulai_tanggal}}","{{berakhir_tanggal}}","{{project}}"].map(token=><button key={token} type="button" onClick={()=>insertTemplateToken(token)} className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-700 hover:bg-emerald-50">{token}</button>)}
+      </div>
+      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-3">
+        <span className="mr-1 text-xs font-semibold text-emerald-900">Sisipkan gambar:</span>
+        <button type="button" onClick={()=>insertTemplateToken("{{logo_perusahaan}}")} className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-mono text-emerald-800">+ {{logo_perusahaan}}</button>
+        <button type="button" onClick={()=>insertTemplateToken("{{kepala_surat}}")} className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-mono text-emerald-800">+ {{kepala_surat}}</button>
+        <span className="text-xs text-slate-500">Klik untuk menempatkan gambar pada naskah.</span>
       </div>
       <label className={label}>Naskah template<textarea value={templateBody} onChange={e=>setTemplateBody(e.target.value)} rows={22} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white p-4 font-mono text-sm leading-6 text-slate-800 outline-none focus:border-emerald-500" placeholder="Tuliskan isi perjanjian kerja di sini..."/></label>
       <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -247,7 +281,7 @@ export default function ContractDocumentSettingsPage() {
         <button onClick={()=>setShowTemplatePreview(v=>!v)} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-4 text-sm text-slate-700"><FileText size={15}/>{showTemplatePreview?"Tutup pratinjau":"Pratinjau"}</button>
         {templateSaved&&<span className="text-xs text-emerald-700">Naskah tersimpan</span>}
       </div>
-      {showTemplatePreview&&<div className="mt-4 rounded-xl border border-slate-200 bg-white p-5"><p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Contoh pratinjau (data ilustrasi)</p><div className="whitespace-pre-wrap text-sm leading-7 text-slate-800">{renderTemplate(templateBody,sampleData)}</div></div>}
+      {showTemplatePreview&&<div className="mt-4 rounded-xl border border-slate-200 bg-white p-5"><p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Contoh pratinjau (data ilustrasi)</p><div className="whitespace-pre-wrap text-sm leading-7 text-slate-800"><span dangerouslySetInnerHTML={{__html:renderTemplateHtml(templateBody)}} /></div></div>}
     </section>
     <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 className="font-semibold text-slate-900">Format nomor kontrak</h2><p className="mt-1 text-xs leading-5 text-slate-500">Atur awalan, urutan, bulan Romawi, tahun, dan akhiran nomor dokumen. Perubahan berlaku untuk nomor baru setelah diterapkan.</p>
