@@ -117,18 +117,13 @@ export default function ContractDocumentSettingsPage() {
   }
 
   function renderTemplateHtml(source:string) {
-    const escaped=renderTemplate(source,sampleData)
-      .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
-      .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
-    const logo=brandImageUrl ? '<img src="'+brandImageUrl+'" alt="Logo perusahaan" style="display:block;max-height:90px;max-width:180px;object-fit:contain;margin:8px auto" />' : '<span style="color:#94a3b8">[LOGO BELUM DIUNGGAH]</span>';
-    const letterhead=letterheadImageUrl ? '<img src="'+letterheadImageUrl+'" alt="Kepala surat" style="display:block;width:100%;max-height:150px;object-fit:contain;margin:0 auto 12px" />' : '<span style="color:#94a3b8">[KEPALA SURAT BELUM DIUNGGAH]</span>';
-    return escaped
-      .replace(/\\{\\{logo_perusahaan\\}\\}/gi,logo)
-      .replace(/\\{\\{kepala_surat\\}\\}/gi,letterhead)
-      .replace(/\\n/g,"<br/>")
-      .replace(/&lt;(img|span)\\b/g,"<$1")
-      .replace(/&lt;\\/span&gt;/g,"</span>")
-      .replace(/\\/&gt;/g,"/>");
+    const raw=renderTemplate(source,sampleData);
+    const escapeHtml=(value:string)=>value.replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]||char));
+    const imageTokens:Record<string,string>={
+      logo_perusahaan: brandImageUrl ? '<img src="'+escapeHtml(brandImageUrl)+'" alt="Logo perusahaan" style="display:block;max-height:90px;max-width:180px;object-fit:contain;margin:8px auto" />' : '<span style="color:#94a3b8">[LOGO BELUM DIUNGGAH]</span>',
+      kepala_surat: letterheadImageUrl ? '<img src="'+escapeHtml(letterheadImageUrl)+'" alt="Kepala surat" style="display:block;width:100%;max-height:150px;object-fit:contain;margin:0 auto 12px" />' : '<span style="color:#94a3b8">[KEPALA SURAT BELUM DIUNGGAH]</span>'
+    };
+    return raw.replace(/{{\s*(logo_perusahaan|kepala_surat)\s*}}/gi,(_,key:string)=>imageTokens[key.toLowerCase()]||"");
   }
 
   async function uploadBrandAsset(kind:"logo"|"letterhead") {
