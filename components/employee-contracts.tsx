@@ -100,6 +100,28 @@ export function EmployeeContracts(){
    window.open(data.signedUrl,"_blank","noopener,noreferrer");
   }catch(e){setError(e instanceof Error?e.message:"Dokumen kontrak gagal dibuka.");}
  }
+ async function deleteContractDocument(contract:Contract){
+  if(!contract.document_path)return;
+  const confirmed=window.confirm("Hapus dokumen kontrak ini secara permanen? Catatan kontrak dan riwayatnya tetap dipertahankan.");
+  if(!confirmed)return;
+  setSaving(true);setError("");setNotice("");
+  try{
+   const db=createClient();
+   const {data:{user},error:authError}=await db.auth.getUser();
+   if(authError)throw authError;
+   if(!user)throw new Error("Sesi login berakhir.");
+   const {data:profile,error:profileError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();
+   if(profileError)throw profileError;
+   if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Akses ditolak. Hanya Super Admin atau HRD yang dapat menghapus dokumen.");
+   const {error:removeError}=await db.storage.from("employee-contracts").remove([contract.document_path]);
+   if(removeError)throw removeError;
+   const {error:updateError}=await db.from("employee_contracts").update({document_path:null}).eq("id",contract.id);
+   if(updateError)throw new Error("File sudah terhapus, tetapi referensi database gagal diperbarui: "+updateError.message);
+   setContracts(current=>current.map(item=>item.id===contract.id?{...item,document_path:null}:item));
+   setNotice("Dokumen kontrak berhasil dihapus. Riwayat kontrak tetap tersimpan.");
+  }catch(e){setError(e instanceof Error?e.message:"Dokumen kontrak gagal dihapus.");}
+  finally{setSaving(false);}
+ }
  async function save(){
   if(!draft.employee_id||!draft.start_date){setError("Karyawan dan tanggal mulai kontrak wajib diisi.");return;}
   if(draft.end_date&&draft.end_date<draft.start_date){setError("Tanggal akhir kontrak tidak boleh sebelum tanggal mulai.");return;}
@@ -186,6 +208,6 @@ export function EmployeeContracts(){
    <label className={label+" sm:col-span-2"}>Catatan<textarea rows={3} value={draft.notes} onChange={e=>setDraft({...draft,notes:e.target.value})} className="mt-1.5 w-full rounded-xl border border-slate-200 p-3 text-sm outline-none focus:border-emerald-500" placeholder="Contoh: Perpanjangan kontrak sesuai addendum nomor ..."/></label>
    {error&&<div className="sm:col-span-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
   </div><div className="flex flex-col-reverse gap-2 border-t border-slate-100 px-5 py-4 sm:flex-row sm:justify-end"><button onClick={()=>setModal(false)} className="h-10 rounded-xl border border-slate-200 px-4 text-sm font-medium text-slate-600">Batal</button><button onClick={()=>void save()} disabled={saving} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#176044] px-5 text-sm font-semibold text-white disabled:opacity-50"><Save size={15}/>{uploading?"Mengunggah dokumen...":saving?"Menyimpan...":"Simpan Kontrak"}</button></div></div></div>}
-  {history&&<div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><div className="my-6 w-full max-w-2xl rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">Riwayat Kontrak</h2><p className="mt-1 text-xs text-slate-500">{history.npk} · {history.full_name}</p></div><button onClick={()=>setHistory(null)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X size={18}/></button></div><div className="max-h-[65vh] overflow-y-auto p-5"><div className="space-y-3">{contracts.filter(c=>c.employee_id===history.id).sort((a,b)=>b.start_date.localeCompare(a.start_date)).map(c=><article key={c.id} className="rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-semibold text-slate-800">{contractTypeLabel(c.contract_type)} {c.contract_number||""}</p><p className="mt-1 text-xs text-slate-500">{dateLabel(c.start_date)} — {dateLabel(c.end_date)}</p></div><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">{c.status}</span></div>{c.notes&&<p className="mt-2 text-sm text-slate-600">{c.notes}</p>}{c.document_path&&<button onClick={()=>void openContractDocument(c)} className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700"><ExternalLink size={13}/> Buka dokumen</button>}</article>)}{contracts.filter(c=>c.employee_id===history.id).length===0&&<p className="text-sm text-slate-500">Belum ada riwayat kontrak tercatat.</p>}</div></div><div className="border-t border-slate-100 px-5 py-4 text-right"><button onClick={()=>setHistory(null)} className="h-10 rounded-xl border border-slate-200 px-4 text-sm">Tutup</button></div></div></div>}
+  {history&&<div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><div className="my-6 w-full max-w-2xl rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">Riwayat Kontrak</h2><p className="mt-1 text-xs text-slate-500">{history.npk} · {history.full_name}</p></div><button onClick={()=>setHistory(null)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X size={18}/></button></div><div className="max-h-[65vh] overflow-y-auto p-5"><div className="space-y-3">{contracts.filter(c=>c.employee_id===history.id).sort((a,b)=>b.start_date.localeCompare(a.start_date)).map(c=><article key={c.id} className="rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-semibold text-slate-800">{contractTypeLabel(c.contract_type)} {c.contract_number||""}</p><p className="mt-1 text-xs text-slate-500">{dateLabel(c.start_date)} — {dateLabel(c.end_date)}</p></div><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">{c.status}</span></div>{c.notes&&<p className="mt-2 text-sm text-slate-600">{c.notes}</p>}{c.document_path&&<div className="mt-3 flex flex-wrap gap-2"><button onClick={()=>void openContractDocument(c)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700"><ExternalLink size={13}/> Buka dokumen</button><button onClick={()=>void deleteContractDocument(c)} disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-700 disabled:opacity-50"><X size={13}/> Hapus dokumen</button></div>}</article>)}{contracts.filter(c=>c.employee_id===history.id).length===0&&<p className="text-sm text-slate-500">Belum ada riwayat kontrak tercatat.</p>}</div></div><div className="border-t border-slate-100 px-5 py-4 text-right"><button onClick={()=>setHistory(null)} className="h-10 rounded-xl border border-slate-200 px-4 text-sm">Tutup</button></div></div></div>}
  </div>;
 }
