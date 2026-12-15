@@ -290,8 +290,7 @@ export function EmployeeMaster() {
         const payType=row.employment_type.toUpperCase();
         if(!["DAILY","MONTHLY"].includes(payType))issues.push("Jenis penggajian harus DAILY/MONTHLY");
         if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(row.join_date))issues.push("Tanggal masuk tidak valid");
-        if(["INACTIVE","RESIGNED","CONTRACT_ENDED"].includes(row.employment_status)&&!row.end_date)issues.push("Tanggal akhir wajib untuk status nonaktif");
-        if(row.end_date&&row.join_date&&row.end_date<row.join_date)issues.push("Tanggal akhir sebelum tanggal masuk");
+
         return {...row,npk,employment_type:payType,department_id:department?.id||null,position_id:position?.id||null,issue:issues.join("; ")};
       });
     });
