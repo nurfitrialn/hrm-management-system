@@ -268,8 +268,8 @@ export default function ContractDocumentSettingsPage() {
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-3">
         <span className="mr-1 text-xs font-semibold text-emerald-900">Sisipkan gambar:</span>
-        <button type="button" onClick={()=>insertTemplateToken("{{logo_perusahaan}}")} className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-mono text-emerald-800">+ {{logo_perusahaan}}</button>
-        <button type="button" onClick={()=>insertTemplateToken("{{kepala_surat}}")} className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-mono text-emerald-800">+ {{kepala_surat}}</button>
+        <button type="button" onClick={()=>insertTemplateToken("{{logo_perusahaan}}")} className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-mono text-emerald-800">{"+ {{logo_perusahaan}}"}</button>
+        <button type="button" onClick={()=>insertTemplateToken("{{kepala_surat}}")} className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-mono text-emerald-800">{"+ {{kepala_surat}}"}</button>
         <span className="text-xs text-slate-500">Klik untuk menempatkan gambar pada naskah.</span>
       </div>
       <label className={label}>Naskah template<textarea value={templateBody} onChange={e=>setTemplateBody(e.target.value)} rows={22} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white p-4 font-mono text-sm leading-6 text-slate-800 outline-none focus:border-emerald-500" placeholder="Tuliskan isi perjanjian kerja di sini..."/></label>
