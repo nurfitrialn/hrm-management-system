@@ -222,10 +222,6 @@ export default function HomePage() {
 
 
 
-          <section className="space-y-5">
-            <div className="flex items-center justify-between"><div><h2 className="font-semibold text-slate-900">Modul HRM</h2><p className="mt-1 text-sm text-slate-500">Pilih menu untuk membuka halaman modul.</p></div><span className="inline-flex items-center gap-1 text-xs text-slate-400"><CheckCircle2 size={14}/> Navigasi tersedia</span></div>
-            {groups.map(group=><div key={group} className="space-y-3"><h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">{group}</h3><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{modules.filter(m=>m.group===group).map(({title,description,href,icon:Icon})=><Link key={href} href={href} className="group flex gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-emerald-400 hover:shadow-md"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><Icon size={20}/></span><span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-slate-800">{title}</span><span className="mt-1 block text-xs leading-5 text-slate-500">{description}</span><span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">Buka modul <ArrowUpRight size={13}/></span></span></Link>)}</div></div>)}
-          </section>
           <p className="text-center text-xs text-slate-400">{companyName} · Human Resource Management System</p>
         </div>
       </main>
