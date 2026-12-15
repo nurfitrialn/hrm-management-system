@@ -154,7 +154,7 @@ export default function HomePage() {
           <div className="dashboard-glow-line dashboard-glow-line-one" />
           <div className="dashboard-glow-line dashboard-glow-line-two" />
         </div>
-        <header className="sticky top-0 z-20 flex min-h-[82px] items-center justify-between border-b border-slate-200/80 bg-white/95 px-5 pl-20 backdrop-blur sm:px-8 lg:px-10">
+        <header className="dashboard-header-ambient sticky top-0 z-20 flex min-h-[82px] items-center justify-between border-b border-white/70 px-5 pl-20 backdrop-blur-xl sm:px-8 lg:px-10">
           <div className="flex items-center gap-3">
             <span className="hidden h-10 w-1 rounded-full bg-gradient-to-b from-emerald-500 to-teal-400 sm:block"/>
             <div>

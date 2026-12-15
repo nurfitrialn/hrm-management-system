@@ -351,3 +351,51 @@ button, input, select, textarea { font: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .dashboard-orb, .dashboard-glow-line { animation: none !important; }
 }
+
+
+/* Subtle animated glass header for the authenticated dashboard */
+.dashboard-header-ambient {
+  isolation: isolate;
+  overflow: hidden;
+  background: linear-gradient(105deg, rgba(255,255,255,.94), rgba(248,255,252,.91) 45%, rgba(244,251,250,.94));
+  box-shadow: 0 8px 24px -22px rgba(15, 23, 42, .45);
+}
+.dashboard-header-ambient::before,
+.dashboard-header-ambient::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+}
+.dashboard-header-ambient::before {
+  inset: -80% -30%;
+  background:
+    radial-gradient(ellipse at 18% 50%, rgba(16,185,129,.16), transparent 28%),
+    radial-gradient(ellipse at 76% 45%, rgba(45,212,191,.15), transparent 25%),
+    linear-gradient(110deg, transparent 36%, rgba(255,255,255,.78) 48%, transparent 59%);
+  background-size: 100% 100%, 100% 100%, 220% 100%;
+  animation: dashboard-header-shimmer 17s ease-in-out infinite alternate;
+}
+.dashboard-header-ambient::after {
+  left: 0; right: 0; bottom: 0; height: 2px;
+  background: linear-gradient(90deg, rgba(16,185,129,.08), rgba(16,185,129,.5), rgba(45,212,191,.28), rgba(16,185,129,.08));
+  background-size: 220% 100%;
+  animation: dashboard-header-line 11s linear infinite;
+  opacity: .75;
+}
+.dashboard-header-ambient > * {
+  position: relative;
+  z-index: 1;
+}
+@keyframes dashboard-header-shimmer {
+  0% { background-position: 0 0, 100% 0, 0 0; transform: translateX(-2%); }
+  100% { background-position: 12% 0, 88% 0, 100% 0; transform: translateX(2%); }
+}
+@keyframes dashboard-header-line {
+  from { background-position: 0 0; }
+  to { background-position: 220% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-header-ambient::before,
+  .dashboard-header-ambient::after { animation: none !important; }
+}
