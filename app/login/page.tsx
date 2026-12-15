@@ -110,7 +110,7 @@ function LoginContent() {
     }
   }
 
-  const heading = mode === "login" ? "Masuk ke akun" : mode === "verify" ? "Verifikasi email" : "Lupa password";
+  const heading = mode === "login" ? "Sign In" : mode === "verify" ? "Verifikasi email" : "Lupa password";
   const description = mode === "login"
     ? "Masuk menggunakan akun yang telah dibuat oleh administrator."
     : mode === "verify"
@@ -238,7 +238,7 @@ function LoginContent() {
           <div className="mb-8">
             <p className="text-xs font-semibold tracking-[0.16em] text-emerald-700">ACCOUNT ACCESS</p>
             <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">{heading}</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-500">{description}</p>
+            {mode !== "login" && <p className="mt-2 text-sm leading-6 text-slate-500">{description}</p>}
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-5">
@@ -268,7 +268,7 @@ function LoginContent() {
             {notice && <div role="status" className="flex gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800"><CheckCircle2 size={18} className="mt-0.5 shrink-0"/><span>{notice}</span></div>}
 
             <button disabled={busy} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#176044] px-5 text-sm font-semibold text-white shadow-lg shadow-emerald-900/10 transition hover:bg-[#124d37] disabled:cursor-not-allowed disabled:opacity-60">
-              {busy ? "Memproses..." : mode === "login" ? "Masuk ke sistem" : mode === "verify" ? "Kirim ulang verifikasi" : "Kirim tautan reset password"}
+              {busy ? "Memproses..." : mode === "login" ? "MASUK" : mode === "verify" ? "Kirim ulang verifikasi" : "Kirim tautan reset password"}
               {!busy && (mode === "verify" ? <RefreshCw size={16}/> : mode === "forgot" ? <KeyRound size={16}/> : <ArrowRight size={17}/>)}
             </button>
           </form>
@@ -284,7 +284,7 @@ function LoginContent() {
             )}
           </div>
 
-          <p className="mt-8 text-center text-xs leading-5 text-slate-400">Akses terbatas untuk pengguna yang telah diotorisasi. Hubungi administrator jika Anda belum memiliki akun.</p>
+          
         </div>
       </section>
     </main>
