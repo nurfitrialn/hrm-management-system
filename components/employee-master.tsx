@@ -46,6 +46,7 @@ export function EmployeeMaster() {
   const [importMessage,setImportMessage]=useState("");
   const [importTab,setImportTab]=useState<"preview"|"needs_fix">("preview");
   const [excelMenuOpen,setExcelMenuOpen]=useState(false);
+  const [employeeTab,setEmployeeTab]=useState<"main"|"identity">("main");
   async function load() {
     setLoading(true);setError("");setNotice("");
     try {
@@ -339,12 +340,54 @@ export function EmployeeMaster() {
     {error&&<div role="alert" className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><AlertCircle size={18} className="mt-0.5 shrink-0"/><div><p className="font-semibold">Data belum dapat ditampilkan</p><p className="mt-1 leading-6">{error}</p></div></div>}
     {notice&&!modal&&<div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 size={16}/>{notice}</div>}
 
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="flex flex-col justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center"><div><h2 className="font-semibold text-slate-900">Daftar Karyawan</h2><p className="mt-1 text-xs text-slate-500">Menampilkan {filtered.length} dari {rows.length} data</p></div><div className="flex items-center gap-3"><label className="flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" checked={filtered.length>0&&filtered.every(r=>selectedIds.includes(r.id))} onChange={e=>selectVisible(e.target.checked)}/> Pilih semua</label><button onClick={()=>void deleteSelected()} disabled={!selectedIds.length||saving} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-medium text-rose-700 disabled:opacity-40"><Trash2 size={14} className="mr-1 inline"/> Hapus ({selectedIds.length})</button><FileSpreadsheet size={19} className="text-slate-400"/></div></div><div className="overflow-x-auto">
+    <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex gap-2 border-b border-slate-100 px-5 pt-4">
+        <button onClick={()=>setEmployeeTab("main")} className={"rounded-t-lg border-b-2 px-4 py-3 text-sm font-semibold "+(employeeTab==="main"?"border-emerald-700 text-emerald-800":"border-transparent text-slate-500 hover:text-slate-800")}>Data Utama</button>
+        <button onClick={()=>setEmployeeTab("identity")} className={"rounded-t-lg border-b-2 px-4 py-3 text-sm font-semibold "+(employeeTab==="identity"?"border-emerald-700 text-emerald-800":"border-transparent text-slate-500 hover:text-slate-800")}>Data Identitas</button>
+      </div>
+      {employeeTab==="main"?<>
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="flex flex-col justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center"><div><h2 className="font-semibold text-slate-900">Daftar Karyawan</h2><p className="mt-1 text-xs text-slate-500">Menampilkan {filtered.length} dari {rows.length} data</p></div><div className="flex items-center gap-3"><label className="flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" checked={filtered.length>0&&filtered.every(r=>selectedIds.includes(r.id))} onChange={e=>selectVisible(e.target.checked)}/> Pilih semua</label><button onClick={()=>void deleteSelected()} disabled={!selectedIds.length||saving} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-medium text-rose-700 disabled:opacity-40"><Trash2 size={14} className="mr-1 inline"/> Hapus ({selectedIds.length})</button><FileSpreadsheet size={19} className="text-slate-400"/></div></div><div className="overflow-x-auto">
       <table className="w-full min-w-[1150px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3 font-semibold"><input type="checkbox" aria-label="Pilih semua karyawan" checked={filtered.length>0&&filtered.every(r=>selectedIds.includes(r.id))} onChange={e=>selectVisible(e.target.checked)}/></th><th className="px-4 py-3 font-semibold">NPK</th><th className="px-4 py-3 font-semibold">Nama Karyawan</th><th className="px-4 py-3 font-semibold">Departemen</th><th className="px-4 py-3 font-semibold">Jabatan</th><th className="px-4 py-3 font-semibold">Penempatan</th><th className="px-4 py-3 font-semibold">Jenis Penggajian</th><th className="px-4 py-3 font-semibold">Tanggal Masuk</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 text-right font-semibold">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">
         {loading?<tr><td colSpan={9} className="px-4 py-12 text-center text-slate-500">Memuat data karyawan...</td></tr>:filtered.length===0?<tr><td colSpan={9} className="px-4 py-12 text-center text-slate-500">{error?"Tidak ada data yang dapat ditampilkan.":"Belum ada data karyawan atau tidak ada hasil pencarian."}</td></tr>:filtered.map(row=><tr key={row.id} className="hover:bg-slate-50"><td className="px-4 py-3"><input type="checkbox" checked={selectedIds.includes(row.id)} onChange={e=>toggleSelected(row.id,e.target.checked)} aria-label={"Pilih "+row.full_name}/></td><td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-800">{row.npk}</td><td className="px-4 py-3"><p className="font-medium text-slate-800">{row.full_name}</p><p className="mt-0.5 text-xs text-slate-400">{row.email||row.phone||"—"}</p></td><td className="px-4 py-3 text-slate-600">{relationName(row.departments)||"—"}</td><td className="px-4 py-3 text-slate-600">{relationName(row.positions)||"—"}</td><td className="px-4 py-3 text-slate-600">{row.placement||"—"}</td><td className="px-4 py-3 text-slate-600">{row.employment_type==="DAILY"?"Harian":row.employment_type==="MONTHLY"?"Bulanan":row.employment_type||"—"}</td><td className="whitespace-nowrap px-4 py-3 text-slate-600">{row.join_date?new Date(row.join_date+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"2-digit",year:"numeric"}).replace(/\//g,"-"):"—"}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${row.employment_status==="ACTIVE"?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-600"}`}>{statusLabels[row.employment_status]}</span></td><td className="px-4 py-3 text-right"><button onClick={()=>openEdit(row)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-emerald-300 hover:text-emerald-700"><Pencil size={13}/> Edit</button></td></tr>)}
       </tbody></table>
     </div></div>
 
+      </>:<div className="overflow-hidden">
+        <div className="flex flex-col justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center">
+          <div><h2 className="font-semibold text-slate-900">Data Identitas Karyawan</h2><p className="mt-1 text-xs text-slate-500">Informasi NIK dan alamat lengkap karyawan. Perubahan disimpan ke master data karyawan yang sama.</p></div>
+          <span className="text-xs text-slate-500">{filtered.length} karyawan</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1250px] text-left text-sm">
+            <thead className="bg-slate-50 text-xs text-slate-500"><tr>
+              <th className="px-4 py-3 font-semibold">NPK</th>
+              <th className="px-4 py-3 font-semibold">Nama Karyawan</th>
+              <th className="px-4 py-3 font-semibold">NIK</th>
+              <th className="px-4 py-3 font-semibold">Alamat</th>
+              <th className="px-4 py-3 font-semibold">Kelurahan/Desa</th>
+              <th className="px-4 py-3 font-semibold">Kecamatan</th>
+              <th className="px-4 py-3 font-semibold">Kabupaten/Kota</th>
+              <th className="px-4 py-3 font-semibold">Provinsi</th>
+              <th className="px-4 py-3 text-right font-semibold">Aksi</th>
+            </tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading?<tr><td colSpan={9} className="px-4 py-12 text-center text-slate-500">Memuat data identitas...</td></tr>:filtered.length===0?<tr><td colSpan={9} className="px-4 py-12 text-center text-slate-500">Tidak ada data karyawan.</td></tr>:filtered.map(row=><tr key={row.id} className="hover:bg-slate-50">
+                <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-800">{row.npk}</td>
+                <td className="px-4 py-3 font-medium text-slate-800">{row.full_name}</td>
+                <td className="px-4 py-3 text-slate-600">{row.nik||"—"}</td>
+                <td className="max-w-64 px-4 py-3 text-slate-600">{row.address||"—"}</td>
+                <td className="px-4 py-3 text-slate-600">{row.kelurahan||"—"}</td>
+                <td className="px-4 py-3 text-slate-600">{row.kecamatan||"—"}</td>
+                <td className="px-4 py-3 text-slate-600">{row.kabupaten_kota||"—"}</td>
+                <td className="px-4 py-3 text-slate-600">{row.provinsi||"—"}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-right"><button onClick={()=>openEdit(row)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-emerald-300 hover:text-emerald-700"><Pencil size={13}/> Edit Identitas</button></td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>
+        <div className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">Gunakan tombol Edit Identitas untuk melengkapi atau memperbarui NIK dan alamat. Data tidak dibuat pada tabel terpisah.</div>
+      </div>}
+    </div>
     {modal&&<div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><div className="my-6 w-full max-w-3xl rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">{editingId?"Edit Karyawan":"Tambah Karyawan"}</h2><p className="mt-1 text-xs text-slate-500">Lengkapi informasi dasar karyawan.</p></div><button onClick={()=>setModal(false)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X size={18}/></button></div><div className="grid gap-4 p-5 sm:grid-cols-2">
       <label className={label}>NPK *<input value={draft.npk} onChange={e=>setDraft({...draft,npk:e.target.value})} className={field} placeholder="Contoh: APP001" disabled={!!editingId}/></label>
       <label className={label}>Nama lengkap *<input value={draft.full_name} onChange={e=>setDraft({...draft,full_name:e.target.value})} className={field} placeholder="Nama sesuai identitas"/></label>
