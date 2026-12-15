@@ -18,6 +18,7 @@ const groups = [
     { label: "Data Karyawan", href: "/employees", icon: Users },
     { label: "Kontrak Kerja", href: "/contracts", icon: FileClock },
     { label: "Pembuatan Dokumen", href: "/documents", icon: FileText },
+    { label: "Pembuatan Dokumen", href: "/documents", icon: FileText },
     { label: "Pembuatan Dokumen", href: "/settings/contracts", icon: FileText }
   ]},
   { title: "TIME MANAGEMENT", items: [
