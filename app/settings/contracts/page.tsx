@@ -86,7 +86,7 @@ export default function ContractDocumentSettingsPage() {
   };
 
   function renderTemplate(source:string,data:Record<string,string>) {
-    return source.replace(/{{\\s*([a-z_]+)\\s*}}/g,(_,key:string)=>data[key]??"["+key.toUpperCase()+"]");
+    return source.replace(/{{\s*([a-z_]+)\s*}}/g,(_,key:string)=>data[key]??"["+key.toUpperCase()+"]");
   }
 
   async function saveTemplateBody() {
