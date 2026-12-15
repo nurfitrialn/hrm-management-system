@@ -144,17 +144,31 @@ export function EmployeeMaster() {
   }
 
   function parseImportCsv(text:string){
-    const lines=text.replace(/^\uFEFF/,"").split(/\r?\n/).filter(line=>line.trim());
+    const lines=text.replace(/^\\uFEFF/,"").split(/\\r?\\n/).filter(line=>line.trim());
     if(lines.length<2)throw new Error("File tidak memiliki baris data.");
     const delimiter=(lines[0].match(/;/g)||[]).length>(lines[0].match(/,/g)||[]).length?";":",";
     const parse=(line:string)=>{const values:string[]=[];let current="",quoted=false;for(let i=0;i<line.length;i++){const ch=line[i];if(ch==='"'){if(quoted&&line[i+1]==='"'){current+='"';i++;}else quoted=!quoted;}else if(ch===delimiter&&!quoted){values.push(current.trim());current="";}else current+=ch;}values.push(current.trim());return values;};
-    const normalize=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,"");
+    const normalize=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]/g,"");
     const headers=parse(lines[0]).map(normalize);
-    const aliases=[["npk","nomorpokok"],["namalengkap","nama","fullname"],["email"],["telepon","nomortelepon","phone"],["departemen","department"],["jabatan","position"],["jenispenggajian","employmenttype"],["status","statuskaryawan"],["tanggalmasuk","joindate"],["tanggalakhir","tanggalakhickerja","enddate"]];
-    const indexes=aliases.map(a=>headers.findIndex(h=>a.includes(h)));
-    if(indexes.slice(0,2).some(i=>i<0))throw new Error("Kolom wajib minimal: NPK dan Nama Lengkap. Unduh template untuk format lengkap.");
-    const get=(cells:string[],i:number)=>i<0?"":(cells[i]||"").trim();
-    return lines.slice(1).map((line,index)=>{const cells=parse(line);return {line:index+2,npk:get(cells,indexes[0]).toUpperCase(),full_name:get(cells,indexes[1]),email:get(cells,indexes[2]),phone:get(cells,indexes[3]),department:get(cells,indexes[4]),position:get(cells,indexes[5]),employment_type:get(cells,indexes[6]).toUpperCase(),employment_status:get(cells,indexes[7]).toUpperCase(),join_date:get(cells,indexes[8]),end_date:get(cells,indexes[9])};});
+    const aliases=[
+      ["npk","nomorpokok"],["namalengkap","nama","fullname"],["email"],
+      ["telepon","nomortelepon","phone"],["departemen","department"],["jabatan","position"],
+      ["penempatan","lokasi","area","placement"],["jenispenggajian","employmenttype"],
+      ["status","statuskaryawan"],["tanggalmasuk","joindate"]
+    ];
+    const indexes=aliases.map(alias=>headers.findIndex(header=>alias.includes(header)));
+    if(indexes.slice(0,2).some(index=>index<0))throw new Error("Kolom wajib minimal: NPK dan Nama Lengkap. Unduh template untuk format lengkap.");
+    const get=(cells:string[],index:number)=>index<0?"":(cells[index]||"").trim();
+    return lines.slice(1).map((line,index)=>{
+      const cells=parse(line);
+      return {
+        line:index+2,npk:get(cells,indexes[0]).toUpperCase(),full_name:get(cells,indexes[1]),
+        email:get(cells,indexes[2]),phone:get(cells,indexes[3]),department:get(cells,indexes[4]),
+        position:get(cells,indexes[5]),placement:get(cells,indexes[6]),
+        employment_type:get(cells,indexes[7]).toUpperCase(),employment_status:get(cells,indexes[8]).toUpperCase(),
+        join_date:get(cells,indexes[9])
+      };
+    });
   }
   async function downloadImportTemplate(){
     const XLSX=await import("xlsx");
