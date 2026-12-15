@@ -116,7 +116,7 @@ export default function ContractDocumentSettingsPage() {
   }
 
   function insertTemplateToken(token:string) {
-    setTemplateBody(value=>value+(value&&!value.endsWith("\\n")?"\\n":"")+token+"\\n");
+    setTemplateBody(value=>value+(value&&!value.endsWith("\n")?"\n":"")+token+"\n");
     setMessage(token+" ditambahkan ke naskah.");
   }
 
