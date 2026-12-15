@@ -60,7 +60,7 @@ export function EmployeeContracts(){
   const current=rows.find(c=>c.status==="ACTIVE")||(!rows.length&&employee.end_date?{id:"legacy",employee_id:employee.id,contract_number:null,contract_type:"OTHER",start_date:employee.join_date,end_date:employee.end_date,notes:"Tanggal akhir berasal dari Master Data Karyawan; belum ada arsip kontrak terverifikasi.",document_path:null,status:"ACTIVE" as const,created_at:""}:null);
   const end=current?.end_date||employee.end_date;
   const days=end?Math.ceil((new Date(end+"T00:00:00").getTime()-new Date(today()+"T00:00:00").getTime())/86400000):null;
-  const status=current?.status==="ACTIVE"?(days===null?"TANPA BATAS":days<0?"BERAKHIR":days<=90?"SEGERA BERAKHIR":"AKTIF"):end?(days!==null&&days<0?"BERAKHIR":"BELUM DICATAT"):"BELUM DICATAT";
+  const status=current?(days===null?"TANPA BATAS":days<0?"BERAKHIR":days<=90?"SEGERA BERAKHIR":"AKTIF"):end?(days!==null&&days<0?"BERAKHIR":"BELUM DICATAT"):"BELUM DICATAT";
   return {employee,rows,current,end,days,status};
  }),[employees,contracts]);
  const visible=enriched.filter(item=>{
