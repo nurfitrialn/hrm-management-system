@@ -222,7 +222,7 @@ export default function HomePage() {
 
 
 
-          <p className="text-center text-xs text-slate-400">{companyName} · Human Resource Management System</p>
+
         </div>
       </main>
     </div>
