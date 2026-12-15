@@ -27,6 +27,7 @@ create table if not exists public.employees (
   full_name text not null,
   email text,
   phone text,
+  placement text,
   department_id uuid references public.departments(id),
   position_id uuid references public.positions(id),
   employment_type text,

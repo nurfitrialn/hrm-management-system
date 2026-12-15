@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 
 type Employee = {
-  id: string; npk: string; full_name: string; email: string | null; phone: string | null;
+  id: string; npk: string; full_name: string; email: string | null; phone: string | null; placement: string | null;
   department_id: string | null; position_id: string | null; employment_type: string | null;
   employment_status: "ACTIVE"|"INACTIVE"|"RESIGNED"|"CONTRACT_ENDED";
   join_date: string; end_date: string | null;
@@ -16,13 +16,13 @@ type Employee = {
 };
 type Lookup = { id: string; name: string };
 type PositionLookup=Lookup & { employee_group?:string; workdays_per_week?:number; effective_minutes_per_day?:number; saturday_effective_minutes?:number; break_minutes?:number; default_employment_type?:"DAILY"|"MONTHLY" };
-type ImportRow={line:number;npk:string;full_name:string;email:string;phone:string;department:string;position:string;employment_type:string;employment_status:Employee["employment_status"];join_date:string;end_date:string;department_id:string|null;position_id:string|null;issue:string};
+type ImportRow={line:number;npk:string;full_name:string;email:string;phone:string;department:string;position:string;placement:string;employment_type:string;employment_status:Employee["employment_status"];join_date:string;department_id:string|null;position_id:string|null;issue:string};
 type Draft = {
-  npk:string; full_name:string; email:string; phone:string; department_id:string;
+  npk:string; full_name:string; email:string; phone:string; placement:string; department_id:string;
   position_id:string; employment_type:string; employment_status:Employee["employment_status"];
   join_date:string; end_date:string;
 };
-const emptyDraft=():Draft=>({npk:"",full_name:"",email:"",phone:"",department_id:"",position_id:"",employment_type:"DAILY",employment_status:"ACTIVE",join_date:new Date().toISOString().slice(0,10),end_date:""});
+const emptyDraft=():Draft=>({npk:"",full_name:"",email:"",phone:"",placement:"",department_id:"",position_id:"",employment_type:"DAILY",employment_status:"ACTIVE",join_date:new Date().toISOString().slice(0,10),end_date:""});
 const statusLabels:Record<Employee["employment_status"],string>={ACTIVE:"Aktif",INACTIVE:"Tidak Aktif",RESIGNED:"Resign",CONTRACT_ENDED:"Kontrak Berakhir"};
 
 export function EmployeeMaster() {
@@ -56,7 +56,7 @@ export function EmployeeMaster() {
       if(profileError) throw profileError;
       if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role)){setRows([]);setError("Akses ditolak. Menu Data Karyawan hanya dapat dikelola oleh Super Admin atau HRD.");return;}
       const [employeesResult,departmentsResult,positionsResult]=await Promise.all([
-        supabase.from("employees").select("id,npk,full_name,email,phone,department_id,position_id,employment_type,employment_status,join_date,end_date,departments(name),positions(name)").order("full_name"),
+        supabase.from("employees").select("id,npk,full_name,email,phone,placement,department_id,position_id,employment_type,employment_status,join_date,end_date,departments(name),positions(name)").order("full_name"),
         supabase.from("departments").select("id,name").eq("is_active",true).order("name"),
         supabase.from("positions").select("*").eq("is_active",true).order("name")
       ]);
@@ -119,7 +119,7 @@ export function EmployeeMaster() {
   }
 
   function openNew(){setEditingId(null);const first=positions[0];setDraft({...emptyDraft(),position_id:first?.id||"",employment_type:first?.default_employment_type||"DAILY"});setNotice("");setModal(true);}
-  function openEdit(row:Employee){setEditingId(row.id);setDraft({npk:row.npk,full_name:row.full_name,email:row.email||"",phone:row.phone||"",department_id:row.department_id||"",position_id:row.position_id||"",employment_type:row.employment_type||"DAILY",employment_status:row.employment_status,join_date:row.join_date,end_date:row.end_date||""});setNotice("");setModal(true);}
+  function openEdit(row:Employee){setEditingId(row.id);setDraft({npk:row.npk,full_name:row.full_name,email:row.email||"",phone:row.phone||"",placement:row.placement||"",department_id:row.department_id||"",position_id:row.position_id||"",employment_type:row.employment_type||"DAILY",employment_status:row.employment_status,join_date:row.join_date,end_date:row.end_date||""});setNotice("");setModal(true);}
 
   async function save() {
     if(!draft.npk.trim()||!draft.full_name.trim()||!draft.join_date){setNotice("NPK, nama lengkap, dan tanggal masuk wajib diisi.");return;}
@@ -130,7 +130,7 @@ export function EmployeeMaster() {
       const supabase=createClient();
       const payload={
         npk:draft.npk.trim().toUpperCase(),full_name:draft.full_name.trim(),
-        email:draft.email.trim()||null,phone:draft.phone.trim()||null,
+        email:draft.email.trim()||null,phone:draft.phone.trim()||null,placement:draft.placement.trim()||null,
         department_id:draft.department_id||null,position_id:draft.position_id||null,
         employment_type:draft.employment_type||null,employment_status:draft.employment_status,
         join_date:draft.join_date,end_date:draft.end_date||null,updated_at:new Date().toISOString()
@@ -148,37 +148,56 @@ export function EmployeeMaster() {
     if(lines.length<2)throw new Error("File tidak memiliki baris data.");
     const delimiter=(lines[0].match(/;/g)||[]).length>(lines[0].match(/,/g)||[]).length?";":",";
     const parse=(line:string)=>{const values:string[]=[];let current="",quoted=false;for(let i=0;i<line.length;i++){const ch=line[i];if(ch==='"'){if(quoted&&line[i+1]==='"'){current+='"';i++;}else quoted=!quoted;}else if(ch===delimiter&&!quoted){values.push(current.trim());current="";}else current+=ch;}values.push(current.trim());return values;};
-    const normalize=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,"");
+    const normalize=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]/g,"");
     const headers=parse(lines[0]).map(normalize);
-    const aliases=[["npk","nomorpokok"],["namalengkap","nama","fullname"],["email"],["telepon","nomortelepon","phone"],["departemen","department"],["jabatan","position"],["jenispenggajian","employmenttype"],["status","statuskaryawan"],["tanggalmasuk","joindate"],["tanggalakhir","tanggalakhickerja","enddate"]];
-    const indexes=aliases.map(a=>headers.findIndex(h=>a.includes(h)));
-    if(indexes.slice(0,2).some(i=>i<0))throw new Error("Kolom wajib minimal: NPK dan Nama Lengkap. Unduh template untuk format lengkap.");
-    const get=(cells:string[],i:number)=>i<0?"":(cells[i]||"").trim();
-    return lines.slice(1).map((line,index)=>{const cells=parse(line);return {line:index+2,npk:get(cells,indexes[0]).toUpperCase(),full_name:get(cells,indexes[1]),email:get(cells,indexes[2]),phone:get(cells,indexes[3]),department:get(cells,indexes[4]),position:get(cells,indexes[5]),employment_type:get(cells,indexes[6]).toUpperCase(),employment_status:get(cells,indexes[7]).toUpperCase(),join_date:get(cells,indexes[8]),end_date:get(cells,indexes[9])};});
+    const aliases=[
+      ["npk","nomorpokok"],["namalengkap","nama","fullname"],["email"],
+      ["telepon","nomortelepon","phone"],["departemen","department"],["jabatan","position"],
+      ["penempatan","lokasi","area","placement"],["jenispenggajian","employmenttype"],
+      ["status","statuskaryawan"],["tanggalmasuk","joindate"]
+    ];
+    const indexes=aliases.map(alias=>headers.findIndex(header=>alias.includes(header)));
+    if(indexes.slice(0,2).some(index=>index<0))throw new Error("Kolom wajib minimal: NPK dan Nama Lengkap. Unduh template untuk format lengkap.");
+    const get=(cells:string[],index:number)=>index<0?"":(cells[index]||"").trim();
+    return lines.slice(1).map((line,index)=>{
+      const cells=parse(line);
+      return {
+        line:index+2,npk:get(cells,indexes[0]).toUpperCase(),full_name:get(cells,indexes[1]),
+        email:get(cells,indexes[2]),phone:get(cells,indexes[3]),department:get(cells,indexes[4]),
+        position:get(cells,indexes[5]),placement:get(cells,indexes[6]),
+        employment_type:get(cells,indexes[7]).toUpperCase(),employment_status:get(cells,indexes[8]).toUpperCase(),
+        join_date:get(cells,indexes[9])
+      };
+    });
   }
   async function downloadImportTemplate(){
     const XLSX=await import("xlsx");
-    const headers=["NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Jenis Penggajian","Status","Tanggal Masuk","Tanggal Akhir"];
-    const sample=["APP001","Contoh Nama","nama@email.com","08123456789","FINISHING","OPERATOR","DAILY","ACTIVE","01-01-2026",""];
+    const headers=["NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan"];
+    const sample=["APP001","Contoh Nama","nama@email.com","08123456789","FINISHING","OPERATOR"];
     const ws=XLSX.utils.aoa_to_sheet([headers,sample]);
-    ws["!cols"]=[{wch:16},{wch:28},{wch:28},{wch:18},{wch:22},{wch:22},{wch:20},{wch:18},{wch:18},{wch:18}];
+    ws["!cols"]=[{wch:16},{wch:28},{wch:28},{wch:18},{wch:22},{wch:22}];
     ws["!freeze"]={xSplit:0,ySplit:1,topLeftCell:"A2",activePane:"bottomLeft",state:"frozen"};
-    ws["!autofilter"]={ref:"A1:J2"};
+    ws["!autofilter"]={ref:"A1:F2"};
     const instructions=[
       ["PETUNJUK IMPORT DATA KARYAWAN"],
       ["Isi data pada sheet Template Karyawan. Hapus atau ganti baris contoh sebelum import."],
-      ["Kolom wajib: NPK, Nama Lengkap, Departemen, Jabatan, Tanggal Masuk."],
+      ["Kolom wajib: NPK, Nama Lengkap, Departemen, dan Jabatan."],
       ["Departemen dan Jabatan harus sama persis dengan data pada menu Organisasi."],
-      ["Jenis Penggajian: DAILY atau MONTHLY."],
-      ["Status: ACTIVE, INACTIVE, RESIGNED, atau CONTRACT_ENDED."],
-      ["Format tanggal: DD-MM-YYYY, contoh 31-01-2026. Format YYYY-MM-DD juga diterima."],
-      ["NPK harus unik dan tidak boleh sudah terdaftar."],
-      ["Kolom Email, Telepon, dan Tanggal Akhir boleh dikosongkan jika tidak diperlukan."]
+      
+            ["NPK harus unik dan tidak boleh sudah terdaftar."],
+      ["Email dan Telepon boleh dikosongkan jika tidak diperlukan."]
     ];
+    const placementHeaders=["NPK","Nama Lengkap","Penempatan","Tanggal Masuk","Jenis Penggajian","Status"];
+    const placementSample=["APP001","Contoh Nama","Plant 1 / Area Produksi","01-01-2026","DAILY","ACTIVE"];
+    const placementSheet=XLSX.utils.aoa_to_sheet([placementHeaders,placementSample]);
+    placementSheet["!cols"]=[{wch:16},{wch:28},{wch:30},{wch:18},{wch:20},{wch:18}];
+    placementSheet["!freeze"]={xSplit:0,ySplit:1,topLeftCell:"A2",activePane:"bottomLeft",state:"frozen"};
+    placementSheet["!autofilter"]={ref:"A1:F2"};
     const guide=XLSX.utils.aoa_to_sheet(instructions);
     guide["!cols"]=[{wch:105}];
     const wb=XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb,ws,"Template Karyawan");
+    XLSX.utils.book_append_sheet(wb,placementSheet,"Penempatan");
     XLSX.utils.book_append_sheet(wb,guide,"Petunjuk");
     XLSX.writeFile(wb,"template-import-data-karyawan.xlsx");
   }
@@ -186,53 +205,68 @@ export function EmployeeMaster() {
     setImportFile(file);setImportRows([]);setImportMessage("");setError("");if(!file)return;
     if(file.size>5*1024*1024){setImportMessage("Ukuran file maksimal 5 MB.");return;}
     try{
-      let parsed:Array<{line:number;npk:string;full_name:string;email:string;phone:string;department:string;position:string;employment_type:string;employment_status:string;join_date:string;end_date:string}>;
-      if(/\.csv$/i.test(file.name))parsed=parseImportCsv(await file.text());
+      let parsed:Array<{line:number;npk:string;full_name:string;email:string;phone:string;department:string;position:string;placement:string;employment_type:string;employment_status:string;join_date:string}>;
+      if(/\.csv$/i.test(file.name)) parsed=parseImportCsv(await file.text());
       else{
         if(!/\.(xlsx|xls)$/i.test(file.name))throw new Error("Gunakan file .xlsx, .xls, atau .csv.");
         const XLSX=await import("xlsx");
         const workbook=XLSX.read(new Uint8Array(await file.arrayBuffer()),{type:"array",cellDates:false});
-        const sheet=workbook.Sheets[workbook.SheetNames[0]];if(!sheet)throw new Error("Worksheet tidak ditemukan.");
-        const matrix=XLSX.utils.sheet_to_json<unknown[]>(sheet,{header:1,defval:"",raw:false});
-        if(matrix.length<2)throw new Error("File tidak memiliki baris data.");
-        parsed=parseImportCsv(matrix.map(row=>(row as unknown[]).map(v=>String(v??"").replace(/"/g,'""')).map(v=>v.includes(",")?'"'+v+'"':v).join(",")).join("\n"));
+        const employeeSheet=workbook.Sheets["Template Karyawan"]||workbook.Sheets[workbook.SheetNames[0]];
+        if(!employeeSheet)throw new Error("Sheet Template Karyawan tidak ditemukan.");
+        const toCsv=(matrix:unknown[][])=>matrix.map(row=>(row as unknown[]).map(v=>String(v??"").replace(/"/g,'""')).map(v=>v.includes(",")?'"'+v+'"':v).join(",")).join("\n");
+        const employeeMatrix=XLSX.utils.sheet_to_json<unknown[]>(employeeSheet,{header:1,defval:"",raw:false});
+        if(employeeMatrix.length<2)throw new Error("Sheet Template Karyawan belum berisi data.");
+        const baseRows=parseImportCsv(toCsv(employeeMatrix));
+        const placementSheet=workbook.Sheets["Penempatan"];
+        if(placementSheet){
+          const placementMatrix=XLSX.utils.sheet_to_json<unknown[]>(placementSheet,{header:1,defval:"",raw:false});
+          if(placementMatrix.length>1){
+            const placementCsv=[["NPK","Nama Lengkap","Penempatan","Jenis Penggajian","Status","Tanggal Masuk"],...placementMatrix.slice(1).map(row=>[String(row[0]??""),String(row[1]??""),String(row[2]??""),String(row[4]??""),String(row[5]??""),String(row[3]??"")])];
+            const placementRows=parseImportCsv(toCsv(placementCsv));
+            const placementMap=new Map(placementRows.map(row=>[row.npk.toUpperCase(),row]));
+            const missing=baseRows.filter(row=>!placementMap.has(row.npk.toUpperCase()));
+            if(missing.length)throw new Error("Sheet Penempatan belum memiliki NPK untuk: "+missing.slice(0,5).map(row=>row.npk).join(", ")+(missing.length>5?" dan lainnya.":""));
+            parsed=baseRows.map(row=>{
+              const placement=placementMap.get(row.npk.toUpperCase())!;
+              if(placement.full_name&&placement.full_name.toLowerCase()!==row.full_name.toLowerCase())throw new Error("Nama pada sheet Penempatan tidak cocok untuk NPK "+row.npk+".");
+              return {...row,placement:placement.placement,employment_type:placement.employment_type,employment_status:placement.employment_status,join_date:placement.join_date};
+            });
+          }else parsed=baseRows;
+        }else parsed=baseRows;
       }
       const deptMap=new Map(departments.map(d=>[d.name.toLowerCase(),d.id]));
       const posMap=new Map(positions.map(p=>[p.name.toLowerCase(),p.id]));
       const existingNpk=new Set(rows.map(r=>r.npk.toUpperCase()));
       const seen=new Set<string>();
-      const mapped=parsed.map(r=>{
-        const department_id=deptMap.get(r.department.toLowerCase())||null;
-        const position_id=posMap.get(r.position.toLowerCase())||null;
-        const status=(r.employment_status||"ACTIVE") as Employee["employment_status"];
-        const validStatus=["ACTIVE","INACTIVE","RESIGNED","CONTRACT_ENDED"].includes(status);
-        const selectedPosition=positions.find(p=>p.id===position_id);
-        const resolvedEmploymentType=r.employment_type||selectedPosition?.default_employment_type||"DAILY";
-        const validType=["DAILY","MONTHLY"].includes(resolvedEmploymentType);
-        const normalizeDate=(value:string)=>{
+      const normalizeDate=(value:string)=>{
         const v=value.trim();
         if(/^\d{4}-\d{2}-\d{2}$/.test(v))return v;
-        const m=v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
-        if(m){const day=Number(m[1]),month=Number(m[2]),year=Number(m[3]);const d=new Date(Date.UTC(year,month-1,day));if(d.getUTCFullYear()===year&&d.getUTCMonth()===month-1&&d.getUTCDate()===day)return year+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");}
+        const match=v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+        if(match){const day=Number(match[1]),month=Number(match[2]),year=Number(match[3]);const d=new Date(Date.UTC(year,month-1,day));if(d.getUTCFullYear()===year&&d.getUTCMonth()===month-1&&d.getUTCDate()===day)return year+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");}
         return v;
       };
-      const normalizedJoinDate=normalizeDate(r.join_date);
-      const normalizedEndDate=r.end_date?normalizeDate(r.end_date):"";
-      const dateOk=/^\d{4}-\d{2}-\d{2}$/.test(normalizedJoinDate)&&!Number.isNaN(new Date(normalizedJoinDate+"T00:00:00").getTime());
+      const mapped=parsed.map(row=>{
+        const department_id=deptMap.get(row.department.toLowerCase())||null;
+        const position_id=posMap.get(row.position.toLowerCase())||null;
+        const status=(row.employment_status||"ACTIVE") as Employee["employment_status"];
+        const validStatus=["ACTIVE","INACTIVE","RESIGNED","CONTRACT_ENDED"].includes(status);
+        const selectedPosition=positions.find(position=>position.id===position_id);
+        const resolvedEmploymentType=row.employment_type||selectedPosition?.default_employment_type||"DAILY";
+        const validType=["DAILY","MONTHLY"].includes(resolvedEmploymentType);
+        const normalizedJoinDate=normalizeDate(row.join_date);
+        const dateOk=/^\d{4}-\d{2}-\d{2}$/.test(normalizedJoinDate)&&!Number.isNaN(new Date(normalizedJoinDate+"T00:00:00").getTime());
         const issues:string[]=[];
-        if(!r.npk)issues.push("NPK wajib");else if(existingNpk.has(r.npk)||seen.has(r.npk))issues.push("NPK duplikat");
-        if(!r.full_name)issues.push("Nama wajib");
+        if(!row.npk)issues.push("NPK wajib");else if(existingNpk.has(row.npk)||seen.has(row.npk))issues.push("NPK duplikat");
+        if(!row.full_name)issues.push("Nama wajib");
         if(!department_id)issues.push("Departemen tidak ditemukan");
         if(!position_id)issues.push("Jabatan tidak ditemukan");
-        if(!dateOk)issues.push("Tanggal masuk wajib format DD-MM-YYYY (contoh 31-01-2026) atau YYYY-MM-DD");
+        if(!dateOk)issues.push("Tanggal masuk wajib format DD-MM-YYYY atau YYYY-MM-DD");
         if(!validStatus)issues.push("Status tidak valid");
         if(!validType)issues.push("Jenis penggajian harus DAILY/MONTHLY");
-        if(["INACTIVE","RESIGNED","CONTRACT_ENDED"].includes(status)&&!r.end_date)issues.push("Tanggal akhir wajib untuk status nonaktif");
-        if(normalizedEndDate&&normalizedJoinDate&&normalizedEndDate<normalizedJoinDate)issues.push("Tanggal akhir sebelum tanggal masuk");
-        if(r.npk)seen.add(r.npk);
-        return {...r,join_date:normalizedJoinDate,end_date:normalizedEndDate,phone:r.phone.replace(/\\.0$/,""),employment_type:resolvedEmploymentType,employment_status:validStatus?status:"ACTIVE",department_id,position_id,issue:issues.join("; ")};
+        if(row.npk)seen.add(row.npk);
+        return {...row,join_date:normalizedJoinDate,phone:row.phone.replace(/\.0$/,""),employment_type:resolvedEmploymentType,employment_status:validStatus?status:"ACTIVE",department_id,position_id,issue:issues.join("; ")};
       });
-      setImportRows(mapped);setImportMessage(mapped.filter(r=>!r.issue).length+" baris siap diimpor; "+mapped.filter(r=>r.issue).length+" baris perlu diperbaiki.");
+      setImportRows(mapped);setImportMessage(mapped.filter(row=>!row.issue).length+" baris siap diimpor; "+mapped.filter(row=>row.issue).length+" baris perlu diperbaiki.");
     }catch(e){setImportMessage(e instanceof Error?e.message:"File gagal dibaca.");}
   }
   function updateImportRow(line:number,field:keyof ImportRow,value:string){
@@ -256,9 +290,8 @@ export function EmployeeMaster() {
         if(!validStatus)issues.push("Status tidak valid");
         const payType=row.employment_type.toUpperCase();
         if(!["DAILY","MONTHLY"].includes(payType))issues.push("Jenis penggajian harus DAILY/MONTHLY");
-        if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(row.join_date))issues.push("Tanggal masuk tidak valid");
-        if(["INACTIVE","RESIGNED","CONTRACT_ENDED"].includes(row.employment_status)&&!row.end_date)issues.push("Tanggal akhir wajib untuk status nonaktif");
-        if(row.end_date&&row.join_date&&row.end_date<row.join_date)issues.push("Tanggal akhir sebelum tanggal masuk");
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(row.join_date))issues.push("Tanggal masuk tidak valid");
+
         return {...row,npk,employment_type:payType,department_id:department?.id||null,position_id:position?.id||null,issue:issues.join("; ")};
       });
     });
@@ -267,8 +300,8 @@ export function EmployeeMaster() {
     const rejected=importRows.filter(row=>row.issue);
     if(!rejected.length)return;
     const XLSX=await import("xlsx");
-    const headers=["Baris Asal","NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Jenis Penggajian","Status","Tanggal Masuk","Tanggal Akhir","Alasan Validasi"];
-    const data=rejected.map(r=>[r.line,r.npk,r.full_name,r.email,r.phone,r.department,r.position,r.employment_type,r.employment_status,r.join_date,r.end_date,r.issue]);
+    const headers=["Baris Asal","NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Penempatan","Jenis Penggajian","Status","Tanggal Masuk","Alasan Validasi"];
+    const data=rejected.map(r=>[r.line,r.npk,r.full_name,r.email,r.phone,r.department,r.position,r.placement,r.employment_type,r.employment_status,r.join_date,r.issue]);
     const ws=XLSX.utils.aoa_to_sheet([headers,...data]);
     ws["!cols"]=[{wch:12},{wch:16},{wch:28},{wch:25},{wch:18},{wch:22},{wch:22},{wch:20},{wch:18},{wch:16},{wch:16},{wch:48}];
     ws["!autofilter"]={ref:"A1:L"+(data.length+1)};
@@ -281,7 +314,7 @@ export function EmployeeMaster() {
     setImporting(true);setImportMessage("");
     try{
       const db=createClient();const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
-      const payload=ready.map(r=>({npk:r.npk,full_name:r.full_name,email:r.email||null,phone:r.phone||null,department_id:r.department_id,position_id:r.position_id,employment_type:r.employment_type,employment_status:r.employment_status,join_date:r.join_date,end_date:r.end_date||null}));
+      const payload=ready.map(r=>({npk:r.npk,full_name:r.full_name,email:r.email||null,phone:r.phone||null,placement:r.placement||null,department_id:r.department_id,position_id:r.position_id,employment_type:r.employment_type,employment_status:r.employment_status,join_date:r.join_date}));
       const {error:e}=await db.from("employees").insert(payload);if(e)throw e;
       setImportMessage(ready.length+" karyawan berhasil diimpor.");setImportFile(null);setImportRows([]);await load();
     }catch(e){setImportMessage(e instanceof Error?e.message:"Import gagal disimpan.");}
@@ -290,8 +323,8 @@ export function EmployeeMaster() {
 
   async function exportExcel(){
     const XLSX=await import("xlsx");
-    const headers=["NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Jenis Penggajian","Status","Tanggal Masuk","Tanggal Akhir"];
-    const data=filtered.map(r=>[r.npk,r.full_name,r.email||"",r.phone||"",r.departments?.[0]?.name||"",r.positions?.[0]?.name||"",r.employment_type||"",r.employment_status,r.join_date,r.end_date||""]);
+    const headers=["NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Penempatan","Jenis Penggajian","Status","Tanggal Masuk"];
+    const data=filtered.map(r=>[r.npk,r.full_name,r.email||"",r.phone||"",r.departments?.[0]?.name||"",r.positions?.[0]?.name||"",r.placement||"",r.employment_type||"",r.employment_status,r.join_date]);
     const ws=XLSX.utils.aoa_to_sheet([headers,...data]);
     ws["!cols"]=[{wch:16},{wch:28},{wch:28},{wch:18},{wch:22},{wch:22},{wch:20},{wch:18},{wch:18},{wch:18}];
     ws["!freeze"]={xSplit:0,ySplit:1,topLeftCell:"A2",activePane:"bottomLeft",state:"frozen"};
@@ -310,7 +343,7 @@ export function EmployeeMaster() {
   return <div className="space-y-6">
     <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">PEOPLE MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Data Karyawan</h1><p className="mt-2 text-sm text-slate-500">Kelola master data, status kerja, dan informasi dasar karyawan.</p></div><div className="flex flex-wrap gap-2"><div className="relative"><button onClick={()=>setExcelMenuOpen(v=>!v)} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700"><FileSpreadsheet size={16}/> Import / Export Excel <span className="text-xs">▾</span></button>{excelMenuOpen&&<div className="absolute right-0 z-30 mt-2 w-56 rounded-xl border border-slate-200 bg-white p-2 shadow-xl"><button onClick={()=>{setExcelMenuOpen(false);void downloadImportTemplate();}} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"><FileSpreadsheet size={16}/> Unduh Template</button><label className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"><Upload size={16}/> Import Data Karyawan<input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={e=>{setExcelMenuOpen(false);void previewImport(e.target.files?.[0]||null);e.currentTarget.value="";}}/></label><button onClick={()=>{setExcelMenuOpen(false);void exportExcel();}} disabled={!filtered.length} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-40"><Download size={16}/> Export Data Karyawan</button></div>}</div><button onClick={openNew} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white hover:bg-[#124d37]"><Plus size={16}/> Tambah Karyawan</button></div></div>
 
-    {importFile&&<section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex items-center justify-between gap-2"><div><h2 className="font-semibold text-slate-900">Pratinjau Import Karyawan</h2><p className="mt-1 text-xs text-slate-500">{importFile.name} · {importRows.length} baris</p></div><button onClick={()=>{setImportFile(null);setImportRows([]);setImportMessage("");}} className="rounded-lg p-2 text-slate-400"><X size={17}/></button></div>{importMessage&&<p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{importMessage}</p>}{importRows.length>0&&<><div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3"><div className="flex gap-2"><button onClick={()=>setImportTab("preview")} className={"rounded-lg px-3 py-2 text-xs font-semibold "+(importTab==="preview"?"bg-[#176044] text-white":"border border-slate-200 text-slate-600")}>Semua Baris ({importRows.length})</button><button onClick={()=>setImportTab("needs_fix")} className={"rounded-lg px-3 py-2 text-xs font-semibold "+(importTab==="needs_fix"?"bg-[#176044] text-white":"border border-slate-200 text-slate-600")}>Data Belum Diimpor ({importRows.filter(r=>r.issue).length})</button></div><button onClick={()=>void exportRejectedRows()} disabled={!importRows.some(r=>r.issue)} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium disabled:opacity-40"><Download size={14}/> Unduh Data Bermasalah</button></div><div className="mt-3 max-h-[420px] overflow-auto"><table className="w-full min-w-[1250px] text-left text-xs"><thead className="sticky top-0 bg-slate-50 text-slate-500"><tr><th className="p-2">Baris</th><th className="p-2">NPK *</th><th className="p-2">Nama *</th><th className="p-2">Departemen *</th><th className="p-2">Jabatan *</th><th className="p-2">Jenis Gaji</th><th className="p-2">Status</th><th className="p-2">Tanggal Masuk *</th><th className="p-2">Tanggal Akhir</th><th className="p-2">Validasi</th></tr></thead><tbody>{importRows.filter(r=>importTab==="preview"||!!r.issue).map(r=><tr key={r.line} className="border-b border-slate-100 align-top"><td className="p-2">{r.line}</td><td className="p-1"><input aria-label={"NPK baris "+r.line} value={r.npk} onChange={e=>updateImportRow(r.line,"npk",e.target.value)} className="w-28 rounded border border-slate-200 px-2 py-1"/></td><td className="p-1"><input aria-label={"Nama baris "+r.line} value={r.full_name} onChange={e=>updateImportRow(r.line,"full_name",e.target.value)} className="w-40 rounded border border-slate-200 px-2 py-1"/></td><td className="p-1"><select value={r.department_id||""} onChange={e=>{const item=departments.find(d=>d.id===e.target.value);updateImportRow(r.line,"department",item?.name||"");}} className="w-36 rounded border border-slate-200 px-2 py-1"><option value="">Pilih departemen</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></td><td className="p-1"><select value={r.position_id||""} onChange={e=>{const item=positions.find(p=>p.id===e.target.value);updateImportRow(r.line,"position",item?.name||"");if(item?.default_employment_type)updateImportRow(r.line,"employment_type",item.default_employment_type);}} className="w-36 rounded border border-slate-200 px-2 py-1"><option value="">Pilih jabatan</option>{positions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></td><td className="p-1"><select value={r.employment_type} onChange={e=>updateImportRow(r.line,"employment_type",e.target.value)} className="rounded border border-slate-200 px-2 py-1"><option value="DAILY">Harian</option><option value="MONTHLY">Bulanan</option></select></td><td className="p-1"><select value={r.employment_status} onChange={e=>updateImportRow(r.line,"employment_status",e.target.value)} className="rounded border border-slate-200 px-2 py-1"><option value="ACTIVE">Aktif</option><option value="INACTIVE">Tidak Aktif</option><option value="RESIGNED">Resign</option><option value="CONTRACT_ENDED">Kontrak Berakhir</option></select></td><td className="p-1"><input type="date" value={r.join_date} onChange={e=>updateImportRow(r.line,"join_date",e.target.value)} className="w-36 rounded border border-slate-200 px-2 py-1"/></td><td className="p-1"><input type="date" value={r.end_date} onChange={e=>updateImportRow(r.line,"end_date",e.target.value)} className="w-36 rounded border border-slate-200 px-2 py-1"/></td><td className={"max-w-56 p-2 "+(r.issue?"text-rose-700":"text-emerald-700")}>{r.issue||"Siap diimpor"}</td></tr>)}</tbody></table></div><div className="mt-3 flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-slate-500">{importRows.filter(r=>!r.issue).length} siap diimpor · {importRows.filter(r=>r.issue).length} belum valid</p><button onClick={()=>void saveImport()} disabled={importing||!importRows.some(r=>!r.issue)} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{importing?"Menyimpan...":"Impor "+importRows.filter(r=>!r.issue).length+" Karyawan Valid"}</button></div></>}</section>}<div className="grid gap-3 sm:grid-cols-3"><div className="rounded-2xl border border-slate-200 bg-white p-4"><div className="flex items-center gap-2 text-sm text-slate-500"><Users size={17}/> Total Karyawan</div><p className="mt-2 text-2xl font-semibold text-slate-900">{loading?"—":rows.length}</p></div><div className="rounded-2xl border border-slate-200 bg-white p-4"><div className="flex items-center gap-2 text-sm text-emerald-700"><UserCheck size={17}/> Karyawan Aktif</div><p className="mt-2 text-2xl font-semibold text-slate-900">{loading?"—":activeCount}</p></div><div className="rounded-2xl border border-slate-200 bg-white p-4"><div className="flex items-center gap-2 text-sm text-slate-500"><UserX size={17}/> Tidak Aktif / Keluar</div><p className="mt-2 text-2xl font-semibold text-slate-900">{loading?"—":inactiveCount}</p></div></div>
+    {importFile&&<section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex items-center justify-between gap-2"><div><h2 className="font-semibold text-slate-900">Pratinjau Import Karyawan</h2><p className="mt-1 text-xs text-slate-500">{importFile.name} · {importRows.length} baris</p></div><button onClick={()=>{setImportFile(null);setImportRows([]);setImportMessage("");}} className="rounded-lg p-2 text-slate-400"><X size={17}/></button></div>{importMessage&&<p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{importMessage}</p>}{importRows.length>0&&<><div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3"><div className="flex gap-2"><button onClick={()=>setImportTab("preview")} className={"rounded-lg px-3 py-2 text-xs font-semibold "+(importTab==="preview"?"bg-[#176044] text-white":"border border-slate-200 text-slate-600")}>Semua Baris ({importRows.length})</button><button onClick={()=>setImportTab("needs_fix")} className={"rounded-lg px-3 py-2 text-xs font-semibold "+(importTab==="needs_fix"?"bg-[#176044] text-white":"border border-slate-200 text-slate-600")}>Data Belum Diimpor ({importRows.filter(r=>r.issue).length})</button></div><button onClick={()=>void exportRejectedRows()} disabled={!importRows.some(r=>r.issue)} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium disabled:opacity-40"><Download size={14}/> Unduh Data Bermasalah</button></div><div className="mt-3 max-h-[420px] overflow-auto"><table className="w-full min-w-[1450px] text-left text-xs"><thead className="sticky top-0 bg-slate-50 text-slate-500"><tr><th className="p-2">Baris</th><th className="p-2">NPK *</th><th className="p-2">Nama *</th><th className="p-2">Departemen *</th><th className="p-2">Jabatan *</th><th className="p-2">Jenis Gaji</th><th className="p-2">Status</th><th className="p-2">Penempatan</th><th className="p-2">Tanggal Masuk *</th><th className="p-2">Validasi</th></tr></thead><tbody>{importRows.filter(r=>importTab==="preview"||!!r.issue).map(r=><tr key={r.line} className="border-b border-slate-100 align-top"><td className="p-2">{r.line}</td><td className="p-1"><input aria-label={"NPK baris "+r.line} value={r.npk} onChange={e=>updateImportRow(r.line,"npk",e.target.value)} className="w-28 rounded border border-slate-200 px-2 py-1"/></td><td className="p-1"><input aria-label={"Nama baris "+r.line} value={r.full_name} onChange={e=>updateImportRow(r.line,"full_name",e.target.value)} className="w-40 rounded border border-slate-200 px-2 py-1"/></td><td className="p-1"><select value={r.department_id||""} onChange={e=>{const item=departments.find(d=>d.id===e.target.value);updateImportRow(r.line,"department",item?.name||"");}} className="w-36 rounded border border-slate-200 px-2 py-1"><option value="">Pilih departemen</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></td><td className="p-1"><select value={r.position_id||""} onChange={e=>{const item=positions.find(p=>p.id===e.target.value);updateImportRow(r.line,"position",item?.name||"");if(item?.default_employment_type)updateImportRow(r.line,"employment_type",item.default_employment_type);}} className="w-36 rounded border border-slate-200 px-2 py-1"><option value="">Pilih jabatan</option>{positions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></td><td className="p-1"><select value={r.employment_type} onChange={e=>updateImportRow(r.line,"employment_type",e.target.value)} className="rounded border border-slate-200 px-2 py-1"><option value="DAILY">Harian</option><option value="MONTHLY">Bulanan</option></select></td><td className="p-1"><select value={r.employment_status} onChange={e=>updateImportRow(r.line,"employment_status",e.target.value)} className="rounded border border-slate-200 px-2 py-1"><option value="ACTIVE">Aktif</option><option value="INACTIVE">Tidak Aktif</option><option value="RESIGNED">Resign</option><option value="CONTRACT_ENDED">Kontrak Berakhir</option></select></td><td className="p-1"><input aria-label={"Penempatan baris "+r.line} value={r.placement} onChange={e=>updateImportRow(r.line,"placement",e.target.value)} className="w-36 rounded border border-slate-200 px-2 py-1" placeholder="Plant / Area"/></td><td className="p-1"><input type="date" value={r.join_date} onChange={e=>updateImportRow(r.line,"join_date",e.target.value)} className="w-36 rounded border border-slate-200 px-2 py-1"/></td><td className={"max-w-56 p-2 "+(r.issue?"text-rose-700":"text-emerald-700")}>{r.issue||"Siap diimpor"}</td></tr>)}</tbody></table></div><div className="mt-3 flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-slate-500">{importRows.filter(r=>!r.issue).length} siap diimpor · {importRows.filter(r=>r.issue).length} belum valid</p><button onClick={()=>void saveImport()} disabled={importing||!importRows.some(r=>!r.issue)} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{importing?"Menyimpan...":"Impor "+importRows.filter(r=>!r.issue).length+" Karyawan Valid"}</button></div></>}</section>}<div className="grid gap-3 sm:grid-cols-3"><div className="rounded-2xl border border-slate-200 bg-white p-4"><div className="flex items-center gap-2 text-sm text-slate-500"><Users size={17}/> Total Karyawan</div><p className="mt-2 text-2xl font-semibold text-slate-900">{loading?"—":rows.length}</p></div><div className="rounded-2xl border border-slate-200 bg-white p-4"><div className="flex items-center gap-2 text-sm text-emerald-700"><UserCheck size={17}/> Karyawan Aktif</div><p className="mt-2 text-2xl font-semibold text-slate-900">{loading?"—":activeCount}</p></div><div className="rounded-2xl border border-slate-200 bg-white p-4"><div className="flex items-center gap-2 text-sm text-slate-500"><UserX size={17}/> Tidak Aktif / Keluar</div><p className="mt-2 text-2xl font-semibold text-slate-900">{loading?"—":inactiveCount}</p></div></div>
 
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex flex-col gap-3 lg:flex-row"><div className="relative flex-1"><Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Cari NPK, nama, departemen, atau jabatan..." className="h-10 w-full rounded-xl border border-slate-200 pl-10 pr-3 text-sm outline-none focus:border-emerald-600"/></div><select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)} className="h-10 rounded-xl border border-slate-200 px-3 text-sm"><option value="ALL">Semua Status</option><option value="ACTIVE">Aktif</option><option value="INACTIVE">Tidak Aktif</option><option value="RESIGNED">Resign</option><option value="CONTRACT_ENDED">Kontrak Berakhir</option></select><button onClick={()=>void load()} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 text-sm text-slate-600"><RefreshCw size={15}/> Muat Ulang</button></div></div>
 
@@ -318,8 +351,8 @@ export function EmployeeMaster() {
     {notice&&!modal&&<div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 size={16}/>{notice}</div>}
 
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="flex flex-col justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center"><div><h2 className="font-semibold text-slate-900">Daftar Karyawan</h2><p className="mt-1 text-xs text-slate-500">Menampilkan {filtered.length} dari {rows.length} data</p></div><div className="flex items-center gap-3"><label className="flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" checked={filtered.length>0&&filtered.every(r=>selectedIds.includes(r.id))} onChange={e=>selectVisible(e.target.checked)}/> Pilih semua</label><button onClick={()=>void deleteSelected()} disabled={!selectedIds.length||saving} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-medium text-rose-700 disabled:opacity-40"><Trash2 size={14} className="mr-1 inline"/> Hapus ({selectedIds.length})</button><FileSpreadsheet size={19} className="text-slate-400"/></div></div><div className="overflow-x-auto">
-      <table className="w-full min-w-[1050px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3 font-semibold"><input type="checkbox" aria-label="Pilih semua karyawan" checked={filtered.length>0&&filtered.every(r=>selectedIds.includes(r.id))} onChange={e=>selectVisible(e.target.checked)}/></th><th className="px-4 py-3 font-semibold">NPK</th><th className="px-4 py-3 font-semibold">Nama Karyawan</th><th className="px-4 py-3 font-semibold">Departemen</th><th className="px-4 py-3 font-semibold">Jabatan</th><th className="px-4 py-3 font-semibold">Jenis Penggajian</th><th className="px-4 py-3 font-semibold">Tanggal Masuk</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 text-right font-semibold">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">
-        {loading?<tr><td colSpan={8} className="px-4 py-12 text-center text-slate-500">Memuat data karyawan...</td></tr>:filtered.length===0?<tr><td colSpan={8} className="px-4 py-12 text-center text-slate-500">{error?"Tidak ada data yang dapat ditampilkan.":"Belum ada data karyawan atau tidak ada hasil pencarian."}</td></tr>:filtered.map(row=><tr key={row.id} className="hover:bg-slate-50"><td className="px-4 py-3"><input type="checkbox" checked={selectedIds.includes(row.id)} onChange={e=>toggleSelected(row.id,e.target.checked)} aria-label={"Pilih "+row.full_name}/></td><td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-800">{row.npk}</td><td className="px-4 py-3"><p className="font-medium text-slate-800">{row.full_name}</p><p className="mt-0.5 text-xs text-slate-400">{row.email||row.phone||"—"}</p></td><td className="px-4 py-3 text-slate-600">{row.departments?.[0]?.name||"—"}</td><td className="px-4 py-3 text-slate-600">{row.positions?.[0]?.name||"—"}</td><td className="px-4 py-3 text-slate-600">{row.employment_type==="DAILY"?"Harian":row.employment_type==="MONTHLY"?"Bulanan":row.employment_type||"—"}</td><td className="whitespace-nowrap px-4 py-3 text-slate-600">{row.join_date?new Date(row.join_date+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"2-digit",year:"numeric"}).replace(/\//g,"-"):"—"}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${row.employment_status==="ACTIVE"?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-600"}`}>{statusLabels[row.employment_status]}</span></td><td className="px-4 py-3 text-right"><button onClick={()=>openEdit(row)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-emerald-300 hover:text-emerald-700"><Pencil size={13}/> Edit</button></td></tr>)}
+      <table className="w-full min-w-[1150px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3 font-semibold"><input type="checkbox" aria-label="Pilih semua karyawan" checked={filtered.length>0&&filtered.every(r=>selectedIds.includes(r.id))} onChange={e=>selectVisible(e.target.checked)}/></th><th className="px-4 py-3 font-semibold">NPK</th><th className="px-4 py-3 font-semibold">Nama Karyawan</th><th className="px-4 py-3 font-semibold">Departemen</th><th className="px-4 py-3 font-semibold">Jabatan</th><th className="px-4 py-3 font-semibold">Penempatan</th><th className="px-4 py-3 font-semibold">Jenis Penggajian</th><th className="px-4 py-3 font-semibold">Tanggal Masuk</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 text-right font-semibold">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">
+        {loading?<tr><td colSpan={9} className="px-4 py-12 text-center text-slate-500">Memuat data karyawan...</td></tr>:filtered.length===0?<tr><td colSpan={9} className="px-4 py-12 text-center text-slate-500">{error?"Tidak ada data yang dapat ditampilkan.":"Belum ada data karyawan atau tidak ada hasil pencarian."}</td></tr>:filtered.map(row=><tr key={row.id} className="hover:bg-slate-50"><td className="px-4 py-3"><input type="checkbox" checked={selectedIds.includes(row.id)} onChange={e=>toggleSelected(row.id,e.target.checked)} aria-label={"Pilih "+row.full_name}/></td><td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-800">{row.npk}</td><td className="px-4 py-3"><p className="font-medium text-slate-800">{row.full_name}</p><p className="mt-0.5 text-xs text-slate-400">{row.email||row.phone||"—"}</p></td><td className="px-4 py-3 text-slate-600">{row.departments?.[0]?.name||"—"}</td><td className="px-4 py-3 text-slate-600">{row.positions?.[0]?.name||"—"}</td><td className="px-4 py-3 text-slate-600">{row.placement||"—"}</td><td className="px-4 py-3 text-slate-600">{row.employment_type==="DAILY"?"Harian":row.employment_type==="MONTHLY"?"Bulanan":row.employment_type||"—"}</td><td className="whitespace-nowrap px-4 py-3 text-slate-600">{row.join_date?new Date(row.join_date+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"2-digit",year:"numeric"}).replace(/\//g,"-"):"—"}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${row.employment_status==="ACTIVE"?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-600"}`}>{statusLabels[row.employment_status]}</span></td><td className="px-4 py-3 text-right"><button onClick={()=>openEdit(row)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-emerald-300 hover:text-emerald-700"><Pencil size={13}/> Edit</button></td></tr>)}
       </tbody></table>
     </div></div>
 
@@ -328,6 +361,7 @@ export function EmployeeMaster() {
       <label className={label}>Nama lengkap *<input value={draft.full_name} onChange={e=>setDraft({...draft,full_name:e.target.value})} className={field} placeholder="Nama sesuai identitas"/></label>
       <label className={label}>Email<input type="email" value={draft.email} onChange={e=>setDraft({...draft,email:e.target.value})} className={field}/></label>
       <label className={label}>Nomor telepon<input value={draft.phone} onChange={e=>setDraft({...draft,phone:e.target.value})} className={field}/></label>
+      <label className={label}>Penempatan<input value={draft.placement} onChange={e=>setDraft({...draft,placement:e.target.value})} className={field} placeholder="Plant 1 / Area Produksi"/></label>
       <label className={label}>Departemen<select value={draft.department_id} onChange={e=>setDraft({...draft,department_id:e.target.value})} className={field}><option value="">Pilih departemen</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
       <label className={label}>Jabatan<select value={draft.position_id} onChange={e=>{const selected=positions.find(p=>p.id===e.target.value);setDraft({...draft,position_id:e.target.value,employment_type:selected?.default_employment_type||draft.employment_type});}} className={field}><option value="">Pilih jabatan</option>{positions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
       <label className={label}>Jenis penggajian<select value={draft.employment_type} onChange={e=>setDraft({...draft,employment_type:e.target.value})} className={field}><option value="DAILY">Harian</option><option value="MONTHLY">Bulanan</option></select></label>
