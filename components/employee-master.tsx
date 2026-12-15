@@ -206,51 +206,66 @@ export function EmployeeMaster() {
     if(file.size>5*1024*1024){setImportMessage("Ukuran file maksimal 5 MB.");return;}
     try{
       let parsed:Array<{line:number;npk:string;full_name:string;email:string;phone:string;department:string;position:string;placement:string;employment_type:string;employment_status:string;join_date:string}>;
-      if(/\.csv$/i.test(file.name))parsed=parseImportCsv(await file.text());
+      if(/\\.csv$/i.test(file.name)) parsed=parseImportCsv(await file.text());
       else{
-        if(!/\.(xlsx|xls)$/i.test(file.name))throw new Error("Gunakan file .xlsx, .xls, atau .csv.");
+        if(!/\\.(xlsx|xls)$/i.test(file.name))throw new Error("Gunakan file .xlsx, .xls, atau .csv.");
         const XLSX=await import("xlsx");
         const workbook=XLSX.read(new Uint8Array(await file.arrayBuffer()),{type:"array",cellDates:false});
-        const sheet=workbook.Sheets[workbook.SheetNames[0]];if(!sheet)throw new Error("Worksheet tidak ditemukan.");
-        const matrix=XLSX.utils.sheet_to_json<unknown[]>(sheet,{header:1,defval:"",raw:false});
-        if(matrix.length<2)throw new Error("File tidak memiliki baris data.");
-        parsed=parseImportCsv(matrix.map(row=>(row as unknown[]).map(v=>String(v??"").replace(/"/g,'""')).map(v=>v.includes(",")?'"'+v+'"':v).join(",")).join("\n"));
+        const employeeSheet=workbook.Sheets["Template Karyawan"]||workbook.Sheets[workbook.SheetNames[0]];
+        if(!employeeSheet)throw new Error("Sheet Template Karyawan tidak ditemukan.");
+        const toCsv=(matrix:unknown[][])=>matrix.map(row=>(row as unknown[]).map(v=>String(v??"").replace(/"/g,'""')).map(v=>v.includes(",")?'"'+v+'"':v).join(",")).join("\\n");
+        const employeeMatrix=XLSX.utils.sheet_to_json<unknown[]>(employeeSheet,{header:1,defval:"",raw:false});
+        if(employeeMatrix.length<2)throw new Error("Sheet Template Karyawan belum berisi data.");
+        const baseRows=parseImportCsv(toCsv(employeeMatrix));
+        const placementSheet=workbook.Sheets["Penempatan"];
+        if(placementSheet){
+          const placementMatrix=XLSX.utils.sheet_to_json<unknown[]>(placementSheet,{header:1,defval:"",raw:false});
+          if(placementMatrix.length>1){
+            const placementRows=parseImportCsv(toCsv(placementMatrix.map((row,index)=>index===0?["NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Penempatan","Jenis Penggajian","Status","Tanggal Masuk"]:["", "", "", "", "", "", String(row[2]??""),String(row[4]??""),String(row[5]??""),String(row[3]??"")])));
+            const placementMap=new Map(placementRows.map(row=>[row.npk.toUpperCase(),row]));
+            const missing=baseRows.filter(row=>!placementMap.has(row.npk.toUpperCase()));
+            if(missing.length)throw new Error("Sheet Penempatan belum memiliki NPK untuk: "+missing.slice(0,5).map(row=>row.npk).join(", ")+(missing.length>5?" dan lainnya.":""));
+            parsed=baseRows.map(row=>{
+              const placement=placementMap.get(row.npk.toUpperCase())!;
+              if(placement.full_name&&placement.full_name.toLowerCase()!==row.full_name.toLowerCase())throw new Error("Nama pada sheet Penempatan tidak cocok untuk NPK "+row.npk+".");
+              return {...row,placement:placement.placement,employment_type:placement.employment_type,employment_status:placement.employment_status,join_date:placement.join_date};
+            });
+          }else parsed=baseRows;
+        }else parsed=baseRows;
       }
       const deptMap=new Map(departments.map(d=>[d.name.toLowerCase(),d.id]));
       const posMap=new Map(positions.map(p=>[p.name.toLowerCase(),p.id]));
       const existingNpk=new Set(rows.map(r=>r.npk.toUpperCase()));
       const seen=new Set<string>();
-      const mapped=parsed.map(r=>{
-        const department_id=deptMap.get(r.department.toLowerCase())||null;
-        const position_id=posMap.get(r.position.toLowerCase())||null;
-        const status=(r.employment_status||"ACTIVE") as Employee["employment_status"];
-        const validStatus=["ACTIVE","INACTIVE","RESIGNED","CONTRACT_ENDED"].includes(status);
-        const selectedPosition=positions.find(p=>p.id===position_id);
-        const resolvedEmploymentType=r.employment_type||selectedPosition?.default_employment_type||"DAILY";
-        const validType=["DAILY","MONTHLY"].includes(resolvedEmploymentType);
-        const normalizeDate=(value:string)=>{
+      const normalizeDate=(value:string)=>{
         const v=value.trim();
-        if(/^\d{4}-\d{2}-\d{2}$/.test(v))return v;
-        const m=v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
-        if(m){const day=Number(m[1]),month=Number(m[2]),year=Number(m[3]);const d=new Date(Date.UTC(year,month-1,day));if(d.getUTCFullYear()===year&&d.getUTCMonth()===month-1&&d.getUTCDate()===day)return year+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");}
+        if(/^\\d{4}-\\d{2}-\\d{2}$/.test(v))return v;
+        const match=v.match(/^(\\d{1,2})[\\/.-](\\d{1,2})[\\/.-](\\d{4})$/);
+        if(match){const day=Number(match[1]),month=Number(match[2]),year=Number(match[3]);const d=new Date(Date.UTC(year,month-1,day));if(d.getUTCFullYear()===year&&d.getUTCMonth()===month-1&&d.getUTCDate()===day)return year+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");}
         return v;
       };
-      const normalizedJoinDate=normalizeDate(r.join_date);
-      
-      const dateOk=/^\d{4}-\d{2}-\d{2}$/.test(normalizedJoinDate)&&!Number.isNaN(new Date(normalizedJoinDate+"T00:00:00").getTime());
+      const mapped=parsed.map(row=>{
+        const department_id=deptMap.get(row.department.toLowerCase())||null;
+        const position_id=posMap.get(row.position.toLowerCase())||null;
+        const status=(row.employment_status||"ACTIVE") as Employee["employment_status"];
+        const validStatus=["ACTIVE","INACTIVE","RESIGNED","CONTRACT_ENDED"].includes(status);
+        const selectedPosition=positions.find(position=>position.id===position_id);
+        const resolvedEmploymentType=row.employment_type||selectedPosition?.default_employment_type||"DAILY";
+        const validType=["DAILY","MONTHLY"].includes(resolvedEmploymentType);
+        const normalizedJoinDate=normalizeDate(row.join_date);
+        const dateOk=/^\\d{4}-\\d{2}-\\d{2}$/.test(normalizedJoinDate)&&!Number.isNaN(new Date(normalizedJoinDate+"T00:00:00").getTime());
         const issues:string[]=[];
-        if(!r.npk)issues.push("NPK wajib");else if(existingNpk.has(r.npk)||seen.has(r.npk))issues.push("NPK duplikat");
-        if(!r.full_name)issues.push("Nama wajib");
+        if(!row.npk)issues.push("NPK wajib");else if(existingNpk.has(row.npk)||seen.has(row.npk))issues.push("NPK duplikat");
+        if(!row.full_name)issues.push("Nama wajib");
         if(!department_id)issues.push("Departemen tidak ditemukan");
         if(!position_id)issues.push("Jabatan tidak ditemukan");
-        if(!dateOk)issues.push("Tanggal masuk wajib format DD-MM-YYYY (contoh 31-01-2026) atau YYYY-MM-DD");
+        if(!dateOk)issues.push("Tanggal masuk wajib format DD-MM-YYYY atau YYYY-MM-DD");
         if(!validStatus)issues.push("Status tidak valid");
         if(!validType)issues.push("Jenis penggajian harus DAILY/MONTHLY");
-        
-        if(r.npk)seen.add(r.npk);
-        return {...r,join_date:normalizedJoinDate,phone:r.phone.replace(/\\.0$/,""),employment_type:resolvedEmploymentType,employment_status:validStatus?status:"ACTIVE",department_id,position_id,issue:issues.join("; ")};
+        if(row.npk)seen.add(row.npk);
+        return {...row,join_date:normalizedJoinDate,phone:row.phone.replace(/\\.0$/,""),employment_type:resolvedEmploymentType,employment_status:validStatus?status:"ACTIVE",department_id,position_id,issue:issues.join("; ")};
       });
-      setImportRows(mapped);setImportMessage(mapped.filter(r=>!r.issue).length+" baris siap diimpor; "+mapped.filter(r=>r.issue).length+" baris perlu diperbaiki.");
+      setImportRows(mapped);setImportMessage(mapped.filter(row=>!row.issue).length+" baris siap diimpor; "+mapped.filter(row=>row.issue).length+" baris perlu diperbaiki.");
     }catch(e){setImportMessage(e instanceof Error?e.message:"File gagal dibaca.");}
   }
   function updateImportRow(line:number,field:keyof ImportRow,value:string){
