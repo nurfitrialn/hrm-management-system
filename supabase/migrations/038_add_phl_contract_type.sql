@@ -28,8 +28,7 @@ begin
   from public.user_profiles
   where id = auth.uid() and is_active = true;
   if v_role is distinct from 'SUPER_ADMIN'
-    and v_role is distinct from 'HRD'
-    and v_role is distinct from 'ADMIN' then
+    and v_role is distinct from 'HRD' then
     raise exception 'Akses ditolak. Pembaruan kontrak hanya untuk Super Admin, Admin, atau HRD.';
   end if;
 
