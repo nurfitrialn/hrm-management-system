@@ -57,7 +57,7 @@ export function EmployeeMaster() {
       if(profileError) throw profileError;
       if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role)){setRows([]);setError("Akses ditolak. Menu Data Karyawan hanya dapat dikelola oleh Super Admin atau HRD.");return;}
       const [employeesResult,departmentsResult,positionsResult]=await Promise.all([
-        supabase.from("employees").select("id,npk,full_name,email,phone,placement,birth_place,birth_date,address,nik,department_id,position_id,employment_type,employment_status,join_date,end_date,departments(name),positions(name)").order("full_name"),
+        supabase.from("employees").select("id,npk,full_name,email,phone,placement,birth_place,birth_date,address,kelurahan,kecamatan,kabupaten_kota,provinsi,nik,department_id,position_id,employment_type,employment_status,join_date,end_date,departments(name),positions(name)").order("full_name"),
         supabase.from("departments").select("id,name").eq("is_active",true).order("name"),
         supabase.from("positions").select("*").eq("is_active",true).order("name")
       ]);
