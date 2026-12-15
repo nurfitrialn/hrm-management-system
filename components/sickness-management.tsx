@@ -1,0 +1,113 @@
+"use client";
+
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { createClient } from "@/lib/supabase/client";
+import { HeartPulse, RefreshCw, Plus, Save, CheckCircle2, AlertCircle, FileUp, Trash2 } from "lucide-react";
+
+type Employee={id:string;npk:string;full_name:string};
+type Sickness={id:string;employee_id:string;sick_date:string;sick_category:"SKD"|"WORK_ACCIDENT";days:number;diagnosis_note:string|null;incident_note:string|null;document_path:string|null;payment_status:"PENDING"|"PAID"|"UNPAID"|"REVIEW_REQUIRED";is_approved:boolean;paid_in_month:string|null;created_at:string};
+const today=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);};
+const monthStart=(date:string)=>date.slice(0,7)+"-01";
+const fmt=(d:string)=>new Date(d+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"short",year:"numeric"});
+const money=(n:number)=>n.toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0});
+const errorText=(e:unknown)=>e&&typeof e==="object"&&"message"in e?String((e as {message:unknown}).message):"Terjadi kesalahan.";
+
+export function SicknessManagement(){
+ const [employees,setEmployees]=useState<Employee[]>([]);
+ const [rows,setRows]=useState<Sickness[]>([]);
+ const [filter,setFilter]=useState<"ALL"|"SKD"|"WORK_ACCIDENT">("ALL");
+ const [month,setMonth]=useState(today().slice(0,7));
+ const [query,setQuery]=useState("");
+ const [loading,setLoading]=useState(true);
+ const [saving,setSaving]=useState(false);
+ const [error,setError]=useState("");
+ const [notice,setNotice]=useState("");
+ const [formOpen,setFormOpen]=useState(false);
+ const [employeeSearch,setEmployeeSearch]=useState("");
+ const [employeeId,setEmployeeId]=useState("");
+ const [sickDate,setSickDate]=useState(today());
+ const [category,setCategory]=useState<"SKD"|"WORK_ACCIDENT">("SKD");
+ const [days,setDays]=useState("1");
+ const [diagnosis,setDiagnosis]=useState("");
+ const [incident,setIncident]=useState("");
+ const [file,setFile]=useState<File|null>(null);
+
+ async function load(){
+  setLoading(true);setError("");
+  try{
+   const db=createClient();const {data:{user},error:auth}=await db.auth.getUser();if(auth)throw auth;if(!user)throw new Error("Silakan login terlebih dahulu.");
+   const {data:profile,error:p}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(p)throw p;
+   if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Modul Sakit hanya untuk Super Admin dan HRD.");
+   const [er,sr]=await Promise.all([
+    db.from("employees").select("id,npk,full_name").eq("employment_status","ACTIVE").order("full_name"),
+    db.from("sickness_records").select("id,employee_id,sick_date,sick_category,days,diagnosis_note,incident_note,document_path,payment_status,is_approved,paid_in_month,created_at").gte("sick_date",month+"-01").lte("sick_date",month+"-31").order("sick_date",{ascending:false})
+   ]);
+   if(er.error)throw er.error;if(sr.error)throw sr.error;
+   setEmployees((er.data||[]) as Employee[]);setRows((sr.data||[]) as Sickness[]);
+  }catch(e){setError(errorText(e));}
+  finally{setLoading(false);}
+ }
+ useEffect(()=>{void load();},[month]);
+ const employeeMap=useMemo(()=>new Map(employees.map(e=>[e.id,e])),[employees]);
+ const matches=employees.filter(e=>(e.npk+" "+e.full_name).toLowerCase().includes(employeeSearch.trim().toLowerCase())).slice(0,10);
+ const shown=rows.filter(r=>(filter==="ALL"||r.sick_category===filter)&&(!query.trim()||(employeeMap.get(r.employee_id)?.npk+" "+employeeMap.get(r.employee_id)?.full_name).toLowerCase().includes(query.trim().toLowerCase())));
+ const paidSkdCount=rows.filter(r=>r.sick_category==="SKD"&&r.payment_status==="PAID").length;
+ const reset=()=>{setEmployeeId("");setEmployeeSearch("");setSickDate(today());setCategory("SKD");setDays("1");setDiagnosis("");setIncident("");setFile(null);};
+
+ async function submit(e:FormEvent<HTMLFormElement>){
+  e.preventDefault();setError("");setNotice("");
+  if(!employeeId){setError("Pilih karyawan terlebih dahulu.");return;}
+  const duration=Number(days);if(!Number.isFinite(duration)||duration<=0||duration>31){setError("Durasi sakit harus lebih dari 0 dan maksimal 31 hari.");return;}
+  if(category==="SKD"&&duration>1){setError("Aturan perusahaan untuk SKD berbayar dibatasi maksimal 1 hari dalam satu catatan. Untuk periode sakit lebih lama, catat hari lainnya sebagai tidak dibayar sambil menunggu kebijakan lanjutan.");return;}
+  if(category==="WORK_ACCIDENT"&&!incident.trim()){setError("Keterangan kronologi kecelakaan kerja wajib diisi.");return;}
+  if(!file){setError("Unggah dokumen pendukung: SKD atau bukti kecelakaan kerja.");return;}
+  if(file.size>10*1024*1024){setError("Ukuran file maksimal 10 MB.");return;}
+  if(!/\.(pdf|png|jpe?g)$/i.test(file.name)){setError("Format file harus PDF, PNG, atau JPG.");return;}
+  setSaving(true);
+  try{
+   const db=createClient();const {data:{user},error:auth}=await db.auth.getUser();if(auth)throw auth;if(!user)throw new Error("Sesi login berakhir.");
+   const path=user.id+"/"+Date.now()+"-"+crypto.randomUUID()+"."+file.name.split(".").pop()!.toLowerCase();
+   const {error:uploadError}=await db.storage.from("sickness-documents").upload(path,file,{upsert:false,contentType:file.type||undefined});
+   if(uploadError)throw new Error("Upload bukti sakit gagal. Pastikan bucket Storage 'sickness-documents' tersedia. Detail: "+uploadError.message);
+   const {error:insertError}=await db.from("sickness_records").insert({
+    employee_id:employeeId,sick_date:sickDate,sick_category:category,days:duration,
+    diagnosis_note:diagnosis.trim()||null,incident_note:category==="WORK_ACCIDENT"?incident.trim():null,
+    document_path:path,payment_status:"PENDING",is_approved:false,created_by:user.id
+   });
+   if(insertError)throw insertError;
+   setNotice("Catatan sakit berhasil disimpan dan menunggu verifikasi HRD.");setFormOpen(false);reset();await load();
+  }catch(e){setError(errorText(e));}finally{setSaving(false);}
+ }
+
+ async function decide(row:Sickness,paid:boolean){
+  setSaving(true);setError("");setNotice("");
+  try{
+   const db=createClient();const {data:{user},error:auth}=await db.auth.getUser();if(auth)throw auth;if(!user)throw new Error("Sesi login berakhir.");
+   const {data:profile,error:p}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(p)throw p;
+   if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Akses persetujuan ditolak.");
+   const update={is_approved:true,approved_by:user.id,approved_at:new Date().toISOString(),payment_status:row.sick_category==="WORK_ACCIDENT"?"REVIEW_REQUIRED":paid?"PAID":"UNPAID",paid_in_month:row.sick_category==="SKD"&&paid?monthStart(row.sick_date):null,updated_at:new Date().toISOString()};
+   const {error:e}=await db.from("sickness_records").update(update).eq("id",row.id).eq("is_approved",false);if(e)throw e;
+   setNotice(row.sick_category==="WORK_ACCIDENT"?"Kasus kecelakaan kerja disetujui untuk dicatat dan diteruskan ke pemeriksaan HRD/Manajemen. Hak dan nominal pembayaran belum ditentukan oleh konfigurasi ini.":paid?"SKD disetujui sebagai 1 hari sakit berbayar pada bulan "+row.sick_date.slice(0,7)+".":"SKD dicatat sebagai tidak dibayar.");
+   await load();
+  }catch(e){setError(errorText(e));}finally{setSaving(false);}
+ }
+
+ async function remove(row:Sickness){
+  if(row.is_approved){setError("Catatan yang sudah disetujui tidak dapat dihapus. Minta HRD membatalkan persetujuan melalui prosedur koreksi.");return;}
+  if(!window.confirm("Hapus catatan sakit tanggal "+fmt(row.sick_date)+"?"))return;
+  setSaving(true);setError("");setNotice("");
+  try{const db=createClient();const {error:e}=await db.from("sickness_records").delete().eq("id",row.id).eq("is_approved",false);if(e)throw e;setNotice("Catatan sakit dihapus.");await load();}
+  catch(e){setError(errorText(e));}finally{setSaving(false);}
+ }
+ const input="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm";
+ const badge=(row:Sickness)=>row.sick_category==="SKD"?(row.payment_status==="PAID"?"bg-emerald-50 text-emerald-700":row.payment_status==="UNPAID"?"bg-slate-100 text-slate-700":"bg-amber-50 text-amber-800"):"bg-orange-50 text-orange-800";
+ return <div className="space-y-6">
+  <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold tracking-[.18em] text-emerald-700">TIME MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold text-slate-900">Sakit</h1><p className="mt-2 max-w-3xl text-sm text-slate-500">Pencatatan sakit dengan SKD dan kecelakaan kerja, bukti pendukung, serta persetujuan HRD.</p></div><div className="flex gap-2"><button onClick={()=>void load()} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600"><RefreshCw size={15}/> Muat Ulang</button><button onClick={()=>{setError("");setFormOpen(true);}} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white"><Plus size={15}/> Catat Sakit</button></div></header>
+  {error&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"><AlertCircle size={16} className="mr-2 inline"/>{error}</div>}
+  {notice&&<div role="status" className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 size={16} className="mr-2 inline"/>{notice}</div>}
+  <div className="grid gap-3 sm:grid-cols-3"><div className="rounded-2xl border border-slate-200 bg-white p-4"><p className="text-xs text-slate-500">Total catatan sakit bulan ini</p><p className="mt-2 text-2xl font-semibold">{rows.length}</p></div><div className="rounded-2xl border border-slate-200 bg-white p-4"><p className="text-xs text-slate-500">SKD dibayar</p><p className="mt-2 text-2xl font-semibold">{paidSkdCount}</p><p className="text-xs text-slate-400">Maksimal satu hari berbayar per karyawan per bulan.</p></div><div className="rounded-2xl border border-slate-200 bg-white p-4"><p className="text-xs text-slate-500">Kecelakaan kerja</p><p className="mt-2 text-2xl font-semibold">{rows.filter(r=>r.sick_category==="WORK_ACCIDENT").length}</p><p className="text-xs text-slate-400">Menunggu peninjauan manfaat terpisah.</p></div></div>
+  <section className="rounded-2xl border border-slate-200 bg-white p-4"><div className="flex flex-col gap-3 md:flex-row"><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Cari NPK atau nama karyawan..." className={input+" min-w-0 flex-1"}/><input type="month" value={month} onChange={e=>setMonth(e.target.value)} className={input}/><select value={filter} onChange={e=>setFilter(e.target.value as typeof filter)} className={input}><option value="ALL">Semua kategori</option><option value="SKD">Sakit dengan SKD</option><option value="WORK_ACCIDENT">Kecelakaan kerja</option></select></div></section>
+  <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white"><div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold">Daftar catatan sakit</h2><p className="mt-1 text-xs text-slate-500">Menampilkan {shown.length} dari {rows.length} catatan pada {month}.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[1000px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">Tanggal</th><th className="p-3">Karyawan</th><th className="p-3">Kategori</th><th className="p-3">Durasi</th><th className="p-3">Pembayaran</th><th className="p-3">Persetujuan</th><th className="p-3 text-right">Aksi</th></tr></thead><tbody>{loading?<tr><td colSpan={7} className="p-8 text-center text-slate-500">Memuat data...</td></tr>:shown.length===0?<tr><td colSpan={7} className="p-8 text-center text-slate-500">Belum ada catatan sakit.</td></tr>:shown.map(row=><tr key={row.id} className="border-t border-slate-100"><td className="p-3">{fmt(row.sick_date)}</td><td className="p-3"><b>{employeeMap.get(row.employee_id)?.full_name||"Karyawan"}</b><p className="text-xs text-slate-500">{employeeMap.get(row.employee_id)?.npk||"—"}</p></td><td className="p-3"><span className={"rounded-full px-2.5 py-1 text-xs "+badge(row)}>{row.sick_category==="SKD"?"SKD":"Kecelakaan Kerja"}</span></td><td className="p-3">{row.days} hari</td><td className="p-3">{row.payment_status==="PAID"?"Dibayar":row.payment_status==="UNPAID"?"Tidak Dibayar":row.payment_status==="REVIEW_REQUIRED"?"Perlu Tinjauan":"Menunggu"}</td><td className="p-3">{row.is_approved?"Disetujui":"Menunggu HRD"}</td><td className="p-3 text-right"><div className="inline-flex gap-1">{!row.is_approved&&row.sick_category==="SKD"&&<><button onClick={()=>void decide(row,true)} disabled={saving} className="rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs text-white">Bayar 1 hari</button><button onClick={()=>void decide(row,false)} disabled={saving} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs">Tidak bayar</button></>}{!row.is_approved&&row.sick_category==="WORK_ACCIDENT"&&<button onClick={()=>void decide(row,false)} disabled={saving} className="rounded-lg bg-orange-700 px-2.5 py-1.5 text-xs text-white">Verifikasi kasus</button>}<button onClick={()=>void remove(row)} disabled={saving||row.is_approved} title="Hapus catatan yang belum disetujui" className="rounded-lg border border-rose-200 p-1.5 text-rose-700 disabled:opacity-30"><Trash2 size={14}/></button></div></td></tr>)}</tbody></table></div></section>
+  {formOpen&&<div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-slate-950/50 p-4"><form onSubmit={submit} className="my-4 w-full max-w-xl rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold">Catat Sakit Karyawan</h2><p className="mt-1 text-xs text-slate-500">Catatan hanya diproses setelah verifikasi HRD.</p></div><button type="button" onClick={()=>setFormOpen(false)} className="text-sm text-slate-500">Tutup</button></div><div className="grid gap-3 p-5 sm:grid-cols-2"><label className="text-xs font-medium text-slate-600 sm:col-span-2">Cari karyawan (NPK/Nama)<input value={employeeSearch} onChange={e=>{setEmployeeSearch(e.target.value);setEmployeeId("");}} required={!employeeId} className={input} placeholder="Ketik NPK atau nama..."/></label>{employeeSearch&&!employeeId&&<div className="sm:col-span-2 max-h-36 overflow-auto rounded-xl border border-slate-200">{matches.map(e=><button key={e.id} type="button" onClick={()=>{setEmployeeId(e.id);setEmployeeSearch(e.npk+" — "+e.full_name);}} className="flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-emerald-50"><span>{e.full_name}</span><span className="text-xs text-slate-500">{e.npk}</span></button>)}</div>}<label className="text-xs font-medium text-slate-600">Tanggal sakit<input type="date" value={sickDate} onChange={e=>setSickDate(e.target.value)} required className={input}/></label><label className="text-xs font-medium text-slate-600">Kategori<select value={category} onChange={e=>setCategory(e.target.value as typeof category)} className={input}><option value="SKD">Sakit dengan SKD</option><option value="WORK_ACCIDENT">Kecelakaan kerja</option></select></label><label className="text-xs font-medium text-slate-600">Durasi (hari)<input type="number" min="0.5" max="31" step="0.5" value={days} onChange={e=>setDays(e.target.value)} className={input}/></label><label className="text-xs font-medium text-slate-600 sm:col-span-2">Keterangan medis singkat / alasan<textarea value={diagnosis} onChange={e=>setDiagnosis(e.target.value)} rows={2} className="mt-1.5 w-full rounded-xl border border-slate-200 p-3 text-sm"/></label>{category==="WORK_ACCIDENT"&&<label className="text-xs font-medium text-slate-600 sm:col-span-2">Kronologi kecelakaan kerja<textarea value={incident} onChange={e=>setIncident(e.target.value)} required rows={3} className="mt-1.5 w-full rounded-xl border border-slate-200 p-3 text-sm"/></label>}<label className="text-xs font-medium text-slate-600 sm:col-span-2">Bukti pendukung (PDF/JPG/PNG, maks. 10 MB)<input type="file" accept=".pdf,.png,.jpg,.jpeg" onChange={e=>setFile(e.target.files?.[0]||null)} className="mt-1.5 block w-full text-sm" required/></label><div className="sm:col-span-2 rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">{category==="SKD"?"SKD: perusahaan membayar maksimal satu hari sakit per karyawan dalam satu bulan. Hari sakit tambahan dicatat tidak dibayar berdasarkan aturan yang Anda tetapkan.":"Kecelakaan kerja dicatat terpisah dan memerlukan peninjauan HRD/Manajemen. Nominal/ketentuan pembayaran belum diatur otomatis oleh sistem."}</div></div><div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-4"><button type="button" onClick={()=>{setFormOpen(false);reset();}} className="rounded-xl border border-slate-200 px-4 py-2 text-sm">Batal</button><button disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-[#176044] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"><Save size={15}/>{saving?"Menyimpan...":"Simpan Catatan Sakit"}</button></div></form></div>}
+ </div>;
+}
