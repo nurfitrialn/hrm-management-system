@@ -213,7 +213,7 @@ export function EmployeeMaster() {
         const workbook=XLSX.read(new Uint8Array(await file.arrayBuffer()),{type:"array",cellDates:false});
         const employeeSheet=workbook.Sheets["Template Karyawan"]||workbook.Sheets[workbook.SheetNames[0]];
         if(!employeeSheet)throw new Error("Sheet Template Karyawan tidak ditemukan.");
-        const toCsv=(matrix:unknown[][])=>matrix.map(row=>(row as unknown[]).map(v=>String(v??"").replace(/"/g,'""')).map(v=>v.includes(",")?'"'+v+'"':v).join(",")).join("\\n");
+        const toCsv=(matrix:unknown[][])=>matrix.map(row=>(row as unknown[]).map(v=>String(v??"").replace(/"/g,'""')).map(v=>v.includes(",")?'"'+v+'"':v).join(",")).join("\n");
         const employeeMatrix=XLSX.utils.sheet_to_json<unknown[]>(employeeSheet,{header:1,defval:"",raw:false});
         if(employeeMatrix.length<2)throw new Error("Sheet Template Karyawan belum berisi data.");
         const baseRows=parseImportCsv(toCsv(employeeMatrix));
