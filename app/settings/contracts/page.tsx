@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, FileText, Save, Info, Image as ImageIcon, Upload, ExternalLink, FileCheck2, CalendarDays, Search } from "lucide-react";
 import { Sidebar } from "@/components/sidebar";
 import { createClient } from "@/lib/supabase/client";
@@ -37,6 +37,7 @@ export default function ContractDocumentSettingsPage() {
   const [role,setRole] = useState("");
   const [settings,setSettings] = useState<ContractSettings>(defaults);
   const [templateBody,setTemplateBody] = useState("");
+  const templateTextareaRef = useRef<HTMLTextAreaElement|null>(null);
   const [templateSaved,setTemplateSaved] = useState(false);
   const [showTemplatePreview,setShowTemplatePreview] = useState(false);
   const [activeTab,setActiveTab] = useState<"editor"|"archive">("editor");
@@ -116,8 +117,28 @@ export default function ContractDocumentSettingsPage() {
   }
 
   function insertTemplateToken(token:string) {
-    setTemplateBody(value=>value+(value&&!value.endsWith("\n")?"\n":"")+token+"\n");
-    setMessage(token+" ditambahkan ke naskah.");
+    const element=templateTextareaRef.current;
+    if(!element) {
+      setTemplateBody(value=>value+(value&&!value.endsWith("\n")?"\n":"")+token);
+      setMessage(token+" ditambahkan ke naskah.");
+      return;
+    }
+    const start=element.selectionStart;
+    const end=element.selectionEnd;
+    const before=templateBody.slice(0,start);
+    const after=templateBody.slice(end);
+    const needsSpaceBefore=before.length>0&&!/[\\s]$/.test(before);
+    const needsSpaceAfter=after.length>0&&!/^\\s/.test(after);
+    const insertion=(needsSpaceBefore?" ":"")+token+(needsSpaceAfter?" ":"");
+    const next=before+insertion+after;
+    setTemplateBody(next);
+    setTemplateSaved(false);
+    setMessage(token+" disisipkan pada posisi kursor.");
+    requestAnimationFrame(()=>{
+      const cursor=start+insertion.length;
+      element.focus();
+      element.setSelectionRange(cursor,cursor);
+    });
   }
 
   function renderTemplateHtml(source:string) {
@@ -276,13 +297,30 @@ export default function ContractDocumentSettingsPage() {
         <button type="button" onClick={()=>insertTemplateToken("{{kepala_surat}}")} className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-mono text-emerald-800">{"+ {{kepala_surat}}"}</button>
         <span className="text-xs text-slate-500">Klik untuk menempatkan gambar pada naskah.</span>
       </div>
-      <label className={label}>Naskah template<textarea value={templateBody} onChange={e=>setTemplateBody(e.target.value)} rows={22} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white p-4 font-mono text-sm leading-6 text-slate-800 outline-none focus:border-emerald-500" placeholder="Tuliskan isi perjanjian kerja di sini..."/></label>
+      <label className={label}>Naskah template<textarea ref={templateTextareaRef} value={templateBody} onChange={e=>{setTemplateBody(e.target.value);setTemplateSaved(false);}} rows={22} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white p-4 font-mono text-sm leading-6 text-slate-800 outline-none focus:border-emerald-500" placeholder="Tempel atau tulis naskah kontrak di sini. Letakkan kursor pada lokasi yang diinginkan, lalu klik placeholder di atas."/></label>
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <button onClick={()=>void saveTemplateBody()} disabled={saving||loading||role!=="SUPER_ADMIN"} className="inline-flex h-10 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white disabled:opacity-40"><Save size={15}/> Simpan naskah</button>
         <button onClick={()=>setShowTemplatePreview(v=>!v)} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-4 text-sm text-slate-700"><FileText size={15}/>{showTemplatePreview?"Tutup pratinjau":"Pratinjau"}</button>
         {templateSaved&&<span className="text-xs text-emerald-700">Naskah tersimpan</span>}
       </div>
-      {showTemplatePreview&&<div className="mt-4 rounded-xl border border-slate-200 bg-white p-5"><p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Contoh pratinjau (data ilustrasi)</p><div className="whitespace-pre-wrap text-sm leading-7 text-slate-800"><span dangerouslySetInnerHTML={{__html:renderTemplateHtml(templateBody)}} /></div></div>}
+      {showTemplatePreview&&<div className="mt-5 rounded-xl border border-slate-200 bg-slate-100 p-3 sm:p-6">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold text-slate-800">Pratinjau dokumen kontrak</p><p className="text-xs text-slate-500">Tampilan ilustrasi ukuran A4. Data karyawan contoh; periksa kembali sebelum digunakan.</p></div><span className="rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-600">A4 · Potret</span></div>
+        <div className="mx-auto min-h-[1123px] w-full max-w-[794px] bg-white px-9 py-10 shadow-lg sm:px-[72px] sm:py-[64px]">
+          {letterheadImageUrl&&<img src={letterheadImageUrl} alt="Kepala surat" className="mb-5 max-h-[125px] w-full object-contain"/>}
+          <div className="mb-5 flex items-center justify-center">
+            {brandImageUrl?<img src={brandImageUrl} alt="Logo perusahaan" className="max-h-[85px] max-w-[180px] object-contain"/>:<span className="text-xs text-slate-400">Logo perusahaan</span>}
+          </div>
+          <div className="mb-5 border-b-2 border-slate-800 pb-3 text-center">
+            <p className="text-base font-bold uppercase tracking-wide text-slate-900">PT ABDI PUTRA PRATAMA</p>
+            <p className="mt-1 text-[10px] text-slate-500">DOKUMEN PERJANJIAN KERJA</p>
+          </div>
+          <div className="contract-preview-content whitespace-pre-wrap break-words text-[11px] leading-[1.75] text-slate-900" dangerouslySetInnerHTML={{__html:renderTemplateHtml(templateBody)}}/>
+          <div className="mt-12 grid grid-cols-2 gap-10 text-center text-[11px] text-slate-800">
+            <div><p>Pihak Pertama</p><div className="h-20"/><p className="border-t border-slate-400 pt-2 font-semibold">PT Abdi Putra Pratama</p></div>
+            <div><p>Pihak Kedua</p><div className="h-20"/><p className="border-t border-slate-400 pt-2 font-semibold">{sampleData.nama_karyawan}</p></div>
+          </div>
+        </div>
+      </div>}
     </section>
     <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 className="font-semibold text-slate-900">Format nomor kontrak</h2><p className="mt-1 text-xs leading-5 text-slate-500">Atur awalan, urutan, bulan Romawi, tahun, dan akhiran nomor dokumen. Perubahan berlaku untuk nomor baru setelah diterapkan.</p>
@@ -297,7 +335,7 @@ export default function ContractDocumentSettingsPage() {
       <button onClick={()=>void saveSettings()} disabled={saving||loading||role!=="SUPER_ADMIN"} className="mt-4 inline-flex h-10 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white disabled:opacity-40"><Save size={15}/> Simpan pengaturan</button>
       {role!=="SUPER_ADMIN"&&!loading&&<p className="mt-2 text-xs text-amber-700">HRD dapat melihat pengaturan, tetapi hanya Super Admin yang dapat mengubahnya.</p>}
     </section>
-    <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-xs leading-5 text-blue-900"><Info size={15} className="mb-1"/> Catatan: naskah template dan pola nomor disimpan sebagai konfigurasi. Placeholder akan dihubungkan ke data karyawan dan kontrak ketika generator dokumen pada transaksi Kontrak Kerja diintegrasikan. Nomor pada riwayat lama tidak diubah.</div>
+    <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-xs leading-5 text-blue-900"><Info size={15} className="mb-1"/> Catatan: editor ini menyimpan naskah dan menampilkan pratinjau A4 dengan data contoh. Integrasi pengisian otomatis dan pembuatan PDF dari naskah ini pada transaksi Kontrak Kerja merupakan tahap berikutnya.</div>
     </>}
     {activeTab==="archive"&&<section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-semibold text-slate-900">Arsip dokumen kontrak</h2><p className="mt-1 text-xs text-slate-500">Dokumen kontrak yang sudah tersimpan di sistem, bukan sekadar data kontrak tanpa file.</p></div><button onClick={()=>void loadArchive()} className="inline-flex h-9 items-center gap-2 rounded-xl border border-slate-200 px-3 text-xs text-slate-700"><Search size={14}/> Muat ulang</button></div>
