@@ -38,7 +38,6 @@ export function EmployeeContracts(){
  const [notice,setNotice]=useState("");
  const [search,setSearch]=useState("");
  const [filter,setFilter]=useState("ALL");
- const [employeeFilter,setEmployeeFilter]=useState("ALL");
  const [modal,setModal]=useState(false);
  const [history,setHistory]=useState<Employee|null>(null);
  const [draft,setDraft]=useState<Draft>(blank());
@@ -84,8 +83,7 @@ export function EmployeeContracts(){
   const hay=[item.employee.npk,item.employee.full_name,relationName(item.employee.departments),relationName(item.employee.positions),item.current?.contract_number||""].join(" ").toLowerCase();
   const okSearch=!search||hay.includes(search.toLowerCase());
   const okStatus=filter==="ALL"||item.status===filter;
-  const okEmployee=employeeFilter==="ALL"||item.employee.id===employeeFilter;
-  return okSearch&&okStatus&&okEmployee;
+  return okSearch&&okStatus;
  });
  const stats=[
   {label:"Total Karyawan",value:employees.length,icon:<FileText size={18}/>,tone:"bg-slate-100 text-slate-700"},
@@ -245,10 +243,9 @@ export function EmployeeContracts(){
   {notice&&<div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
   <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{stats.map(s=><article key={s.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex items-center justify-between"><span className="text-xs font-medium text-slate-500">{s.label}</span><span className={"rounded-xl p-2 "+s.tone}>{s.icon}</span></div><p className="mt-3 text-2xl font-semibold tabular-nums text-slate-900">{loading?"—":s.value}</p></article>)}</section>
   <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-   <div className="grid gap-3 md:grid-cols-[1fr_220px_230px]">
+   <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_220px]">
     <label className={label}>Cari karyawan / NPK / nomor kontrak<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Ketik nama, NPK, atau nomor kontrak..." className={field}/></label>
     <label className={label}>Status kontrak<select value={filter} onChange={e=>setFilter(e.target.value)} className={field}><option value="ALL">Semua status</option><option value="AKTIF">Aktif</option><option value="SEGERA BERAKHIR">Segera berakhir (90 hari)</option><option value="BERAKHIR">Sudah berakhir</option><option value="BELUM DICATAT">Belum dicatat</option><option value="TANPA BATAS">Tanpa batas waktu</option></select></label>
-    <label className={label}>Karyawan<select value={employeeFilter} onChange={e=>setEmployeeFilter(e.target.value)} className={field}><option value="ALL">Semua karyawan</option>{employees.map(e=><option key={e.id} value={e.id}>{e.npk} · {e.full_name}</option>)}</select></label>
    </div>
   </section>
   <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
