@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 
 type Employee = {
-  id: string; npk: string; full_name: string; email: string | null; phone: string | null; placement: string | null;
+  id: string; npk: string; full_name: string; email: string | null; phone: string | null; placement: string | null; birth_place:string|null; birth_date:string|null; address:string|null; nik:string|null;
   department_id: string | null; position_id: string | null; employment_type: string | null;
   employment_status: "ACTIVE"|"INACTIVE"|"RESIGNED"|"CONTRACT_ENDED";
   join_date: string; end_date: string | null;
@@ -18,11 +18,11 @@ type Lookup = { id: string; name: string };
 type PositionLookup=Lookup & { employee_group?:string; workdays_per_week?:number; effective_minutes_per_day?:number; saturday_effective_minutes?:number; break_minutes?:number; default_employment_type?:"DAILY"|"MONTHLY" };
 type ImportRow={line:number;npk:string;full_name:string;email:string;phone:string;department:string;position:string;placement:string;employment_type:string;employment_status:Employee["employment_status"];join_date:string;department_id:string|null;position_id:string|null;issue:string};
 type Draft = {
-  npk:string; full_name:string; email:string; phone:string; placement:string; department_id:string;
+  npk:string; full_name:string; email:string; phone:string; placement:string; birth_place:string; birth_date:string; address:string; nik:string; department_id:string;
   position_id:string; employment_type:string; employment_status:Employee["employment_status"];
   join_date:string; end_date:string;
 };
-const emptyDraft=():Draft=>({npk:"",full_name:"",email:"",phone:"",placement:"",department_id:"",position_id:"",employment_type:"DAILY",employment_status:"ACTIVE",join_date:new Date().toISOString().slice(0,10),end_date:""});
+const emptyDraft=():Draft=>({npk:"",full_name:"",email:"",phone:"",placement:"",birth_place:"",birth_date:"",address:"",nik:"",department_id:"",position_id:"",employment_type:"DAILY",employment_status:"ACTIVE",join_date:new Date().toISOString().slice(0,10),end_date:""});
 const statusLabels:Record<Employee["employment_status"],string>={ACTIVE:"Aktif",INACTIVE:"Tidak Aktif",RESIGNED:"Resign",CONTRACT_ENDED:"Kontrak Berakhir"};
 const relationName=(value:{name:string}|{name:string}[]|null|undefined)=>Array.isArray(value)?value[0]?.name||"":value?.name||"";
 
@@ -57,7 +57,7 @@ export function EmployeeMaster() {
       if(profileError) throw profileError;
       if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role)){setRows([]);setError("Akses ditolak. Menu Data Karyawan hanya dapat dikelola oleh Super Admin atau HRD.");return;}
       const [employeesResult,departmentsResult,positionsResult]=await Promise.all([
-        supabase.from("employees").select("id,npk,full_name,email,phone,placement,department_id,position_id,employment_type,employment_status,join_date,end_date,departments(name),positions(name)").order("full_name"),
+        supabase.from("employees").select("id,npk,full_name,email,phone,placement,birth_place,birth_date,address,nik,department_id,position_id,employment_type,employment_status,join_date,end_date,departments(name),positions(name)").order("full_name"),
         supabase.from("departments").select("id,name").eq("is_active",true).order("name"),
         supabase.from("positions").select("*").eq("is_active",true).order("name")
       ]);
@@ -120,7 +120,7 @@ export function EmployeeMaster() {
   }
 
   function openNew(){setEditingId(null);const first=positions[0];setDraft({...emptyDraft(),position_id:first?.id||"",employment_type:first?.default_employment_type||"DAILY"});setNotice("");setModal(true);}
-  function openEdit(row:Employee){setEditingId(row.id);setDraft({npk:row.npk,full_name:row.full_name,email:row.email||"",phone:row.phone||"",placement:row.placement||"",department_id:row.department_id||"",position_id:row.position_id||"",employment_type:row.employment_type||"DAILY",employment_status:row.employment_status,join_date:row.join_date,end_date:row.end_date||""});setNotice("");setModal(true);}
+  function openEdit(row:Employee){setEditingId(row.id);setDraft({npk:row.npk,full_name:row.full_name,email:row.email||"",phone:row.phone||"",placement:row.placement||"",birth_place:row.birth_place||"",birth_date:row.birth_date||"",address:row.address||"",nik:row.nik||"",department_id:row.department_id||"",position_id:row.position_id||"",employment_type:row.employment_type||"DAILY",employment_status:row.employment_status,join_date:row.join_date,end_date:row.end_date||""});setNotice("");setModal(true);}
 
   async function save() {
     if(!draft.npk.trim()||!draft.full_name.trim()||!draft.join_date){setNotice("NPK, nama lengkap, dan tanggal masuk wajib diisi.");return;}
@@ -131,7 +131,7 @@ export function EmployeeMaster() {
       const supabase=createClient();
       const payload={
         npk:draft.npk.trim().toUpperCase(),full_name:draft.full_name.trim(),
-        email:draft.email.trim()||null,phone:draft.phone.trim()||null,placement:draft.placement.trim()||null,
+        email:draft.email.trim()||null,phone:draft.phone.trim()||null,placement:draft.placement.trim()||null,birth_place:draft.birth_place.trim()||null,birth_date:draft.birth_date||null,address:draft.address.trim()||null,nik:draft.nik.trim()||null,
         department_id:draft.department_id||null,position_id:draft.position_id||null,
         employment_type:draft.employment_type||null,employment_status:draft.employment_status,
         join_date:draft.join_date,end_date:draft.end_date||null,updated_at:new Date().toISOString()
@@ -344,6 +344,10 @@ export function EmployeeMaster() {
       <label className={label}>Email<input type="email" value={draft.email} onChange={e=>setDraft({...draft,email:e.target.value})} className={field}/></label>
       <label className={label}>Nomor telepon<input value={draft.phone} onChange={e=>setDraft({...draft,phone:e.target.value})} className={field}/></label>
       <label className={label}>Penempatan<input value={draft.placement} onChange={e=>setDraft({...draft,placement:e.target.value})} className={field} placeholder="Plant 1 / Area Produksi"/></label>
+      <label className={label}>Tempat lahir<input value={draft.birth_place} onChange={e=>setDraft({...draft,birth_place:e.target.value})} className={field} placeholder="Kota kelahiran"/></label>
+      <label className={label}>Tanggal lahir<input type="date" value={draft.birth_date} onChange={e=>setDraft({...draft,birth_date:e.target.value})} className={field}/></label>
+      <label className={label}>NIK<input value={draft.nik} onChange={e=>setDraft({...draft,nik:e.target.value})} className={field} placeholder="Nomor Induk Kependudukan" maxLength={16}/></label>
+      <label className={label+" sm:col-span-2"}>Alamat lengkap<input value={draft.address} onChange={e=>setDraft({...draft,address:e.target.value})} className={field} placeholder="Jalan, RT/RW, kelurahan/desa, kecamatan, kabupaten/kota, provinsi"/></label>
       <label className={label}>Departemen<select value={draft.department_id} onChange={e=>setDraft({...draft,department_id:e.target.value})} className={field}><option value="">Pilih departemen</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
       <label className={label}>Jabatan<select value={draft.position_id} onChange={e=>{const selected=positions.find(p=>p.id===e.target.value);setDraft({...draft,position_id:e.target.value,employment_type:selected?.default_employment_type||draft.employment_type});}} className={field}><option value="">Pilih jabatan</option>{positions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
       <label className={label}>Jenis penggajian<select value={draft.employment_type} onChange={e=>setDraft({...draft,employment_type:e.target.value})} className={field}><option value="DAILY">Harian</option><option value="MONTHLY">Bulanan</option></select></label>
