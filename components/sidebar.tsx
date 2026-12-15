@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard, Users, CalendarCheck, Clock3, CalendarDays, Wallet,
-  FileText, ChartNoAxesCombined, Menu, X, Building2, LogOut, Settings,
+  FileText, ChartNoAxesCombined, Menu, X, Building2, LogOut,
   UserCircle2, ChevronUp, ShieldCheck, Shield, SlidersHorizontal, FileClock,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -28,9 +28,6 @@ const groups = [
   { title: "COMPENSATION", items: [
     { label: "Payroll", href: "/payroll", icon: Wallet },
     { label: "Slip Gaji", href: "/payslips", icon: FileText }
-  ]},
-  { title: "ADMINISTRATION", items: [
-    { label: "Pengaturan", href: "/settings", icon: SlidersHorizontal }
   ]},
   { title: "ANALYTICS", items: [
     { label: "Laporan HR", href: "/reports", icon: ChartNoAxesCombined },
@@ -128,7 +125,6 @@ export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
   }
 
   const profileHref = "/profile/";
-  const settingsHref = "/settings/";
 
   return <>
     <button aria-label="Buka menu" onClick={() => setOpen(!open)} className="fixed left-4 top-4 z-50 rounded-xl bg-navy-900 p-2 text-white shadow-lg lg:hidden">{open ? <X size={20}/> : <Menu size={20}/>}</button>
@@ -144,7 +140,6 @@ export function Sidebar({ userName, userRole, authenticated }: SidebarProps) {
         {accountOpen && <div className="absolute bottom-[calc(100%-4px)] left-3 right-3 overflow-hidden rounded-xl border border-white/10 bg-[#1b2b40] p-1.5 shadow-2xl">
           {signedIn && authorized ? <>
             <Link href={profileHref} onClick={() => {setAccountOpen(false);setOpen(false);}} className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition ${pathname.startsWith("/profile") ? "bg-brand-600 text-white" : "text-slate-200 hover:bg-white/10"}`}><UserCircle2 size={17}/> Profil</Link>
-            <Link href={settingsHref} onClick={() => {setAccountOpen(false);setOpen(false);}} className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition ${pathname.startsWith("/settings") ? "bg-brand-600 text-white" : "text-slate-200 hover:bg-white/10"}`}><Settings size={17}/> Pengaturan</Link>
             <div className="my-1 border-t border-white/10"/>
             <button onClick={() => void handleLogout()} disabled={busy} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm text-rose-300 transition hover:bg-rose-500/10 disabled:opacity-50"><LogOut size={17}/>{busy ? "Keluar..." : "Keluar"}</button>
           </> : signedIn ? <div className="px-3 py-3 text-xs leading-5 text-amber-100">Akses menunggu persetujuan Super Admin.</div> : <Link href="/login/" onClick={() => {setAccountOpen(false);setOpen(false);}} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm text-emerald-300 hover:bg-white/10"><ShieldCheck size={17}/> Masuk ke HRM</Link>}
