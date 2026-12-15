@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard, Users, CalendarCheck, Clock3, CalendarDays, Wallet,
   FileText, ChartNoAxesCombined, Menu, X, Building2, LogOut, Settings,
-  UserCircle2, ChevronUp, ShieldCheck, Shield, SlidersHorizontal,
+  UserCircle2, ChevronUp, ShieldCheck, Shield, SlidersHorizontal, FileClock,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -15,7 +15,8 @@ const groups = [
     { label: "Dashboard", href: "/", icon: LayoutDashboard },
     { label: "Identitas Perusahaan", href: "/company", icon: Building2 },
     { label: "Organisasi", href: "/organization", icon: Building2 },
-    { label: "Data Karyawan", href: "/employees", icon: Users }
+    { label: "Data Karyawan", href: "/employees", icon: Users },
+    { label: "Kontrak Kerja", href: "/contracts", icon: FileClock }
   ]},
   { title: "TIME MANAGEMENT", items: [
     { label: "Shift & Jadwal", href: "/schedules", icon: Clock3 },
