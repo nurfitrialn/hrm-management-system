@@ -194,11 +194,33 @@ function LoginContent() {
             </div>
             <p className="text-xs font-semibold tracking-[0.2em] text-emerald-300">PEOPLE · ATTENDANCE · PAYROLL</p>
             <h1 className="mt-5 text-4xl font-semibold leading-tight">Manage your people. Empower your operations.</h1>
-            <p className="mt-5 max-w-md text-sm leading-7 text-slate-200/80">Satu sistem terintegrasi untuk mengelola data karyawan, kehadiran, jadwal kerja, cuti, lembur, dan penggajian PT Abdi Putra Pratama.</p>
+            <p className="mt-5 max-w-md text-sm leading-7 text-slate-200/85">Satu workspace terintegrasi untuk mengelola seluruh siklus SDM—mulai dari data karyawan, kehadiran, jadwal kerja, cuti, hingga penggajian.</p>
+
             <div className="mt-9 grid max-w-md grid-cols-3 gap-3">
-              <div className="rounded-2xl border border-white/10 bg-white/5 p-3"><p className="text-lg font-semibold text-white">01</p><p className="mt-1 text-[10px] tracking-wide text-emerald-100/80">PEOPLE</p></div>
-              <div className="rounded-2xl border border-white/10 bg-white/5 p-3"><p className="text-lg font-semibold text-white">02</p><p className="mt-1 text-[10px] tracking-wide text-emerald-100/80">ATTENDANCE</p></div>
-              <div className="rounded-2xl border border-white/10 bg-white/5 p-3"><p className="text-lg font-semibold text-white">03</p><p className="mt-1 text-[10px] tracking-wide text-emerald-100/80">PAYROLL</p></div>
+              <div className="login-feature-tile rounded-2xl border border-white/15 bg-white/[0.07] p-3.5">
+                <div className="mb-3 grid h-9 w-9 place-items-center rounded-xl bg-emerald-300/15 text-emerald-200"><svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c.4-3 2.2-4.5 5.5-4.5s5.1 1.5 5.5 4.5M16 11a2.5 2.5 0 1 0 0-5M16 15c2.5.2 3.8 1.5 4.2 4"/></svg></div>
+                <p className="text-[11px] font-semibold tracking-[0.12em] text-emerald-100">PEOPLE</p>
+                <p className="mt-1 text-[10px] text-white/55">Data & organisasi</p>
+              </div>
+              <div className="login-feature-tile rounded-2xl border border-white/15 bg-white/[0.07] p-3.5">
+                <div className="mb-3 grid h-9 w-9 place-items-center rounded-xl bg-emerald-300/15 text-emerald-200"><svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4m8-4v4M4 10h16m-11 4h2m2 0h2m-6 3h2"/></svg></div>
+                <p className="text-[11px] font-semibold tracking-[0.12em] text-emerald-100">ATTENDANCE</p>
+                <p className="mt-1 text-[10px] text-white/55">Absensi & jadwal</p>
+              </div>
+              <div className="login-feature-tile rounded-2xl border border-white/15 bg-white/[0.07] p-3.5">
+                <div className="mb-3 grid h-9 w-9 place-items-center rounded-xl bg-emerald-300/15 text-emerald-200"><svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3.5" y="6" width="17" height="13" rx="2"/><path d="M3.5 10h17m-12 5h4"/></svg></div>
+                <p className="text-[11px] font-semibold tracking-[0.12em] text-emerald-100">PAYROLL</p>
+                <p className="mt-1 text-[10px] text-white/55">Gaji & slip gaji</p>
+              </div>
+            </div>
+
+            <div className="mt-7 flex max-w-md items-center gap-3 rounded-2xl border border-emerald-200/15 bg-emerald-100/[0.06] px-4 py-3">
+              <div className="flex -space-x-2">
+                <span className="grid h-7 w-7 place-items-center rounded-full border-2 border-[#1e3b4a] bg-emerald-300/25 text-[9px] font-bold text-emerald-100">HR</span>
+                <span className="grid h-7 w-7 place-items-center rounded-full border-2 border-[#1e3b4a] bg-teal-300/25 text-[9px] font-bold text-teal-100">IT</span>
+                <span className="grid h-7 w-7 place-items-center rounded-full border-2 border-[#1e3b4a] bg-sky-300/25 text-[9px] font-bold text-sky-100">OP</span>
+              </div>
+              <p className="text-[11px] leading-5 text-emerald-50/75">Terhubung dalam satu sistem. Sederhana, rapi, dan terintegrasi.</p>
             </div>
           </div>
           <p className="text-xs text-white/50">Secure workspace · Authorized access only</p>
