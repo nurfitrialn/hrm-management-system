@@ -202,7 +202,7 @@ export function EmployeeMaster() {
     setImportFile(file);setImportRows([]);setImportMessage("");setError("");if(!file)return;
     if(file.size>5*1024*1024){setImportMessage("Ukuran file maksimal 5 MB.");return;}
     try{
-      let parsed:Array<{line:number;npk:string;full_name:string;email:string;phone:string;department:string;position:string;placement:string;employment_type:string;employment_status:string;join_date:string}>;
+      let parsed:ReturnType<typeof parseImportCsv>;
       if(/\.csv$/i.test(file.name)) parsed=parseImportCsv(await file.text());
       else{
         if(!/\.(xlsx|xls)$/i.test(file.name))throw new Error("Gunakan file .xlsx, .xls, atau .csv.");
