@@ -12,6 +12,7 @@ export const hrmModules: HrmModule[] = [
   { title: "Absensi Harian", description: "Pantau kehadiran dan status verifikasi absensi.", href: "/attendance", group: "Time Management" },
   { title: "Import Fingerprint", description: "Unggah dan validasi file dari mesin Solution.", href: "/attendance/import", group: "Time Management" },
   { title: "Shift & Jadwal", description: "Atur standar hari kerja, jam efektif, dan aturan shift fingerprint.", href: "/schedules", group: "Time Management" },
+  { title: "Jadwal OFF / DAY OFF", description: "Atur jadwal istirahat fleksibel per karyawan dan departemen.", href: "/day-off", group: "Time Management" },
   { title: "Cuti & Izin", description: "Permohonan, persetujuan, dan saldo cuti.", href: "/leave", group: "Time Management" },
   { title: "Lembur", description: "Pengajuan dan persetujuan jam lembur.", href: "/overtime", group: "Time Management" },
   { title: "Payroll", description: "Proses penggajian harian dan bulanan.", href: "/payroll", group: "Compensation" },
