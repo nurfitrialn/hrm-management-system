@@ -10,6 +10,7 @@ import { FingerprintImport } from "@/components/fingerprint-import";
 import { ShiftSchedule } from "@/components/shift-schedule";
 import { DayOffManagement } from "@/components/day-off-management";
 import { LeaveManagement } from "@/components/leave-management";
+import { SicknessManagement } from "@/components/sickness-management";
 import { OvertimeManagement } from "@/components/overtime-management";
 import { PayrollManagement } from "@/components/payroll-management";
 import { AttendanceAnalysis } from "@/components/attendance-analysis";
@@ -56,6 +57,9 @@ export default async function ModulePage({ params }: { params: Promise<{ module:
   }
   if (path === "/attendance/import") {
     return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses HRM" userRole="Verifikasi akun" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><FingerprintImport/></div></main></div>;
+  }
+  if (path === "/sickness") {
+    return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses HRM" userRole="Verifikasi akun" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><SicknessManagement/></div></main></div>;
   }
   if (path === "/leave") {
     return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses HRM" userRole="Verifikasi akun" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><LeaveManagement/></div></main></div>;
