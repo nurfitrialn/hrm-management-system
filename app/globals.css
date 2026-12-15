@@ -279,3 +279,75 @@ button, input, select, textarea { font: inherit; }
 @media (max-width: 1100px) and (min-width: 641px) {
   .login-feature-tile { padding: 12px; }
 }
+
+
+/* Calm, animated ambient background for the authenticated dashboard */
+.dashboard-page {
+  background:
+    radial-gradient(ellipse at 12% 8%, rgba(16,185,129,.08), transparent 34%),
+    radial-gradient(ellipse at 92% 88%, rgba(20,184,166,.08), transparent 38%),
+    #f4f7fb;
+}
+.dashboard-ambient { overflow: hidden; }
+.dashboard-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(1px);
+  will-change: transform;
+  animation: dashboard-orb-drift 22s ease-in-out infinite alternate;
+}
+.dashboard-orb-one {
+  width: min(44vw, 560px); height: min(44vw, 560px);
+  left: -15vw; top: 5vh;
+  background: radial-gradient(circle at 45% 45%, rgba(16,185,129,.13), rgba(16,185,129,.035) 48%, transparent 72%);
+}
+.dashboard-orb-two {
+  width: min(48vw, 620px); height: min(48vw, 620px);
+  right: -17vw; top: 25vh;
+  background: radial-gradient(circle at 50% 50%, rgba(45,212,191,.12), rgba(45,212,191,.025) 50%, transparent 72%);
+  animation-duration: 28s; animation-delay: -8s;
+}
+.dashboard-orb-three {
+  width: min(34vw, 440px); height: min(34vw, 440px);
+  right: 18vw; bottom: -20vh;
+  background: radial-gradient(circle at 50% 50%, rgba(59,130,246,.055), rgba(16,185,129,.035) 48%, transparent 72%);
+  animation-duration: 25s; animation-delay: -12s;
+}
+.dashboard-grid {
+  position: absolute; inset: 0;
+  opacity: .34;
+  background-image:
+    linear-gradient(rgba(100,116,139,.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(100,116,139,.045) 1px, transparent 1px);
+  background-size: 54px 54px;
+  mask-image: linear-gradient(to bottom, rgba(0,0,0,.32), transparent 76%);
+}
+.dashboard-glow-line {
+  position: absolute;
+  height: 1px;
+  width: 36vw;
+  opacity: .55;
+  transform: rotate(-24deg);
+  background: linear-gradient(90deg, transparent, rgba(16,185,129,.2), transparent);
+  animation: dashboard-line-drift 18s ease-in-out infinite alternate;
+}
+.dashboard-glow-line-one { left: 4%; top: 34%; }
+.dashboard-glow-line-two { right: 2%; top: 72%; animation-delay: -9s; }
+@keyframes dashboard-orb-drift {
+  from { transform: translate3d(0,0,0) scale(1); }
+  to { transform: translate3d(32px,-24px,0) scale(1.08); }
+}
+@keyframes dashboard-line-drift {
+  from { translate: -24px 0; opacity: .22; }
+  to { translate: 36px 0; opacity: .62; }
+}
+@media (max-width: 640px) {
+  .dashboard-grid { background-size: 38px 38px; opacity: .22; }
+  .dashboard-orb-one { width: 85vw; height: 85vw; left: -42vw; top: 10vh; }
+  .dashboard-orb-two { width: 90vw; height: 90vw; right: -50vw; top: 42vh; }
+  .dashboard-orb-three { display: none; }
+  .dashboard-glow-line { opacity: .25; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-orb, .dashboard-glow-line { animation: none !important; }
+}
