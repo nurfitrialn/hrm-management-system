@@ -47,6 +47,10 @@ export function EmployeeMaster() {
   const [importTab,setImportTab]=useState<"preview"|"needs_fix">("preview");
   const [excelMenuOpen,setExcelMenuOpen]=useState(false);
   const [employeeTab,setEmployeeTab]=useState<"main"|"identity">("main");
+  const [identityImportFile,setIdentityImportFile]=useState<File|null>(null);
+  const [identityImportRows,setIdentityImportRows]=useState<Array<{line:number;npk:string;nik:string;address:string;kelurahan:string;kecamatan:string;kabupaten_kota:string;provinsi:string;employee_id:string|null;issue:string;skip:boolean}>>([]);
+  const [identityImportMessage,setIdentityImportMessage]=useState("");
+  const [identityImportBusy,setIdentityImportBusy]=useState(false);
   async function load() {
     setLoading(true);setError("");setNotice("");
     try {
@@ -311,6 +315,99 @@ export function EmployeeMaster() {
     finally{setImporting(false);}
   }
 
+
+  async function downloadIdentityTemplate(){
+    const XLSX=await import("xlsx");
+    const headers=["NPK","NIK","Alamat","Kelurahan","Kecamatan","Kabupaten/Kota","Provinsi"];
+    const sample=["APP001","3200000000000000","Jl. Contoh No. 1 RT 001/RW 002","Contoh Kelurahan","Contoh Kecamatan","Kabupaten Bekasi","Jawa Barat"];
+    const ws=XLSX.utils.aoa_to_sheet([headers,sample]);
+    ws["!cols"]=[{wch:18},{wch:22},{wch:42},{wch:24},{wch:24},{wch:26},{wch:22}];
+    ws["!freeze"]={xSplit:0,ySplit:1,topLeftCell:"A2",activePane:"bottomLeft",state:"frozen"};
+    ws["!autofilter"]={ref:"A1:G2"};
+    const guide=XLSX.utils.aoa_to_sheet([
+      ["PETUNJUK IMPORT DATA IDENTITAS KARYAWAN"],
+      ["Isi satu baris untuk satu karyawan. NPK wajib dan harus sama dengan NPK pada master Data Karyawan."],
+      ["Kolom yang diperbarui: NIK, Alamat, Kelurahan, Kecamatan, Kabupaten/Kota, Provinsi."],
+      ["Baris dengan NPK yang tidak ditemukan akan ditandai dan tidak akan membuat karyawan baru."],
+      ["NPK duplikat di file akan ditandai untuk diperiksa. Kolom kosong tidak menghapus data yang sudah tersimpan."],
+      ["NIK sebaiknya berupa 16 digit. Format kolom NIK sebagai Text agar angka nol di depan tidak hilang."]
+    ]);
+    guide["!cols"]=[{wch:125}];
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,ws,"Template Identitas");
+    XLSX.utils.book_append_sheet(wb,guide,"Petunjuk");
+    XLSX.writeFile(wb,"template-import-identitas-karyawan.xlsx");
+  }
+
+  async function previewIdentityImport(file:File|null){
+    setIdentityImportFile(file);setIdentityImportRows([]);setIdentityImportMessage("");
+    if(!file)return;
+    if(file.size>5*1024*1024){setIdentityImportMessage("Ukuran file maksimal 5 MB.");return;}
+    try{
+      const XLSX=await import("xlsx");
+      const workbook=XLSX.read(new Uint8Array(await file.arrayBuffer()),{type:"array",cellDates:false});
+      const sheet=workbook.Sheets["Template Identitas"]||workbook.Sheets[workbook.SheetNames[0]];
+      if(!sheet)throw new Error("Sheet Template Identitas tidak ditemukan.");
+      const matrix=XLSX.utils.sheet_to_json<unknown[]>(sheet,{header:1,defval:"",raw:false});
+      if(matrix.length<2)throw new Error("Template belum berisi baris data.");
+      const headers=(matrix[0] as unknown[]).map(v=>String(v??"").trim().toLowerCase().replace(/\s+/g," "));
+      const aliases:Record<string,string[]>={npk:["npk","no npk"],nik:["nik","no nik"],address:["alamat","alamat lengkap"],kelurahan:["kelurahan","kelurahan/desa","desa"],kecamatan:["kecamatan"],kabupaten_kota:["kabupaten/kota","kabupaten kota","kota/kabupaten"],provinsi:["provinsi"]};
+      const indexes=Object.fromEntries(Object.entries(aliases).map(([key,names])=>[key,headers.findIndex(h=>names.includes(h))])) as Record<string,number>;
+      if(indexes.npk<0)throw new Error("Kolom NPK wajib tersedia pada template.");
+      const values=(matrix as unknown[][]).slice(1).map((cells,index)=>{
+        const get=(key:string)=>indexes[key]>=0?String(cells[indexes[key]]??"").trim():"";
+        return {line:index+2,npk:get("npk").toUpperCase(),nik:get("nik"),address:get("address"),kelurahan:get("kelurahan"),kecamatan:get("kecamatan"),kabupaten_kota:get("kabupaten_kota"),provinsi:get("provinsi")};
+      }).filter(r=>r.npk||r.nik||r.address||r.kelurahan||r.kecamatan||r.kabupaten_kota||r.provinsi);
+      if(!values.length)throw new Error("Tidak ada baris identitas yang terisi.");
+      const {data,error}=await createClient().from("employees").select("id,npk");
+      if(error)throw error;
+      const byNpk=new Map((data||[]).map((r:{id:string;npk:string})=>[String(r.npk||"").trim().toUpperCase(),r.id]));
+      const seen=new Set<string>();
+      const mapped=values.map(r=>{
+        const employee_id=byNpk.get(r.npk)||null;
+        const duplicate=seen.has(r.npk);
+        if(r.npk)seen.add(r.npk);
+        const issue=!r.npk?"NPK wajib":duplicate?"NPK duplikat di file":!employee_id?"NPK tidak ditemukan pada Data Karyawan":"";
+        return {...r,employee_id,issue,skip:duplicate||!employee_id};
+      });
+      setIdentityImportRows(mapped);
+      setIdentityImportMessage(mapped.filter(r=>!r.issue).length+" baris siap diperbarui; "+mapped.filter(r=>r.skip).length+" baris dilewati/perlu diperiksa.");
+    }catch(e){setIdentityImportMessage(e instanceof Error?e.message:"File identitas gagal dibaca.");}
+  }
+
+  async function saveIdentityImport(){
+    const ready=identityImportRows.filter(r=>!r.issue&&!r.skip&&r.employee_id);
+    if(!ready.length)return;
+    setIdentityImportBusy(true);setIdentityImportMessage("");
+    try{
+      const db=createClient();
+      const {data:{user},error:authError}=await db.auth.getUser();
+      if(authError)throw authError;
+      if(!user)throw new Error("Sesi login berakhir.");
+      const {data:profile,error:profileError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();
+      if(profileError)throw profileError;
+      if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Akses ditolak.");
+      let updated=0;const failures:string[]=[];
+      for(const row of ready){
+        const payload:Record<string,string>={};
+        if(row.nik)payload.nik=row.nik;
+        if(row.address)payload.address=row.address;
+        if(row.kelurahan)payload.kelurahan=row.kelurahan;
+        if(row.kecamatan)payload.kecamatan=row.kecamatan;
+        if(row.kabupaten_kota)payload.kabupaten_kota=row.kabupaten_kota;
+        if(row.provinsi)payload.provinsi=row.provinsi;
+        if(!Object.keys(payload).length)continue;
+        const {error}=await db.from("employees").update(payload).eq("id",row.employee_id as string).eq("npk",row.npk);
+        if(error)failures.push("Baris "+row.line+" ("+row.npk+"): "+error.message);else updated++;
+      }
+      await load();
+      const skipped=identityImportRows.filter(r=>r.skip).length;
+      setIdentityImportMessage(updated+" karyawan berhasil diperbarui; "+skipped+" baris dilewati."+(failures.length?" Gagal: "+failures.join(" | "):""));
+      if(!failures.length){setIdentityImportFile(null);setIdentityImportRows([]);}
+    }catch(e){setIdentityImportMessage(e instanceof Error?e.message:"Import identitas gagal disimpan.");}
+    finally{setIdentityImportBusy(false);}
+  }
+
   async function exportExcel(){
     const XLSX=await import("xlsx");
     const headers=["NPK","Nama Lengkap","Email","Telepon","Alamat","Kelurahan","Kecamatan","Kabupaten/Kota","Provinsi","Departemen","Jabatan","Penempatan","Tempat Lahir","Tanggal Lahir","NIK","Jenis Penggajian","Status","Tanggal Masuk"];
@@ -356,6 +453,17 @@ export function EmployeeMaster() {
         <div className="flex flex-col justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center">
           <div><h2 className="font-semibold text-slate-900">Data Identitas Karyawan</h2><p className="mt-1 text-xs text-slate-500">Informasi NIK dan alamat lengkap karyawan. Perubahan disimpan ke master data karyawan yang sama.</p></div>
           <span className="text-xs text-slate-500">{filtered.length} karyawan</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-5 py-3">
+          <button onClick={()=>void downloadIdentityTemplate()} className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Download size={14}/> Unduh Template Identitas</button>
+          <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-[#176044] px-3 text-xs font-semibold text-white hover:bg-[#124d37]"><Upload size={14}/> Import Data Identitas<input type="file" accept=".xlsx,.xls" className="hidden" onChange={e=>{void previewIdentityImport(e.target.files?.[0]||null);e.currentTarget.value="";}}/></label>
+          <span className="text-xs text-slate-500">Cocokkan dengan NPK; tidak menambah atau mengubah data pekerjaan.</span>
+        </div>
+        {identityImportFile&&<div className="border-b border-slate-100 bg-slate-50/70 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold text-slate-800">Pratinjau Import Identitas</p><p className="text-xs text-slate-500">{identityImportFile.name} · {identityImportRows.length} baris</p></div><button onClick={()=>{setIdentityImportFile(null);setIdentityImportRows([]);setIdentityImportMessage("");}} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600">Batalkan</button></div>
+          {identityImportMessage&&<p className="mt-3 rounded-lg bg-white p-3 text-sm text-slate-700">{identityImportMessage}</p>}
+          {identityImportRows.length>0&&<><div className="mt-3 max-h-72 overflow-auto rounded-lg border border-slate-200 bg-white"><table className="w-full min-w-[1050px] text-left text-xs"><thead className="sticky top-0 bg-slate-100 text-slate-600"><tr><th className="p-2">Baris</th><th className="p-2">NPK</th><th className="p-2">NIK</th><th className="p-2">Alamat</th><th className="p-2">Kelurahan</th><th className="p-2">Kecamatan</th><th className="p-2">Kabupaten/Kota</th><th className="p-2">Provinsi</th><th className="p-2">Status</th></tr></thead><tbody>{identityImportRows.map(r=><tr key={r.line} className="border-t border-slate-100"><td className="p-2">{r.line}</td><td className="p-2 font-semibold">{r.npk||"—"}</td><td className="p-2">{r.nik||"—"}</td><td className="p-2">{r.address||"—"}</td><td className="p-2">{r.kelurahan||"—"}</td><td className="p-2">{r.kecamatan||"—"}</td><td className="p-2">{r.kabupaten_kota||"—"}</td><td className="p-2">{r.provinsi||"—"}</td><td className={"p-2 font-medium "+(r.issue?"text-rose-700":r.skip?"text-amber-700":"text-emerald-700")}>{r.issue||"Siap diperbarui"}</td></tr>)}</tbody></table></div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-slate-600">{identityImportRows.filter(r=>!r.issue&&!r.skip).length} siap diperbarui · {identityImportRows.filter(r=>r.skip).length} dilewati/perlu diperiksa</p><button onClick={()=>void saveIdentityImport()} disabled={identityImportBusy||!identityImportRows.some(r=>!r.issue&&!r.skip)} className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#176044] px-4 text-xs font-semibold text-white disabled:opacity-40"><Save size={14}/>{identityImportBusy?"Menyimpan...":"Simpan Data Identitas"}</button></div></>}
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1250px] text-left text-sm">
