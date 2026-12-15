@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { Search, RefreshCw, FileClock, AlertTriangle, CheckCircle2, CalendarDays, Plus, X, Save, History, FileText, ExternalLink } from "lucide-react";
+import { Search, RefreshCw, FileClock, AlertTriangle, CheckCircle2, CalendarDays, Plus, X, Save, History, FileText, ExternalLink, Printer } from "lucide-react";
 
 type Employee = {
   id:string; npk:string; full_name:string; employment_status:string; join_date:string; end_date:string|null;
@@ -15,6 +15,8 @@ type Contract = {
   employees?:Employee|Employee[]|null;
 };
 type Draft = { employee_id:string; contract_number:string; contract_type:string; start_date:string; end_date:string; notes:string };
+type CompanyIdentity = { name?:string; legalName?:string; logoText?:string; industry?:string; headOfficeAddress?:string; headOfficeCity?:string; headOfficeProvince?:string; headOfficePostalCode?:string; phone?:string; email?:string; website?:string; npwp?:string; nib?:string; deedNumber?:string; };
+type PrintTarget = { employee:Employee; contract:Contract };
 const today=()=>new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Jakarta"});
 const dateLabel=(v:string|null)=>v?new Date(v+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"long",year:"numeric"}):"Tidak ditentukan";
 const blank=():Draft=>({employee_id:"",contract_number:"",contract_type:"PKWT",start_date:today(),end_date:"",notes:""});
@@ -23,6 +25,7 @@ const label="block text-xs font-medium text-slate-600";
 const relationName=(value:{name:string}|{name:string}[]|null|undefined)=>Array.isArray(value)?value[0]?.name||"":value?.name||"";
 const contractTypeLabel=(value:string)=>({PKWT:"PKWT",PKWTT:"PKWTT",PHL:"PHL (Pekerja Harian Lepas)",PROBATION:"Probation",OTHER:"Lainnya"}[value]||value);
 const MAX_CONTRACT_FILE_SIZE=10*1024*1024;
+const printDate=(value:string)=>dateLabel(value);
 
 export function EmployeeContracts(){
  const [employees,setEmployees]=useState<Employee[]>([]);
@@ -39,6 +42,8 @@ export function EmployeeContracts(){
  const [draft,setDraft]=useState<Draft>(blank());
  const [documentFile,setDocumentFile]=useState<File|null>(null);
  const [uploading,setUploading]=useState(false);
+ const [company,setCompany]=useState<CompanyIdentity|null>(null);
+ const [printTarget,setPrintTarget]=useState<PrintTarget|null>(null);
 
  async function load(){
   setLoading(true);setError("");
@@ -55,6 +60,11 @@ export function EmployeeContracts(){
    if(e.error)throw e.error;if(c.error)throw c.error;
    setEmployees((e.data||[]) as unknown as Employee[]);
    setContracts((c.data||[]) as unknown as Contract[]);
+   const {data:companyData,error:companyError}=await db.from("company_settings").select("settings").eq("id","default").maybeSingle();
+   if(companyError)throw companyError;
+   const settings=companyData?.settings as {companies?:CompanyIdentity[];activeId?:string}|null;
+   const companies=settings?.companies||[];
+   setCompany(companies.find((entry,index)=>((settings?.activeId&&entry as any).id===settings.activeId))||companies[0]||null);
   }catch(e){setError(e instanceof Error?e.message:"Data kontrak gagal dimuat.");}
   finally{setLoading(false);}
  }
@@ -89,6 +99,13 @@ export function EmployeeContracts(){
   const nextStart=baseEnd?new Date(new Date(baseEnd+"T00:00:00").getTime()+86400000).toLocaleDateString("en-CA",{timeZone:"Asia/Jakarta"}):today();
   setDraft({...blank(),employee_id:employeeId,start_date:nextStart,contract_type:active?.contract_type||"PKWT"});
   setError("");setNotice("");setDocumentFile(null);setModal(true);
+ }
+ async function printContract(employee:Employee,contract:Contract){
+  setError("");
+  const confirmation=window.confirm("Buat draft cetak kontrak kerja untuk "+employee.full_name+"? Dokumen akan memuat data yang sudah tersimpan dan bagian klausul/penandatangan yang perlu dilengkapi sebelum ditandatangani.");
+  if(!confirmation)return;
+  setPrintTarget({employee,contract});
+  window.setTimeout(()=>window.print(),250);
  }
  async function openContractDocument(contract:Contract){
   if(!contract.document_path)return;
@@ -225,7 +242,7 @@ export function EmployeeContracts(){
   <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
    <div className="flex flex-col justify-between gap-2 border-b border-slate-100 p-5 sm:flex-row sm:items-center"><div><h2 className="font-semibold text-slate-900">Daftar Masa Kontrak</h2><p className="mt-1 text-xs text-slate-500">Status segera berakhir menggunakan ambang 90 hari dari tanggal hari ini.</p></div><span className="text-xs text-slate-500">{visible.length} dari {employees.length} karyawan</span></div>
    <div className="overflow-x-auto"><table className="w-full min-w-[1000px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3 font-semibold">NPK / Karyawan</th><th className="px-4 py-3 font-semibold">Departemen</th><th className="px-4 py-3 font-semibold">Jabatan</th><th className="px-4 py-3 font-semibold">Jenis Kontrak</th><th className="px-4 py-3 font-semibold">Nomor Kontrak</th><th className="px-4 py-3 font-semibold">Mulai</th><th className="px-4 py-3 font-semibold">Berakhir</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 text-right font-semibold">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">
-    {loading?<tr><td colSpan={9} className="p-10 text-center text-slate-400">Memuat data kontrak...</td></tr>:visible.length===0?<tr><td colSpan={9} className="p-10 text-center text-slate-400">Belum ada data karyawan atau data sesuai filter.</td></tr>:visible.map(item=><tr key={item.employee.id} className="hover:bg-slate-50/70"><td className="px-4 py-3"><p className="font-semibold text-slate-800">{item.employee.npk}</p><p className="mt-0.5 text-xs text-slate-500">{item.employee.full_name}</p></td><td className="px-4 py-3 text-slate-600">{relationName(item.employee.departments)||"—"}</td><td className="px-4 py-3 text-slate-600">{relationName(item.employee.positions)||"—"}</td><td className="px-4 py-3">{item.current?contractTypeLabel(item.current.contract_type):"—"}</td><td className="px-4 py-3 text-slate-600">{item.current?.contract_number||"—"}</td><td className="whitespace-nowrap px-4 py-3 text-slate-600">{dateLabel(item.current?.start_date||null)}</td><td className="whitespace-nowrap px-4 py-3 text-slate-600">{dateLabel(item.end||null)}</td><td className="px-4 py-3"><span className={"rounded-full px-2.5 py-1 text-xs font-semibold "+(item.status==="AKTIF"||item.status==="TANPA BATAS"?"bg-emerald-50 text-emerald-700":item.status==="SEGERA BERAKHIR"?"bg-amber-50 text-amber-700":item.status==="BERAKHIR"?"bg-rose-50 text-rose-700":"bg-slate-100 text-slate-600")}>{item.status}</span></td><td className="px-4 py-3 text-right"><div className="inline-flex gap-1.5">{item.current?.document_path&&item.current.id!=="legacy"&&<button onClick={()=>void openContractDocument(item.current as Contract)} title="Buka dokumen kontrak" className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600"><ExternalLink size={13}/> Dokumen</button>}<button onClick={()=>beginRenewal(item.employee.id)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs font-semibold text-white"><Plus size={13}/> Perbarui</button><button onClick={()=>setHistory(item.employee)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600"><History size={13}/> Riwayat</button></div></td></tr>)}
+    {loading?<tr><td colSpan={9} className="p-10 text-center text-slate-400">Memuat data kontrak...</td></tr>:visible.length===0?<tr><td colSpan={9} className="p-10 text-center text-slate-400">Belum ada data karyawan atau data sesuai filter.</td></tr>:visible.map(item=><tr key={item.employee.id} className="hover:bg-slate-50/70"><td className="px-4 py-3"><p className="font-semibold text-slate-800">{item.employee.npk}</p><p className="mt-0.5 text-xs text-slate-500">{item.employee.full_name}</p></td><td className="px-4 py-3 text-slate-600">{relationName(item.employee.departments)||"—"}</td><td className="px-4 py-3 text-slate-600">{relationName(item.employee.positions)||"—"}</td><td className="px-4 py-3">{item.current?contractTypeLabel(item.current.contract_type):"—"}</td><td className="px-4 py-3 text-slate-600">{item.current?.contract_number||"—"}</td><td className="whitespace-nowrap px-4 py-3 text-slate-600">{dateLabel(item.current?.start_date||null)}</td><td className="whitespace-nowrap px-4 py-3 text-slate-600">{dateLabel(item.end||null)}</td><td className="px-4 py-3"><span className={"rounded-full px-2.5 py-1 text-xs font-semibold "+(item.status==="AKTIF"||item.status==="TANPA BATAS"?"bg-emerald-50 text-emerald-700":item.status==="SEGERA BERAKHIR"?"bg-amber-50 text-amber-700":item.status==="BERAKHIR"?"bg-rose-50 text-rose-700":"bg-slate-100 text-slate-600")}>{item.status}</span></td><td className="px-4 py-3 text-right"><div className="inline-flex gap-1.5">{item.current?.document_path&&item.current.id!=="legacy"&&<button onClick={()=>void openContractDocument(item.current as Contract)} title="Buka dokumen kontrak" className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600"><ExternalLink size={13}/> Dokumen</button>}<button onClick={()=>void printContract(item.employee,item.current as Contract)} disabled={!item.current||item.current.id==="legacy"} title="Cetak draft kontrak" className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-40"><Printer size={13}/> Cetak</button><button onClick={()=>beginRenewal(item.employee.id)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs font-semibold text-white"><Plus size={13}/> Perbarui</button><button onClick={()=>setHistory(item.employee)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600"><History size={13}/> Riwayat</button></div></td></tr>)}
    </tbody></table></div>
   </section>
   {modal&&<div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><div className="my-6 w-full max-w-2xl rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">Perbarui Kontrak Kerja</h2><p className="mt-1 text-xs text-slate-500">Pembaruan membuat catatan baru dan mempertahankan kontrak sebelumnya.</p></div><button onClick={()=>setModal(false)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X size={18}/></button></div><div className="grid gap-4 p-5 sm:grid-cols-2">
@@ -238,6 +255,49 @@ export function EmployeeContracts(){
    <label className={label+" sm:col-span-2"}>Catatan<textarea rows={3} value={draft.notes} onChange={e=>setDraft({...draft,notes:e.target.value})} className="mt-1.5 w-full rounded-xl border border-slate-200 p-3 text-sm outline-none focus:border-emerald-500" placeholder="Contoh: Perpanjangan kontrak sesuai addendum nomor ..."/></label>
    {error&&<div className="sm:col-span-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
   </div><div className="flex flex-col-reverse gap-2 border-t border-slate-100 px-5 py-4 sm:flex-row sm:justify-end"><button onClick={()=>setModal(false)} className="h-10 rounded-xl border border-slate-200 px-4 text-sm font-medium text-slate-600">Batal</button><button onClick={()=>void save()} disabled={saving} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#176044] px-5 text-sm font-semibold text-white disabled:opacity-50"><Save size={15}/>{uploading?"Mengunggah dokumen...":saving?"Menyimpan...":"Simpan Kontrak"}</button></div></div></div>}
-  {history&&<div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><div className="my-6 w-full max-w-2xl rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">Riwayat Kontrak</h2><p className="mt-1 text-xs text-slate-500">{history.npk} · {history.full_name}</p></div><button onClick={()=>setHistory(null)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X size={18}/></button></div><div className="max-h-[65vh] overflow-y-auto p-5"><div className="space-y-3">{contracts.filter(c=>c.employee_id===history.id).sort((a,b)=>b.start_date.localeCompare(a.start_date)).map(c=><article key={c.id} className="rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-semibold text-slate-800">{contractTypeLabel(c.contract_type)} {c.contract_number||""}</p><p className="mt-1 text-xs text-slate-500">{dateLabel(c.start_date)} — {dateLabel(c.end_date)}</p></div><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">{c.status}</span></div>{c.notes&&<p className="mt-2 text-sm text-slate-600">{c.notes}</p>}<div className="mt-3 flex flex-wrap gap-2">{c.document_path&&<><button onClick={()=>void openContractDocument(c)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700"><ExternalLink size={13}/> Buka dokumen</button><button onClick={()=>void deleteContractDocument(c)} disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-700 disabled:opacity-50"><X size={13}/> Hapus dokumen</button></>}<button onClick={()=>void deleteContractHistory(c)} disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 disabled:opacity-50"><X size={13}/> Hapus riwayat</button></div></article>)}{contracts.filter(c=>c.employee_id===history.id).length===0&&<p className="text-sm text-slate-500">Belum ada riwayat kontrak tercatat.</p>}</div></div><div className="border-t border-slate-100 px-5 py-4 text-right"><button onClick={()=>setHistory(null)} className="h-10 rounded-xl border border-slate-200 px-4 text-sm">Tutup</button></div></div></div>}
+  {history&&<div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><div className="my-6 w-full max-w-2xl rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">Riwayat Kontrak</h2><p className="mt-1 text-xs text-slate-500">{history.npk} · {history.full_name}</p></div><button onClick={()=>setHistory(null)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X size={18}/></button></div><div className="max-h-[65vh] overflow-y-auto p-5"><div className="space-y-3">{contracts.filter(c=>c.employee_id===history.id).sort((a,b)=>b.start_date.localeCompare(a.start_date)).map(c=><article key={c.id} className="rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-semibold text-slate-800">{contractTypeLabel(c.contract_type)} {c.contract_number||""}</p><p className="mt-1 text-xs text-slate-500">{dateLabel(c.start_date)} — {dateLabel(c.end_date)}</p></div><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">{c.status}</span></div>{c.notes&&<p className="mt-2 text-sm text-slate-600">{c.notes}</p>}<div className="mt-3 flex flex-wrap gap-2"><button onClick={()=>void printContract(history,c)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700"><Printer size={13}/> Cetak kontrak</button>{c.document_path&&<><button onClick={()=>void openContractDocument(c)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700"><ExternalLink size={13}/> Buka dokumen</button><button onClick={()=>void deleteContractDocument(c)} disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-700 disabled:opacity-50"><X size={13}/> Hapus dokumen</button></>}<button onClick={()=>void deleteContractHistory(c)} disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 disabled:opacity-50"><X size={13}/> Hapus riwayat</button></div></article>)}{contracts.filter(c=>c.employee_id===history.id).length===0&&<p className="text-sm text-slate-500">Belum ada riwayat kontrak tercatat.</p>}</div></div><div className="border-t border-slate-100 px-5 py-4 text-right"><button onClick={()=>setHistory(null)} className="h-10 rounded-xl border border-slate-200 px-4 text-sm">Tutup</button></div></div></div>}
+
+  {printTarget&&<section className="contract-print-sheet" aria-label="Draft kontrak kerja">
+   <header className="contract-print-header">
+    <div className="contract-print-logo">{company?.logoText||"APP"}</div>
+    <div className="contract-print-company"><h1>{company?.legalName||company?.name||"NAMA PERUSAHAAN"}</h1><p>{company?.headOfficeAddress||"Alamat kantor pusat belum diisi"}</p><p>{[company?.headOfficeCity,company?.headOfficeProvince,company?.headOfficePostalCode].filter(Boolean).join(", ")}</p><p>{[company?.phone,company?.email,company?.website].filter(Boolean).join(" | ")}</p></div>
+   </header>
+   <div className="contract-print-title"><h2>DRAFT PERJANJIAN KERJA</h2><p>{contractTypeLabel(printTarget.contract.contract_type).toUpperCase()}</p></div>
+   <p className="contract-print-intro">Nomor: {printTarget.contract.contract_number||"____________________________"}</p>
+   <p>Pada tanggal <strong>{printDate(printTarget.contract.start_date)}</strong>, para pihak di bawah ini bermaksud membuat perjanjian kerja dengan rincian identitas sebagai berikut:</p>
+   <h3>PIHAK PERTAMA — PERUSAHAAN</h3>
+   <table><tbody>
+    <tr><td>Nama perusahaan</td><td>{company?.legalName||company?.name||"____________________________"}</td></tr>
+    <tr><td>Alamat</td><td>{[company?.headOfficeAddress,company?.headOfficeCity,company?.headOfficeProvince].filter(Boolean).join(", ")||"____________________________"}</td></tr>
+    <tr><td>NPWP / NIB</td><td>{[company?.npwp,company?.nib].filter(Boolean).join(" / ")||"____________________________"}</td></tr>
+    <tr><td>Diwakili oleh</td><td>________________________________________</td></tr>
+    <tr><td>Jabatan</td><td>________________________________________</td></tr>
+   </tbody></table>
+   <h3>PIHAK KEDUA — KARYAWAN</h3>
+   <table><tbody>
+    <tr><td>Nama lengkap</td><td>{printTarget.employee.full_name}</td></tr>
+    <tr><td>NPK</td><td>{printTarget.employee.npk}</td></tr>
+    <tr><td>Departemen</td><td>{relationName(printTarget.employee.departments)||"Belum diisi"}</td></tr>
+    <tr><td>Jabatan</td><td>{relationName(printTarget.employee.positions)||"Belum diisi"}</td></tr>
+    <tr><td>Penempatan</td><td>Data penempatan mengikuti Master Data Karyawan</td></tr>
+    <tr><td>Tanggal masuk</td><td>{dateLabel(printTarget.employee.join_date)}</td></tr>
+   </tbody></table>
+   <h3>RINGKASAN KETENTUAN KERJA</h3>
+   <table><tbody>
+    <tr><td>Jenis hubungan kerja</td><td>{contractTypeLabel(printTarget.contract.contract_type)}</td></tr>
+    <tr><td>Nomor kontrak</td><td>{printTarget.contract.contract_number||"Belum ditentukan"}</td></tr>
+    <tr><td>Tanggal mulai</td><td>{dateLabel(printTarget.contract.start_date)}</td></tr>
+    <tr><td>Tanggal berakhir</td><td>{dateLabel(printTarget.contract.end_date)}</td></tr>
+    <tr><td>Catatan HRD</td><td>{printTarget.contract.notes||"Tidak ada catatan"}</td></tr>
+   </tbody></table>
+   <div className="contract-print-warning"><strong>PERHATIAN — DRAFT UNTUK DILENGKAPI</strong><br/>Dokumen ini merupakan format awal untuk keperluan administrasi. Klausul mengenai ruang lingkup pekerjaan, upah dan tunjangan, waktu kerja, hak dan kewajiban, cuti, disiplin, jaminan sosial, pengakhiran hubungan kerja, penyelesaian perselisihan, serta ketentuan khusus perusahaan belum dimasukkan. Lengkapi dan tinjau oleh HRD/personalia dan pihak berwenang sebelum digunakan atau ditandatangani.</div>
+   <h3>PERSETUJUAN PARA PIHAK</h3>
+   <p>Dengan menandatangani dokumen final, para pihak menyatakan telah membaca dan menyetujui seluruh ketentuan yang telah dilengkapi dalam perjanjian ini.</p>
+   <div className="contract-print-signatures">
+    <div><strong>PIHAK PERTAMA</strong><br/>{company?.legalName||company?.name||"Perusahaan"}<div className="contract-print-signspace"></div>Nama: __________________________<br/>Jabatan: ________________________<br/>Tanggal: ________________________</div>
+    <div><strong>PIHAK KEDUA</strong><br/>{printTarget.employee.full_name}<div className="contract-print-signspace"></div>Nama: {printTarget.employee.full_name}<br/>NPK: {printTarget.employee.npk}<br/>Tanggal: ________________________</div>
+   </div>
+   <footer className="contract-print-footer">Draft administrasi HRM · Dicetak {dateLabel(today())} · Belum berlaku sebagai perjanjian final sebelum seluruh klausul dilengkapi dan ditandatangani.</footer>
+  </section>}
  </div>;
 }
