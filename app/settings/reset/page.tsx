@@ -39,9 +39,9 @@ export default function ResetSettingsPage(){
         if(removeError)throw removeError;
         contractDocsDeleted=removed?.length??paths.length;
       }
-      const {data:history,error:historyError}=await db.from("employee_contracts").delete().select("id");
+      const {data:historyResult,error:historyError}=await db.rpc("reset_employee_contract_history",{p_confirmation:phrase});
       if(historyError)throw historyError;
-      contractDeleted=history?.length??0;
+      contractDeleted=Number(historyResult?.deleted_count??0);
     }
     const remainingScope={...scope,contracts:false};
     if(Object.values(remainingScope).some(Boolean)){
