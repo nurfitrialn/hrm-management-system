@@ -15,7 +15,7 @@ type Contract = {
   employees?:Employee|Employee[]|null;
 };
 type Draft = { employee_id:string; contract_number:string; contract_type:string; start_date:string; end_date:string; notes:string };
-type CompanyIdentity = { name?:string; legalName?:string; logoText?:string; industry?:string; headOfficeAddress?:string; headOfficeCity?:string; headOfficeProvince?:string; headOfficePostalCode?:string; phone?:string; email?:string; website?:string; npwp?:string; nib?:string; deedNumber?:string; };
+type CompanyIdentity = { id?:string; name?:string; legalName?:string; logoText?:string; industry?:string; headOfficeAddress?:string; headOfficeCity?:string; headOfficeProvince?:string; headOfficePostalCode?:string; phone?:string; email?:string; website?:string; npwp?:string; nib?:string; deedNumber?:string; };
 type PrintTarget = { employee:Employee; contract:Contract };
 const today=()=>new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Jakarta"});
 const dateLabel=(v:string|null)=>v?new Date(v+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"long",year:"numeric"}):"Tidak ditentukan";
@@ -64,7 +64,7 @@ export function EmployeeContracts(){
    if(companyError)throw companyError;
    const settings=companyData?.settings as {companies?:CompanyIdentity[];activeId?:string}|null;
    const companies=settings?.companies||[];
-   setCompany(companies.find((entry,index)=>((settings?.activeId&&entry as any).id===settings.activeId))||companies[0]||null);
+   setCompany(companies.find(entry=>entry.id===settings?.activeId)||companies[0]||null);
   }catch(e){setError(e instanceof Error?e.message:"Data kontrak gagal dimuat.");}
   finally{setLoading(false);}
  }
