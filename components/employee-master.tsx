@@ -16,7 +16,7 @@ type Employee = {
 };
 type Lookup = { id: string; name: string };
 type PositionLookup=Lookup & { employee_group?:string; workdays_per_week?:number; effective_minutes_per_day?:number; saturday_effective_minutes?:number; break_minutes?:number; default_employment_type?:"DAILY"|"MONTHLY" };
-type ImportRow={line:number;npk:string;full_name:string;email:string;phone:string;department:string;position:string;placement:string;birth_place:string;birth_date:string;nik:string;address:string;kelurahan:string;kecamatan:string;kabupaten_kota:string;provinsi:string;employment_type:string;employment_status:Employee["employment_status"];join_date:string;department_id:string|null;position_id:string|null;issue:string};
+type ImportRow={skipExisting?:boolean;line:number;npk:string;full_name:string;email:string;phone:string;department:string;position:string;placement:string;birth_place:string;birth_date:string;nik:string;address:string;kelurahan:string;kecamatan:string;kabupaten_kota:string;provinsi:string;employment_type:string;employment_status:Employee["employment_status"];join_date:string;department_id:string|null;position_id:string|null;issue:string};
 type Draft = {
   npk:string; full_name:string; email:string; phone:string; placement:string; birth_place:string; birth_date:string; address:string; kelurahan:string; kecamatan:string; kabupaten_kota:string; provinsi:string; nik:string; department_id:string;
   position_id:string; employment_type:string; employment_status:Employee["employment_status"];
