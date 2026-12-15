@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { Search, RefreshCw, FileClock, AlertTriangle, CheckCircle2, CalendarDays, Plus, X, Save, History, FileText, Upload, ExternalLink } from "lucide-react";
+import { Search, RefreshCw, FileClock, AlertTriangle, CheckCircle2, CalendarDays, Plus, X, Save, History, FileText, ExternalLink } from "lucide-react";
 
 type Employee = {
   id:string; npk:string; full_name:string; employment_status:string; join_date:string; end_date:string|null;
@@ -15,7 +15,6 @@ type Contract = {
   employees?:Employee|Employee[]|null;
 };
 type Draft = { employee_id:string; contract_number:string; contract_type:string; start_date:string; end_date:string; notes:string };
-type DocumentLink = { url:string; expiresAt:number };
 const today=()=>new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Jakarta"});
 const dateLabel=(v:string|null)=>v?new Date(v+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"long",year:"numeric"}):"Tidak ditentukan";
 const blank=():Draft=>({employee_id:"",contract_number:"",contract_type:"PKWT",start_date:today(),end_date:"",notes:""});
@@ -39,7 +38,6 @@ export function EmployeeContracts(){
  const [history,setHistory]=useState<Employee|null>(null);
  const [draft,setDraft]=useState<Draft>(blank());
  const [documentFile,setDocumentFile]=useState<File|null>(null);
- const [documentLinks,setDocumentLinks]=useState<Record<string,DocumentLink>>({});
  const [uploading,setUploading]=useState(false);
 
  async function load(){
@@ -57,7 +55,6 @@ export function EmployeeContracts(){
    if(e.error)throw e.error;if(c.error)throw c.error;
    setEmployees((e.data||[]) as unknown as Employee[]);
    setContracts((c.data||[]) as unknown as Contract[]);
-   setDocumentLinks({});
   }catch(e){setError(e instanceof Error?e.message:"Data kontrak gagal dimuat.");}
   finally{setLoading(false);}
  }
@@ -95,14 +92,11 @@ export function EmployeeContracts(){
  }
  async function openContractDocument(contract:Contract){
   if(!contract.document_path)return;
-  const cached=documentLinks[contract.id];
-  if(cached&&cached.expiresAt>Date.now()+15000){window.open(cached.url,"_blank","noopener,noreferrer");return;}
   try{
    const db=createClient();
    const {data,error}=await db.storage.from("employee-contracts").createSignedUrl(contract.document_path,300);
    if(error)throw error;
    if(!data?.signedUrl)throw new Error("Tautan dokumen tidak berhasil dibuat.");
-   setDocumentLinks(old=>({...old,[contract.id]:{url:data.signedUrl,expiresAt:Date.now()+300000}}));
    window.open(data.signedUrl,"_blank","noopener,noreferrer");
   }catch(e){setError(e instanceof Error?e.message:"Dokumen kontrak gagal dibuka.");}
  }
@@ -129,8 +123,8 @@ export function EmployeeContracts(){
    if(documentFile){
     setUploading(true);
     const ext=documentFile.name.split(".").pop()?.toLowerCase()||"pdf";
-    const safeName=documentFile.name.replace(/[^a-zA-Z0-9._-]/g,"_").slice(-100);
-    uploadedPath=`${draft.employee_id}/${crypto.randomUUID()}-${safeName || `contract.${ext}`}`;
+    const safeName=documentFile.name.replace(/[^a-zA-Z0-9._-]/g,"_").slice(-100)||`contract.${ext}`;
+    uploadedPath=`${draft.employee_id}/${crypto.randomUUID()}-${safeName}`;
     const {error:uploadError}=await db.storage.from("employee-contracts").upload(uploadedPath,documentFile,{contentType:documentFile.type,upsert:false});
     if(uploadError)throw uploadError;
    }
