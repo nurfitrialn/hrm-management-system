@@ -25,7 +25,7 @@ const modules = [
 ];
 
 export default function HomePage() {
-  const [companyName, setCompanyName] = useState("HRM Management System");
+  const [companyName, setCompanyName] = useState("Human Resource Management System");
   const [accessState, setAccessState] = useState<"checking"|"allowed"|"denied">("checking");
   useEffect(() => {
     let active = true;
@@ -125,7 +125,7 @@ export default function HomePage() {
               Kembali ke halaman login
             </a>
           )}
-          <p className="mt-6 text-center text-[10px] text-slate-400">Akses terlindungi · HRM Management System</p>
+          <p className="mt-6 text-center text-xs text-slate-400">Akses terlindungi · Human Resource Management System</p>
         </div>
         <p className="mt-5 text-center text-[10px] font-medium tracking-wide text-slate-400">{companyName}</p>
       </section>
@@ -148,14 +148,14 @@ export default function HomePage() {
       <main className="min-h-screen lg:pl-[264px]">
         <header className="sticky top-0 z-20 flex min-h-[76px] items-center justify-between border-b border-slate-200/80 bg-white/95 px-5 pl-20 backdrop-blur sm:px-8 lg:px-10">
           <div><p className="text-xs text-slate-400">HRM / Workspace</p><p className="mt-1 text-sm font-semibold text-slate-800">Dashboard Overview</p></div>
-          <div className="text-right"><p className="text-sm font-semibold text-slate-800">{companyName}</p><p className="text-xs text-slate-500">{today}</p></div>
+          <div className="text-right"><p className="text-sm font-semibold text-slate-800">Human Resource Management System</p><p className="text-xs text-slate-500">{today}</p></div>
         </header>
 
         <div className="mx-auto max-w-[1600px] space-y-8 p-5 sm:p-8 lg:p-10">
           <section className="flex flex-col justify-between gap-5 xl:flex-row xl:items-end">
             <div>
               <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1.5 text-[10px] font-bold tracking-[0.16em] text-emerald-800"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500"/> HUMAN RESOURCES MANAGEMENT</div>
-              <h1 className="text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">People & Operations</h1>
+              <h1 className="text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl">People &amp; Operations</h1>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">Pusat informasi dan workspace untuk pengelolaan SDM, absensi, jadwal kerja, cuti, lembur, dan penggajian.</p>
             </div>
 
@@ -163,17 +163,44 @@ export default function HomePage() {
 
           <section className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-4">
             {[
-              { label: "Karyawan Aktif", value: "—", note: "Tersedia setelah login", icon: Users },
-              { label: "Hadir Hari Ini", value: "—", note: "Menunggu data absensi", icon: UserCheck },
-              { label: "Pengajuan Menunggu", value: "—", note: "Cuti, izin, dan lembur", icon: ClipboardCheck },
-              { label: "Payroll", value: "29–28", note: "Pembayaran tanggal 5", icon: Wallet }
-            ].map(({label,value,note,icon:Icon}) => <article key={label} className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm"><div className="flex items-center justify-between"><p className="text-sm font-medium text-slate-500">{label}</p><span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><Icon size={19}/></span></div><p className="mt-5 text-3xl font-semibold text-slate-900">{value}</p><p className="mt-1 text-xs text-slate-400">{note}</p></article>)}
+              { label: "Karyawan Aktif", value: "—", note: "Total tenaga kerja aktif", icon: Users, tone: "emerald", index: "01" },
+              { label: "Hadir Hari Ini", value: "—", note: "Ringkasan kehadiran harian", icon: UserCheck, tone: "sky", index: "02" },
+              { label: "Pengajuan Menunggu", value: "—", note: "Cuti, izin, dan lembur", icon: ClipboardCheck, tone: "amber", index: "03" },
+              { label: "Periode Payroll", value: "29–28", note: "Pembayaran setiap tanggal 5", icon: Wallet, tone: "violet", index: "04" }
+            ].map(({label,value,note,icon:Icon,tone,index}) => <article key={label} className="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_4px_18px_-12px_rgba(15,23,42,0.22)] transition duration-200 hover:-translate-y-1 hover:border-emerald-200 hover:shadow-lg">
+              <div className="absolute -right-6 -top-8 h-24 w-24 rounded-full bg-slate-50 transition group-hover:scale-125"/>
+              <div className="relative flex items-start justify-between gap-3">
+                <div><p className="text-sm font-semibold text-slate-600">{label}</p><p className="mt-4 text-3xl font-bold tracking-tight text-slate-900">{value}</p></div>
+                <span className={`grid h-12 w-12 place-items-center rounded-2xl ${tone === "emerald" ? "bg-emerald-50 text-emerald-700" : tone === "sky" ? "bg-sky-50 text-sky-700" : tone === "amber" ? "bg-amber-50 text-amber-700" : "bg-violet-50 text-violet-700"}`}><Icon size={21}/></span>
+              </div>
+              <div className="relative mt-4 flex items-center justify-between border-t border-slate-100 pt-3"><p className="text-xs text-slate-500">{note}</p><span className="text-[10px] font-bold tracking-wider text-slate-300">{index}</span></div>
+            </article>)}
           </section>
 
           <section className="grid gap-5 2xl:grid-cols-[1.55fr_0.85fr]">
-            <div className="overflow-hidden rounded-3xl bg-gradient-to-br from-[#101c2c] via-[#172f42] to-[#176044] p-6 text-white shadow-lg sm:p-8">
-              <div className="flex items-start justify-between gap-5"><div className="max-w-2xl"><p className="text-[10px] font-bold tracking-[0.22em] text-emerald-300">HRM MANAGEMENT SYSTEM</p><h2 className="mt-4 text-2xl font-semibold leading-tight sm:text-3xl">Satu workspace untuk mengelola seluruh siklus SDM.</h2><p className="mt-3 max-w-xl text-sm leading-6 text-slate-300">Pilih modul pada menu untuk melihat ruang kerja dan proses yang disiapkan untuk tim HRD.</p></div><BriefcaseBusiness size={28} className="hidden text-emerald-200 sm:block"/></div>
-              <div className="mt-8 grid gap-3 sm:grid-cols-3">{[["PEOPLE","Employee records"],["TIME","Attendance control"],["PAYROLL","Compensation"]].map(([tag,label]) => <div key={tag} className="rounded-xl border border-white/10 bg-white/[0.06] p-3"><p className="text-[9px] font-bold tracking-[0.18em] text-emerald-300">{tag}</p><p className="mt-1.5 text-xs font-medium text-slate-100">{label}</p></div>)}</div>
+            <div className="relative isolate overflow-hidden rounded-[28px] bg-gradient-to-br from-[#101c2c] via-[#18394a] to-[#176044] p-6 text-white shadow-[0_18px_50px_-25px_rgba(16,28,44,0.6)] sm:p-9">
+              <div aria-hidden="true" className="pointer-events-none absolute -right-14 -top-24 h-72 w-72 rounded-full border border-emerald-100/10 bg-emerald-200/[0.04]"/>
+              <div aria-hidden="true" className="pointer-events-none absolute -bottom-28 right-24 h-64 w-64 rounded-full bg-emerald-300/10 blur-3xl"/>
+              <div className="relative flex flex-col justify-between gap-8 lg:flex-row lg:items-center">
+                <div className="max-w-2xl">
+                  <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200/20 bg-emerald-100/10 px-3 py-1.5 text-[11px] font-semibold tracking-[0.12em] text-emerald-100"><span className="h-2 w-2 animate-pulse rounded-full bg-emerald-300"/> HUMAN RESOURCE MANAGEMENT SYSTEM</div>
+                  <h2 className="mt-5 text-3xl font-bold leading-tight tracking-tight sm:text-4xl">People first.<br/><span className="text-emerald-200">Operations in sync.</span></h2>
+                  <p className="mt-4 max-w-xl text-sm leading-7 text-slate-200 sm:text-base">Kelola data karyawan, kehadiran, jadwal kerja, cuti, lembur, dan penggajian dalam satu ruang kerja yang terintegrasi.</p>
+                  <div className="mt-7 flex flex-wrap gap-3">
+                    <Link href="/employees" className="inline-flex items-center gap-2 rounded-xl bg-emerald-400 px-4 py-2.5 text-sm font-bold text-[#102a34] shadow-lg shadow-emerald-950/20 transition hover:bg-emerald-300">Lihat data karyawan <ArrowUpRight size={16}/></Link>
+                    <span className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-2.5 text-sm font-medium text-white/90"><ShieldCheck size={16} className="text-emerald-200"/> Workspace terotorisasi</span>
+                  </div>
+                </div>
+                <div className="relative hidden min-w-[220px] grid-cols-2 gap-3 lg:grid">
+                  <div className="col-span-2 rounded-2xl border border-white/15 bg-white/[0.08] p-4 backdrop-blur-sm">
+                    <div className="flex items-center justify-between"><span className="text-xs font-semibold text-emerald-100">PEOPLE OPERATIONS</span><BriefcaseBusiness size={20} className="text-emerald-200"/></div>
+                    <div className="mt-5 flex items-end gap-2"><span className="text-4xl font-bold">HR</span><span className="pb-1 text-xs text-slate-300">Management workspace</span></div>
+                    <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full w-4/5 rounded-full bg-gradient-to-r from-emerald-300 to-teal-200"/></div>
+                  </div>
+                  <div className="rounded-2xl border border-white/15 bg-white/[0.08] p-3"><Users size={18} className="text-emerald-200"/><p className="mt-2 text-xs font-semibold">PEOPLE</p><p className="mt-1 text-[11px] text-slate-300">Data & organisasi</p></div>
+                  <div className="rounded-2xl border border-white/15 bg-white/[0.08] p-3"><CalendarCheck size={18} className="text-emerald-200"/><p className="mt-2 text-xs font-semibold">TIME</p><p className="mt-1 text-[11px] text-slate-300">Absensi & jadwal</p></div>
+                </div>
+              </div>
             </div>
           </section>
 
@@ -181,7 +208,7 @@ export default function HomePage() {
             <div className="flex items-center justify-between"><div><h2 className="font-semibold text-slate-900">Modul HRM</h2><p className="mt-1 text-sm text-slate-500">Pilih menu untuk membuka halaman modul.</p></div><span className="inline-flex items-center gap-1 text-xs text-slate-400"><CheckCircle2 size={14}/> Navigasi tersedia</span></div>
             {groups.map(group=><div key={group} className="space-y-3"><h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">{group}</h3><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{modules.filter(m=>m.group===group).map(({title,description,href,icon:Icon})=><Link key={href} href={href} className="group flex gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-emerald-400 hover:shadow-md"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><Icon size={20}/></span><span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-slate-800">{title}</span><span className="mt-1 block text-xs leading-5 text-slate-500">{description}</span><span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">Buka modul <ArrowUpRight size={13}/></span></span></Link>)}</div></div>)}
           </section>
-          <p className="text-center text-xs text-slate-400">{companyName} · HRM Management System</p>
+          <p className="text-center text-xs text-slate-400">{companyName} · Human Resource Management System</p>
         </div>
       </main>
     </div>
