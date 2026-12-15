@@ -126,7 +126,9 @@ export default function ContractDocumentSettingsPage() {
       .replace(/\\{\\{logo_perusahaan\\}\\}/gi,logo)
       .replace(/\\{\\{kepala_surat\\}\\}/gi,letterhead)
       .replace(/\\n/g,"<br/>")
-      .replace(/&lt;img/g,"<img").replace(/\\/>/g,"/>");
+      .replace(/&lt;(img|span)\\b/g,"<$1")
+      .replace(/&lt;\\/span&gt;/g,"</span>")
+      .replace(/\\/&gt;/g,"/>");
   }
 
   async function uploadBrandAsset(kind:"logo"|"letterhead") {
