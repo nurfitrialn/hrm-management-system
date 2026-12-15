@@ -102,10 +102,21 @@ export function EmployeeContracts(){
   setDraft({...blank(),employee_id:employeeId,start_date:nextStart,contract_type:active?.contract_type||"PHL"});
   setError("");setNotice("");setDocumentFile(null);setModal(true);
  }
- function printContract(employee:Employee,contract:Contract){
+ async function printContract(employee:Employee,contract:Contract){
   setError("");
-  setPrintTarget({employee,contract});
-  window.setTimeout(()=>{window.print();setPrintTarget(null);},400);
+  if(!contract.document_path){
+   setError("Belum ada dokumen kontrak untuk dicetak. Silakan unggah file kontrak pada menu Perbarui Kontrak terlebih dahulu.");
+   return;
+  }
+  try{
+   const db=createClient();
+   const {data,error}=await db.storage.from("employee-contracts").createSignedUrl(contract.document_path,300);
+   if(error)throw error;
+   if(!data?.signedUrl)throw new Error("Tautan dokumen tidak berhasil dibuat.");
+   window.open(data.signedUrl,"_blank","noopener,noreferrer");
+  }catch(e){
+   setError(e instanceof Error?e.message:"Dokumen kontrak gagal dibuka.");
+  }
  }
  async function openContractDocument(contract:Contract){
   if(!contract.document_path)return;
