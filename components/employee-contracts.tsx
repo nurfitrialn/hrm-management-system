@@ -42,7 +42,7 @@ export function EmployeeContracts(){
    const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;
    if(!user)throw new Error("Silakan masuk kembali untuk mengakses kontrak kerja.");
    const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(pError)throw pError;
-   if(!profile?.is_active||![ "SUPER_ADMIN","HRD","ADMIN" ].includes(profile.role))throw new Error("Menu Kontrak Kerja hanya dapat dikelola Super Admin, Admin, atau HRD.");
+   if(!profile?.is_active||![ "SUPER_ADMIN","HRD" ].includes(profile.role))throw new Error("Menu Kontrak Kerja hanya dapat dikelola Super Admin atau HRD.");
    const [e,c]=await Promise.all([
     db.from("employees").select("id,npk,full_name,employment_status,join_date,end_date,departments(name),positions(name)").order("full_name").limit(10000),
     db.from("employee_contracts").select("id,employee_id,contract_number,contract_type,start_date,end_date,notes,document_path,status,created_at,employees(id,npk,full_name,employment_status,join_date,end_date,departments(name),positions(name))").order("start_date",{ascending:false}).limit(20000)
@@ -93,7 +93,7 @@ export function EmployeeContracts(){
    const db=createClient();
    const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
    const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(pError)throw pError;
-   if(!profile?.is_active||![ "SUPER_ADMIN","HRD","ADMIN" ].includes(profile.role))throw new Error("Akses ditolak.");
+   if(!profile?.is_active||![ "SUPER_ADMIN","HRD" ].includes(profile.role))throw new Error("Akses ditolak.");
    const active=contracts.filter(c=>c.employee_id===draft.employee_id&&c.status==="ACTIVE").sort((a,b)=>b.start_date.localeCompare(a.start_date))[0];
    const employee=employees.find(e=>e.id===draft.employee_id);
    if(active&&draft.start_date<=active.start_date)throw new Error("Tanggal mulai kontrak baru harus lebih baru dari kontrak aktif.");
