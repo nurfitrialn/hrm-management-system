@@ -47,6 +47,7 @@ export function EmployeeMaster() {
   const [importTab,setImportTab]=useState<"preview"|"needs_fix">("preview");
   const [excelMenuOpen,setExcelMenuOpen]=useState(false);
   const [employeeTab,setEmployeeTab]=useState<"main"|"identity">("main");
+  const [identityCompletenessFilter,setIdentityCompletenessFilter]=useState<"ALL"|"INCOMPLETE"|"MISSING_NIK"|"MISSING_ADDRESS"|"MISSING_REGION">("ALL");
   const [identityImportFile,setIdentityImportFile]=useState<File|null>(null);
   const [identityImportRows,setIdentityImportRows]=useState<Array<{line:number;npk:string;nik:string;address:string;kelurahan:string;kecamatan:string;kabupaten_kota:string;provinsi:string;employee_id:string|null;issue:string;skip:boolean}>>([]);
   const [identityImportMessage,setIdentityImportMessage]=useState("");
@@ -87,6 +88,32 @@ export function EmployeeMaster() {
     const matchSearch=!q||[row.npk,row.full_name,row.email||"",row.phone||"",relationName(row.departments),relationName(row.positions)].some(v=>v.toLowerCase().includes(q));
     return matchSearch&&(statusFilter==="ALL"||row.employment_status===statusFilter);
   }),[rows,search,statusFilter]);
+
+  const identityMissingFields=(row:Employee)=>{
+    const fields=[
+      ["NIK",row.nik],
+      ["Alamat",row.address],
+      ["Kelurahan/Desa",row.kelurahan],
+      ["Kecamatan",row.kecamatan],
+      ["Kabupaten/Kota",row.kabupaten_kota],
+      ["Provinsi",row.provinsi]
+    ] as const;
+    return fields.filter(([,value])=>!value||!value.trim()).map(([label])=>label);
+  };
+  const identityFiltered=useMemo(()=>rows.filter(row=>{
+    const q=search.trim().toLowerCase();
+    const matchSearch=!q||[row.npk,row.full_name].some(v=>v.toLowerCase().includes(q));
+    const missing=identityMissingFields(row);
+    const matchCompleteness=
+      identityCompletenessFilter==="ALL" ||
+      (identityCompletenessFilter==="INCOMPLETE"&&missing.length>0) ||
+      (identityCompletenessFilter==="MISSING_NIK"&&missing.includes("NIK")) ||
+      (identityCompletenessFilter==="MISSING_ADDRESS"&&missing.includes("Alamat")) ||
+      (identityCompletenessFilter==="MISSING_REGION"&&missing.some(v=>["Kelurahan/Desa","Kecamatan","Kabupaten/Kota","Provinsi"].includes(v)));
+    return matchSearch&&matchCompleteness;
+  }),[rows,search,identityCompletenessFilter]);
+  const identityIncompleteCount=useMemo(()=>rows.filter(row=>identityMissingFields(row).length>0).length,[rows]);
+
 
   function toggleSelected(id:string,checked:boolean){setSelectedIds(old=>checked?[...old,id]:old.filter(x=>x!==id));}
   function selectVisible(checked:boolean){setSelectedIds(old=>checked?Array.from(new Set([...old,...filtered.map(r=>r.id)])):old.filter(id=>!filtered.some(r=>r.id===id)));}
@@ -468,6 +495,22 @@ export function EmployeeMaster() {
           {identityImportRows.length>0&&<><div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-4"><div className="rounded-lg border border-emerald-100 bg-emerald-50 p-3"><p className="text-xs text-emerald-700">Siap diperbarui</p><p className="mt-1 text-lg font-semibold text-emerald-900">{identityImportRows.filter(r=>!r.issue&&!r.skip).length}</p></div><div className="rounded-lg border border-amber-100 bg-amber-50 p-3"><p className="text-xs text-amber-700">Dilewati</p><p className="mt-1 text-lg font-semibold text-amber-900">{identityImportRows.filter(r=>r.skip).length}</p></div><div className="rounded-lg border border-rose-100 bg-rose-50 p-3"><p className="text-xs text-rose-700">Perlu diperiksa</p><p className="mt-1 text-lg font-semibold text-rose-900">{identityImportRows.filter(r=>r.issue).length}</p></div><div className="rounded-lg border border-slate-200 bg-white p-3"><p className="text-xs text-slate-600">Total baris</p><p className="mt-1 text-lg font-semibold text-slate-900">{identityImportRows.length}</p></div></div><div className="mt-3 max-h-72 overflow-auto rounded-lg border border-slate-200 bg-white"><table className="w-full min-w-[1050px] text-left text-xs"><thead className="sticky top-0 bg-slate-100 text-slate-600"><tr><th className="p-2">Baris</th><th className="p-2">NPK</th><th className="p-2">NIK</th><th className="p-2">Alamat</th><th className="p-2">Kelurahan</th><th className="p-2">Kecamatan</th><th className="p-2">Kabupaten/Kota</th><th className="p-2">Provinsi</th><th className="p-2">Status</th></tr></thead><tbody>{identityImportRows.map(r=><tr key={r.line} className="border-t border-slate-100"><td className="p-2">{r.line}</td><td className="p-2 font-semibold">{r.npk||"—"}</td><td className="p-2">{r.nik||"—"}</td><td className="p-2">{r.address||"—"}</td><td className="p-2">{r.kelurahan||"—"}</td><td className="p-2">{r.kecamatan||"—"}</td><td className="p-2">{r.kabupaten_kota||"—"}</td><td className="p-2">{r.provinsi||"—"}</td><td className={"p-2 font-medium "+(r.issue?"text-rose-700":r.skip?"text-amber-700":"text-emerald-700")}>{r.issue||"Siap diperbarui"}</td></tr>)}</tbody></table></div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-slate-600">{identityImportRows.filter(r=>!r.issue&&!r.skip).length} siap diperbarui · {identityImportRows.filter(r=>r.skip).length} dilewati/perlu diperiksa</p><button onClick={()=>void saveIdentityImport()} disabled={identityImportBusy||!identityImportPreviewed||!identityImportRows.some(r=>!r.issue&&!r.skip)} className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#176044] px-4 text-xs font-semibold text-white disabled:opacity-40"><Save size={14}/>{identityImportBusy?"Menyimpan...":"Simpan Data Identitas"}</button></div></>}
         </div>}
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-slate-50/60 px-5 py-3">
+          <div className="min-w-56 flex-1">
+            <label htmlFor="identity-completeness-filter" className="mb-1 block text-xs font-medium text-slate-600">Filter kelengkapan data</label>
+            <select id="identity-completeness-filter" value={identityCompletenessFilter} onChange={e=>setIdentityCompletenessFilter(e.target.value as typeof identityCompletenessFilter)} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-700 outline-none focus:border-emerald-500">
+              <option value="ALL">Semua karyawan ({rows.length})</option>
+              <option value="INCOMPLETE">Data identitas masih kosong ({identityIncompleteCount})</option>
+              <option value="MISSING_NIK">NIK belum diisi ({rows.filter(r=>!r.nik?.trim()).length})</option>
+              <option value="MISSING_ADDRESS">Alamat belum diisi ({rows.filter(r=>!r.address?.trim()).length})</option>
+              <option value="MISSING_REGION">Wilayah belum lengkap ({rows.filter(r=>!r.kelurahan?.trim()||!r.kecamatan?.trim()||!r.kabupaten_kota?.trim()||!r.provinsi?.trim()).length})</option>
+            </select>
+          </div>
+          <div className="text-xs text-slate-500">
+            Menampilkan <span className="font-semibold text-slate-800">{identityFiltered.length}</span> dari {rows.length} karyawan.
+            {identityCompletenessFilter!=="ALL"&&<button onClick={()=>setIdentityCompletenessFilter("ALL")} className="ml-2 font-semibold text-emerald-700 hover:underline">Hapus filter</button>}
+          </div>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1250px] text-left text-sm">
             <thead className="bg-slate-50 text-xs text-slate-500"><tr>
@@ -482,7 +525,7 @@ export function EmployeeMaster() {
               <th className="px-4 py-3 text-right font-semibold">Aksi</th>
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {loading?<tr><td colSpan={9} className="px-4 py-12 text-center text-slate-500">Memuat data identitas...</td></tr>:filtered.length===0?<tr><td colSpan={9} className="px-4 py-12 text-center text-slate-500">Tidak ada data karyawan.</td></tr>:filtered.map(row=><tr key={row.id} className="hover:bg-slate-50">
+              {loading?<tr><td colSpan={9} className="px-4 py-12 text-center text-slate-500">Memuat data identitas...</td></tr>:identityFiltered.length===0?<tr><td colSpan={9} className="px-4 py-12 text-center text-slate-500">{identityCompletenessFilter==="ALL"?"Tidak ada data karyawan.":"Tidak ada karyawan yang sesuai filter kelengkapan ini."}</td></tr>:identityFiltered.map(row=><tr key={row.id} className="hover:bg-slate-50">
                 <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-800">{row.npk}</td>
                 <td className="px-4 py-3 font-medium text-slate-800">{row.full_name}</td>
                 <td className="px-4 py-3 text-slate-600">{row.nik||"—"}</td>
@@ -496,7 +539,7 @@ export function EmployeeMaster() {
             </tbody>
           </table>
         </div>
-        <div className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">Gunakan tombol Edit Identitas untuk melengkapi atau memperbarui NIK dan alamat. Data tidak dibuat pada tabel terpisah.</div>
+        <div className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">Gunakan filter kelengkapan untuk menemukan data yang masih kosong, lalu klik Edit Identitas pada baris karyawan terkait. Data tidak dibuat pada tabel terpisah.</div>
       </div>}
     </div>
     {modal&&<div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><div className="my-6 w-full max-w-3xl rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">{editingId?"Edit Karyawan":"Tambah Karyawan"}</h2><p className="mt-1 text-xs text-slate-500">Lengkapi informasi dasar karyawan.</p></div><button onClick={()=>setModal(false)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X size={18}/></button></div><div className="grid gap-4 p-5 sm:grid-cols-2">
