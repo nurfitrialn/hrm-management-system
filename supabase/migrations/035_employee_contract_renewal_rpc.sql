@@ -1,5 +1,4 @@
--- Atomic employee contract renewal. The previous active contract is closed and retained.
--- All writes run in one transaction, so failed insert/update rolls back the entire renewal.
+-- Make contract renewal atomic and keep contract status/date in sync.
 create or replace function public.renew_employee_contract(
   p_employee_id uuid,
   p_contract_number text,
@@ -82,5 +81,16 @@ $$;
 
 revoke all on function public.renew_employee_contract(uuid,text,text,date,date,text) from public;
 grant execute on function public.renew_employee_contract(uuid,text,text,date,date,text) to authenticated;
+
+-- Preserve existing employee end dates as an initial contract term, where present.
+insert into public.employee_contracts(employee_id, contract_type, start_date, end_date, status, notes)
+select e.id, coalesce(nullif(upper(e.employment_type),''),'OTHER')::text,
+       e.join_date, e.end_date,
+       case when e.end_date is not null and e.end_date < current_date then 'ENDED' else 'ACTIVE' end,
+       'Migrasi awal dari tanggal masuk dan tanggal akhir pada Master Data Karyawan.'
+from public.employees e
+where e.employment_type in ('PKWT','PKWTT','PROBATION','OTHER')
+  and not exists (select 1 from public.employee_contracts c where c.employee_id=e.id);
+
 comment on function public.renew_employee_contract(uuid,text,text,date,date,text) is
 'Atomically renews an employee contract, retaining the previous contract as history and updating the employee end date.';
