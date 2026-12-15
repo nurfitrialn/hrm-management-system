@@ -8,6 +8,7 @@ export type HrmModule = {
 export const hrmModules: HrmModule[] = [
   { title: "Data Karyawan", description: "Master data, status kerja, dan riwayat karyawan.", href: "/employees", group: "People" },
   { title: "Organisasi", description: "Departemen, jabatan, dan kelompok karyawan.", href: "/organization", group: "People" },
+  { title: "Kontrak Kerja", description: "Pantau masa kontrak dan catat perpanjangan kerja karyawan.", href: "/contracts", group: "People" },
   { title: "Absensi Harian", description: "Pantau kehadiran dan status verifikasi absensi.", href: "/attendance", group: "Time Management" },
   { title: "Import Fingerprint", description: "Unggah dan validasi file dari mesin Solution.", href: "/attendance/import", group: "Time Management" },
   { title: "Shift & Jadwal", description: "Atur standar hari kerja, jam efektif, dan aturan shift fingerprint.", href: "/schedules", group: "Time Management" },
