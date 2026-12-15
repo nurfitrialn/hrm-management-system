@@ -188,7 +188,7 @@ export function EmployeeMaster() {
       ["Jenis Penggajian diisi DAILY atau MONTHLY; Status diisi ACTIVE, INACTIVE, RESIGNED, atau CONTRACT_ENDED."],
       ["Tanggal Akhir tidak disediakan dalam template import. Kolom Tanggal Masuk menggunakan format DD-MM-YYYY atau YYYY-MM-DD."],
       ["NPK harus unik dan tidak boleh sudah terdaftar."],
-      ["Email, Telepon, dan Penempatan boleh dikosongkan jika tidak diperlukan."]
+      ["Email dan Telepon boleh dikosongkan jika tidak diperlukan."]
     ];
     const guide=XLSX.utils.aoa_to_sheet(instructions);
     guide["!cols"]=[{wch:110}];
