@@ -2,14 +2,23 @@
 
 import Link from "next/link";
 import { Sidebar } from "@/components/sidebar";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   Users, UserCheck, ClipboardCheck, Wallet, CalendarCheck,
   FileSpreadsheet, CalendarDays, Clock3, ArrowUpRight,
   ShieldCheck, BriefcaseBusiness, CheckCircle2,
   Building2, ClipboardList, ChartNoAxesCombined
 } from "lucide-react";
+
+
+type DashboardEmployee = {
+  id: string;
+  employment_status: string;
+  departments: { name: string } | null;
+  positions: { name: string } | null;
+};
 
 const modules = [
   { title: "Data Karyawan", description: "Master data, status kerja, dan riwayat karyawan.", href: "/employees", icon: Users, group: "People" },
@@ -27,6 +36,10 @@ const modules = [
 export default function HomePage() {
   const [companyName, setCompanyName] = useState("Human Resource Management System");
   const [accessState, setAccessState] = useState<"checking"|"allowed"|"denied">("checking");
+  const [employees, setEmployees] = useState<DashboardEmployee[]>([]);
+  const [chartLoading, setChartLoading] = useState(true);
+  const [chartError, setChartError] = useState("");
+
   useEffect(() => {
     let active = true;
     async function checkAccess() {
@@ -41,8 +54,19 @@ export default function HomePage() {
           return;
         }
         if(active) setAccessState("allowed");
-      } catch {
-        if(active) setAccessState("denied");
+        const { data: employeeRows, error: employeeError } = await supabase
+          .from("employees")
+          .select("id,employment_status,departments(name),positions(name)")
+          .limit(10000);
+        if (employeeError) throw employeeError;
+        if (active) setEmployees((employeeRows || []) as unknown as DashboardEmployee[]);
+        if (active) setChartLoading(false);
+      } catch (error) {
+        if(active) {
+          setAccessState("denied");
+          setChartError(error instanceof Error ? error.message : "Grafik laporan HR gagal dimuat.");
+          setChartLoading(false);
+        }
       }
     }
     void checkAccess();
@@ -58,6 +82,24 @@ export default function HomePage() {
   }).format(new Date());
 
   const groups = ["People", "Time Management", "Compensation", "Analytics"];
+  const departmentChart = useMemo(() => {
+    const names = Array.from(new Set(employees.map((employee) => employee.departments?.name).filter(Boolean) as string[])).sort();
+    return names.map((name) => ({
+      name,
+      aktif: employees.filter((employee) => employee.departments?.name === name && employee.employment_status === "ACTIVE").length,
+      nonaktif: employees.filter((employee) => employee.departments?.name === name && employee.employment_status !== "ACTIVE").length
+    }));
+  }, [employees]);
+  const positionChart = useMemo(() => {
+    const totals = new Map<string, number>();
+    employees.filter((employee) => employee.employment_status === "ACTIVE").forEach((employee) => {
+      const position = employee.positions?.name || "Belum ditentukan";
+      totals.set(position, (totals.get(position) || 0) + 1);
+    });
+    return Array.from(totals.entries()).map(([name, jumlah]) => ({name, jumlah}))
+      .sort((a, b) => b.jumlah - a.jumlah).slice(0, 10);
+  }, [employees]);
+
 
   if (accessState !== "allowed") return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#f4f7fb] px-5 py-12">
@@ -201,6 +243,58 @@ export default function HomePage() {
                   <div className="rounded-2xl border border-white/15 bg-white/[0.08] p-3"><CalendarCheck size={18} className="text-emerald-200"/><p className="mt-2 text-xs font-semibold">TIME</p><p className="mt-1 text-[11px] text-slate-300">Absensi & jadwal</p></div>
                 </div>
               </div>
+            </div>
+          </section>
+
+          <section className="space-y-4">
+            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700">HR Analytics</p>
+                <h2 className="mt-1 text-xl font-bold tracking-tight text-slate-900">Ringkasan Laporan HR</h2>
+                <p className="mt-1 text-sm text-slate-500">Grafik langsung dari Master Data Karyawan, mengikuti sumber pada halaman Laporan HR.</p>
+              </div>
+              <Link href="/reports" className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 hover:text-emerald-900">Buka Laporan HR <ArrowUpRight size={15}/></Link>
+            </div>
+            {chartError && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{chartError}</div>}
+            <div className="grid gap-4 xl:grid-cols-2">
+              <article className="rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-sm backdrop-blur-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <div><h3 className="font-semibold text-slate-900">Komposisi Karyawan per Departemen</h3><p className="mt-1 text-xs text-slate-500">Jumlah karyawan aktif dan tidak aktif berdasarkan Master Data.</p></div>
+                  <span className="rounded-xl bg-emerald-50 p-2 text-emerald-700"><Building2 size={18}/></span>
+                </div>
+                <div className="mt-4 h-72">
+                  {chartLoading ? <div className="grid h-full place-items-center text-sm text-slate-400">Memuat data laporan...</div> :
+                    departmentChart.length ? <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={departmentChart} margin={{top:8,right:12,left:-18,bottom:34}}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e8eef2"/>
+                        <XAxis dataKey="name" angle={-22} textAnchor="end" height={70} interval={0} tick={{fontSize:11,fill:"#64748b"}} axisLine={false} tickLine={false}/>
+                        <YAxis allowDecimals={false} tick={{fontSize:11,fill:"#64748b"}} axisLine={false} tickLine={false}/>
+                        <Tooltip contentStyle={{borderRadius:12,border:"1px solid #e2e8f0",fontSize:12}}/>
+                        <Bar dataKey="aktif" name="Aktif" fill="#0f9f6e" radius={[5,5,0,0]}/>
+                        <Bar dataKey="nonaktif" name="Tidak Aktif" fill="#94a3b8" radius={[5,5,0,0]}/>
+                      </BarChart>
+                    </ResponsiveContainer> : <div className="grid h-full place-items-center text-center text-sm text-slate-400">{employees.length ? "Belum ada data departemen." : "Belum ada data karyawan pada Master Data."}</div>}
+                </div>
+                <div className="mt-1 flex flex-wrap gap-4 text-xs text-slate-500"><span className="inline-flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-sm bg-emerald-600"/>Aktif</span><span className="inline-flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-sm bg-slate-400"/>Tidak Aktif</span></div>
+              </article>
+              <article className="rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-sm backdrop-blur-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <div><h3 className="font-semibold text-slate-900">10 Jabatan dengan Karyawan Aktif Terbanyak</h3><p className="mt-1 text-xs text-slate-500">Berdasarkan posisi pada Master Data Karyawan.</p></div>
+                  <span className="rounded-xl bg-sky-50 p-2 text-sky-700"><ChartNoAxesCombined size={18}/></span>
+                </div>
+                <div className="mt-4 h-72">
+                  {chartLoading ? <div className="grid h-full place-items-center text-sm text-slate-400">Memuat data laporan...</div> :
+                    positionChart.length ? <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={positionChart} layout="vertical" margin={{top:4,right:18,left:8,bottom:4}}>
+                        <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e8eef2"/>
+                        <XAxis type="number" allowDecimals={false} tick={{fontSize:11,fill:"#64748b"}} axisLine={false} tickLine={false}/>
+                        <YAxis type="category" dataKey="name" width={135} tick={{fontSize:11,fill:"#64748b"}} axisLine={false} tickLine={false}/>
+                        <Tooltip contentStyle={{borderRadius:12,border:"1px solid #e2e8f0",fontSize:12}}/>
+                        <Bar dataKey="jumlah" name="Karyawan Aktif" fill="#0d9488" radius={[0,5,5,0]}/>
+                      </BarChart>
+                    </ResponsiveContainer> : <div className="grid h-full place-items-center text-center text-sm text-slate-400">{employees.length ? "Belum ada data jabatan." : "Belum ada data karyawan pada Master Data."}</div>}
+                </div>
+              </article>
             </div>
           </section>
 
