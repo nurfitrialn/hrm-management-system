@@ -172,32 +172,28 @@ export function EmployeeMaster() {
   }
   async function downloadImportTemplate(){
     const XLSX=await import("xlsx");
-    const headers=["NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan"];
-    const sample=["APP001","Contoh Nama","nama@email.com","08123456789","FINISHING","OPERATOR"];
+    // Satu sheet utama untuk seluruh master data karyawan; tidak ada sheet Penempatan terpisah.
+    const headers=["NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Penempatan","Jenis Penggajian","Status","Tanggal Masuk"];
+    const sample=["APP001","Contoh Nama","nama@email.com","08123456789","FINISHING","OPERATOR","Plant 1 / Area Produksi","DAILY","ACTIVE","01-01-2026"];
     const ws=XLSX.utils.aoa_to_sheet([headers,sample]);
-    ws["!cols"]=[{wch:16},{wch:28},{wch:28},{wch:18},{wch:22},{wch:22}];
+    ws["!cols"]=[{wch:16},{wch:28},{wch:28},{wch:18},{wch:22},{wch:22},{wch:30},{wch:20},{wch:18},{wch:18}];
     ws["!freeze"]={xSplit:0,ySplit:1,topLeftCell:"A2",activePane:"bottomLeft",state:"frozen"};
-    ws["!autofilter"]={ref:"A1:F2"};
+    ws["!autofilter"]={ref:"A1:J2"};
     const instructions=[
       ["PETUNJUK IMPORT DATA KARYAWAN"],
-      ["Isi data pada sheet Template Karyawan. Hapus atau ganti baris contoh sebelum import."],
-      ["Kolom wajib: NPK, Nama Lengkap, Departemen, dan Jabatan."],
+      ["Isi seluruh data pada sheet Template Karyawan. Hapus atau ganti baris contoh sebelum import."],
+      ["Kolom wajib: NPK, Nama Lengkap, Departemen, Jabatan, dan Tanggal Masuk."],
       ["Departemen dan Jabatan harus sama persis dengan data pada menu Organisasi."],
-      
-            ["NPK harus unik dan tidak boleh sudah terdaftar."],
-      ["Email dan Telepon boleh dikosongkan jika tidak diperlukan."]
+      ["Penempatan diisi pada kolom Penempatan di baris karyawan yang sama, contoh: Plant 1 / Area Produksi."],
+      ["Jenis Penggajian diisi DAILY atau MONTHLY; Status diisi ACTIVE, INACTIVE, RESIGNED, atau CONTRACT_ENDED."],
+      ["Tanggal Akhir tidak disediakan dalam template import. Kolom Tanggal Masuk menggunakan format DD-MM-YYYY atau YYYY-MM-DD."],
+      ["NPK harus unik dan tidak boleh sudah terdaftar."],
+      ["Email, Telepon, dan Penempatan boleh dikosongkan jika tidak diperlukan."]
     ];
-    const placementHeaders=["NPK","Nama Lengkap","Penempatan","Tanggal Masuk","Jenis Penggajian","Status"];
-    const placementSample=["APP001","Contoh Nama","Plant 1 / Area Produksi","01-01-2026","DAILY","ACTIVE"];
-    const placementSheet=XLSX.utils.aoa_to_sheet([placementHeaders,placementSample]);
-    placementSheet["!cols"]=[{wch:16},{wch:28},{wch:30},{wch:18},{wch:20},{wch:18}];
-    placementSheet["!freeze"]={xSplit:0,ySplit:1,topLeftCell:"A2",activePane:"bottomLeft",state:"frozen"};
-    placementSheet["!autofilter"]={ref:"A1:F2"};
     const guide=XLSX.utils.aoa_to_sheet(instructions);
-    guide["!cols"]=[{wch:105}];
+    guide["!cols"]=[{wch:110}];
     const wb=XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb,ws,"Template Karyawan");
-    XLSX.utils.book_append_sheet(wb,placementSheet,"Penempatan");
     XLSX.utils.book_append_sheet(wb,guide,"Petunjuk");
     XLSX.writeFile(wb,"template-import-data-karyawan.xlsx");
   }
