@@ -60,7 +60,7 @@ export function SicknessManagement(){
      setRows([]);
      const message=sicknessError.message||"";
      if(sicknessError.code==="42P01"||message.includes("schema cache")||message.includes("Could not find the table")){
-       setError("Tabel sickness_records belum tersedia di Supabase. Jalankan migration 049_sickness_records_and_skd_monthly_limit.sql di SQL Editor untuk mengaktifkan pencatatan sakit. Daftar karyawan sudah berhasil dimuat.");
+       setError("Database menu Sakit belum disiapkan. Buka Supabase > SQL Editor, jalankan seluruh isi file supabase/migrations/050_harden_sickness_records_migration.sql, lalu tekan Muat Ulang.");
      }else{
        setError("Gagal membaca daftar sakit: "+sicknessError.message);
      }
