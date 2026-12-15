@@ -146,9 +146,18 @@ export default function HomePage() {
     <div className="min-h-screen bg-[#f5f7fb]">
       <Sidebar userName="HRM User" userRole="HRM" authenticated={true}/>
       <main className="min-h-screen lg:pl-[264px]">
-        <header className="sticky top-0 z-20 flex min-h-[76px] items-center justify-between border-b border-slate-200/80 bg-white/95 px-5 pl-20 backdrop-blur sm:px-8 lg:px-10">
-          <div><p className="text-xs text-slate-400">HRM / Workspace</p><p className="mt-1 text-sm font-semibold text-slate-800">Dashboard Overview</p></div>
-          <div className="text-right"><p className="text-sm font-semibold text-slate-800">Human Resource Management System</p><p className="text-xs text-slate-500">{today}</p></div>
+        <header className="sticky top-0 z-20 flex min-h-[82px] items-center justify-between border-b border-slate-200/80 bg-white/95 px-5 pl-20 backdrop-blur sm:px-8 lg:px-10">
+          <div className="flex items-center gap-3">
+            <span className="hidden h-10 w-1 rounded-full bg-gradient-to-b from-emerald-500 to-teal-400 sm:block"/>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-emerald-700">Workspace Overview</p>
+              <h2 className="mt-1 text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">Dashboard</h2>
+            </div>
+          </div>
+          <div className="text-right">
+            <p className="text-xs font-semibold text-slate-700 sm:text-sm">Human Resource Management System</p>
+            <p className="mt-1 text-xs text-slate-500">{today}</p>
+          </div>
         </header>
 
         <div className="mx-auto max-w-[1600px] space-y-8 p-5 sm:p-8 lg:p-10">
