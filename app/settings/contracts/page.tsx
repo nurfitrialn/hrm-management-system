@@ -189,7 +189,7 @@ export default function ContractDocumentSettingsPage() {
       if(!user) throw new Error("Silakan masuk kembali.");
       const {data:profile,error:profileError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();
       if(profileError) throw profileError;
-      if(!profile?.is_active || !["SUPER_ADMIN","HRD"].includes(profile.role)) throw new Error("Akses hanya untuk Super Admin atau HRD.");
+      if(!profile?.is_active || !profile.role) throw new Error("Akses hanya untuk pengguna sistem yang aktif.");
       const {data,error:queryError}=await db.from("employee_contracts").select("id,contract_number,contract_type,start_date,end_date,document_path,created_at,employees(npk,full_name)").not("document_path","is",null).order("created_at",{ascending:false}).limit(1000);
       if(queryError) throw queryError;
       const rows=(data||[]).map((row:any)=>{
@@ -270,14 +270,14 @@ export default function ContractDocumentSettingsPage() {
 
   return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar/><main className="min-h-screen px-4 py-7 sm:px-6 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-5xl">
     <Link href="/contracts" className="mb-5 inline-flex items-center gap-2 text-sm text-slate-500"><ArrowLeft size={16}/> Kembali ke Kontrak Kerja</Link>
-    <div className="mb-6"><p className="text-[10px] font-semibold tracking-[.18em] text-emerald-700">DOCUMENT CONTROL</p><h1 className="mt-1 text-2xl font-semibold text-slate-900">Berkas & Nomor Dokumen</h1><p className="mt-2 text-sm text-slate-500">Pengaturan berkas acuan dan format penomoran kontrak kerja.</p></div>
+    <div className="mb-6"><p className="text-[10px] font-semibold tracking-[.18em] text-emerald-700">DOCUMENT CONTROL</p><h1 className="mt-1 text-2xl font-semibold text-slate-900">Pembuatan Dokumen</h1><p className="mt-2 text-sm text-slate-500">Ruang pembuatan dan arsip dokumen perusahaan.</p></div>
     {error&&<div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
     {message&&<div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{message}</div>}
     <div className="mb-5 flex gap-2 border-b border-slate-200">
-      <button onClick={()=>setActiveTab("editor")} className={"border-b-2 px-4 py-3 text-sm font-semibold "+(activeTab==="editor"?"border-emerald-600 text-emerald-700":"border-transparent text-slate-500")}>Editor & Aset Dokumen</button>
+      {role==="SUPER_ADMIN"&&<button onClick={()=>setActiveTab("editor")} className={"border-b-2 px-4 py-3 text-sm font-semibold "+(activeTab==="editor"?"border-emerald-600 text-emerald-700":"border-transparent text-slate-500")}>Editor & Aset Dokumen</button>}
       <button onClick={()=>{setActiveTab("archive");void loadArchive();}} className={"border-b-2 px-4 py-3 text-sm font-semibold "+(activeTab==="archive"?"border-emerald-600 text-emerald-700":"border-transparent text-slate-500")}>Dokumen Berhasil Dibuat</button>
     </div>
-    {activeTab==="editor"&&<>
+    {activeTab==="editor"&&role==="SUPER_ADMIN"&&<>
     {role==="SUPER_ADMIN"&&    <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="mb-4 flex items-start gap-3"><span className="rounded-xl bg-emerald-50 p-3 text-emerald-700"><ImageIcon size={20}/></span><div><h2 className="font-semibold text-slate-900">Logo & kepala surat</h2><p className="mt-1 text-xs leading-5 text-slate-500">Unggah logo perusahaan dan gambar kepala surat untuk digunakan pada dokumen kontrak. Format PNG, JPG, atau WEBP; maksimal 5 MB per gambar.</p></div></div>
       <div className="grid gap-5 md:grid-cols-2">
