@@ -105,7 +105,7 @@ export function EmployeeContracts(){
   const confirmation=window.confirm("Buat draft cetak kontrak kerja untuk "+employee.full_name+"? Dokumen akan memuat data yang sudah tersimpan dan bagian klausul/penandatangan yang perlu dilengkapi sebelum ditandatangani.");
   if(!confirmation)return;
   setPrintTarget({employee,contract});
-  window.setTimeout(()=>window.print(),250);
+  window.setTimeout(()=>{window.print();setPrintTarget(null);},500);
  }
  async function openContractDocument(contract:Contract){
   if(!contract.document_path)return;
