@@ -6,8 +6,8 @@ import { ArrowLeft,RotateCcw,ShieldCheck,AlertTriangle,CheckCircle2 } from "luci
 import { Sidebar } from "@/components/sidebar";
 import { createClient } from "@/lib/supabase/client";
 
-type Scope={employees:boolean;attendance:boolean;leave:boolean;overtime:boolean;payroll:boolean;compensation:boolean;fingerprint:boolean};
-const empty:Scope={employees:false,attendance:false,leave:false,overtime:false,payroll:false,compensation:false,fingerprint:false};
+type Scope={employees:boolean;attendance:boolean;leave:boolean;overtime:boolean;payroll:boolean;compensation:boolean;fingerprint:boolean;contracts:boolean};
+const empty:Scope={employees:false,attendance:false,leave:false,overtime:false,payroll:false,compensation:false,fingerprint:false,contracts:false};
 const groups:{key:keyof Scope;title:string;desc:string}[]=[
 {key:"employees",title:"Data karyawan",desc:"Master data karyawan. Hanya dapat dihapus bila tidak ada akun dan transaksi terkait."},
 {key:"attendance",title:"Absensi & jadwal kerja",desc:"Absensi harian, jadwal kerja, impor fingerprint, koreksi dan log scan."},
@@ -15,7 +15,8 @@ const groups:{key:keyof Scope;title:string;desc:string}[]=[
 {key:"overtime",title:"Lembur",desc:"Pengajuan dan catatan lembur."},
 {key:"payroll",title:"Payroll",desc:"Proses payroll dan slip. Payroll final yang disetujui, dibayar, atau ditutup dilindungi."},
 {key:"compensation",title:"Kompensasi karyawan",desc:"Gaji dan komponen tunjangan/potongan per karyawan."},
-{key:"fingerprint",title:"Pemetaan fingerprint",desc:"Hubungan ID perangkat fingerprint dengan karyawan."}
+{key:"fingerprint",title:"Pemetaan fingerprint",desc:"Hubungan ID perangkat fingerprint dengan karyawan."},
+{key:"contracts",title:"Kontrak kerja",desc:"Seluruh riwayat kontrak kerja karyawan dan dokumen kontrak pada penyimpanan privat. Data karyawan tetap dipertahankan."}
 ];
 export default function ResetSettingsPage(){
  const [allowed,setAllowed]=useState(false),[loading,setLoading]=useState(true),[scope,setScope]=useState<Scope>(empty),[phrase,setPhrase]=useState(""),[preview,setPreview]=useState(""),[result,setResult]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
