@@ -68,7 +68,9 @@ export function EmployeeMaster() {
       setDepartments(departmentsResult.data||[]);
       setPositions(positionsResult.data||[]);
     } catch(e) {
-      setError(e instanceof Error?e.message:"Data karyawan gagal dimuat.");
+      const detail = e && typeof e === "object" && "message" in e ? String(e.message || "") : e instanceof Error ? e.message : "";
+      console.error("Gagal memuat Data Karyawan:", e);
+      setError(detail ? "Data karyawan gagal dimuat: " + detail : "Data karyawan gagal dimuat. Periksa koneksi Supabase dan hak akses.");
     } finally {setLoading(false);}
   }
 
