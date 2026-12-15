@@ -221,7 +221,8 @@ export function EmployeeMaster() {
         if(placementSheet){
           const placementMatrix=XLSX.utils.sheet_to_json<unknown[]>(placementSheet,{header:1,defval:"",raw:false});
           if(placementMatrix.length>1){
-            const placementRows=parseImportCsv(toCsv(placementMatrix.map((row,index)=>index===0?["NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Penempatan","Jenis Penggajian","Status","Tanggal Masuk"]:["", "", "", "", "", "", String(row[2]??""),String(row[4]??""),String(row[5]??""),String(row[3]??"")])));
+            const placementCsv=[["NPK","Nama Lengkap","Penempatan","Jenis Penggajian","Status","Tanggal Masuk"],...placementMatrix.slice(1).map(row=>[String(row[0]??""),String(row[1]??""),String(row[2]??""),String(row[4]??""),String(row[5]??""),String(row[3]??"")])];
+            const placementRows=parseImportCsv(toCsv(placementCsv));
             const placementMap=new Map(placementRows.map(row=>[row.npk.toUpperCase(),row]));
             const missing=baseRows.filter(row=>!placementMap.has(row.npk.toUpperCase()));
             if(missing.length)throw new Error("Sheet Penempatan belum memiliki NPK untuk: "+missing.slice(0,5).map(row=>row.npk).join(", ")+(missing.length>5?" dan lainnya.":""));
