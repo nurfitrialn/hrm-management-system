@@ -64,6 +64,8 @@ begin
       raise exception 'SKD yang dibayarkan maksimal 1 hari dalam satu catatan.';
     end if;
 
+    perform pg_advisory_xact_lock(hashtext(new.employee_id::text), hashtext(month_start::text));
+
     select exists (
       select 1 from public.sickness_records s
       where s.employee_id = new.employee_id
