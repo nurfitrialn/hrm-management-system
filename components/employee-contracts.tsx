@@ -320,45 +320,6 @@ export function EmployeeContracts(){
     </div>
    </div>
   </div>}
-  {printTarget&&<section className="contract-print-sheet" aria-label="Draft kontrak kerja">
-   <header className="contract-print-header">
-    <div className="contract-print-logo">{company?.logoText||"APP"}</div>
-    <div className="contract-print-company"><h1>{company?.legalName||company?.name||"NAMA PERUSAHAAN"}</h1><p>{company?.headOfficeAddress||"Alamat kantor pusat belum diisi"}</p><p>{[company?.headOfficeCity,company?.headOfficeProvince,company?.headOfficePostalCode].filter(Boolean).join(", ")}</p><p>{[company?.phone,company?.email,company?.website].filter(Boolean).join(" | ")}</p></div>
-   </header>
-   <div className="contract-print-title"><h2>PERJANJIAN KERJA HARIAN LEPAS</h2></div>
-   <p className="contract-print-intro">Nomor: {printTarget.contract.contract_number||"________"}/SPKHL/APP HRD/{monthRoman(printTarget.contract.start_date)}/{new Date(printTarget.contract.start_date+"T00:00:00").getFullYear()}</p>
-   
-   <p>Pada tanggal <strong>{printDate(printTarget.contract.start_date)}</strong>, para pihak di bawah ini bermaksud membuat perjanjian kerja dengan rincian identitas sebagai berikut:</p>
-   <h3>PIHAK PERTAMA — PERUSAHAAN</h3>
-   <table><tbody>
-    <tr><td>Nama perusahaan</td><td>{company?.legalName||company?.name||"____________________________"}</td></tr>
-    <tr><td>Alamat</td><td>{[company?.headOfficeAddress,company?.headOfficeCity,company?.headOfficeProvince].filter(Boolean).join(", ")||"____________________________"}</td></tr>
-    <tr><td>NPWP / NIB</td><td>{[company?.npwp,company?.nib].filter(Boolean).join(" / ")||"____________________________"}</td></tr>
-    <tr><td>Diwakili oleh</td><td>________________________________________</td></tr>
-    <tr><td>Jabatan</td><td>________________________________________</td></tr>
-   </tbody></table>
-   <h3>PIHAK KEDUA — KARYAWAN</h3>
-   <table><tbody>
-    <tr><td>Nama</td><td>{printTarget.employee.full_name}</td></tr>
-    <tr><td>Tempat/Tgl Lahir</td><td>{printTarget.employee.birth_place||"«TEMPAT_LAHIR»"}, {printTarget.employee.birth_date?dateLabel(printTarget.employee.birth_date):"«TANGGAL_LAHIR»"}</td></tr>
-    <tr><td>Alamat</td><td>{printTarget.employee.address||"«ALAMAT»"}</td></tr>
-    <tr><td>No. KTP</td><td>{printTarget.employee.nik||"«NIK»"}</td></tr>
-   </tbody></table>
-   <h3>RINGKASAN KETENTUAN KERJA</h3>
-   <table><tbody>
-    <tr><td>Jangka Waktu</td><td>{durationLabel(printTarget.contract.start_date,printTarget.contract.end_date)}</td></tr>
-    <tr><td>Mulai Tanggal</td><td>{dateLabel(printTarget.contract.start_date)}</td></tr>
-    <tr><td>Berakhir Tanggal</td><td>{dateLabel(printTarget.contract.end_date)}</td></tr>
-    <tr><td>Project</td><td>{printTarget.contract.project||"____________________________"}</td></tr>
-   </tbody></table>
-   <div className="contract-print-warning"><strong>PERHATIAN — DRAFT UNTUK DILENGKAPI</strong><br/>Dokumen ini merupakan format awal untuk keperluan administrasi. Klausul mengenai ruang lingkup pekerjaan, upah dan tunjangan, waktu kerja, hak dan kewajiban, cuti, disiplin, jaminan sosial, pengakhiran hubungan kerja, penyelesaian perselisihan, serta ketentuan khusus perusahaan belum dimasukkan. Lengkapi dan tinjau oleh HRD/personalia dan pihak berwenang sebelum digunakan atau ditandatangani.</div>
-   <h3>PERSETUJUAN PARA PIHAK</h3>
-   <p>Dengan menandatangani dokumen final, para pihak menyatakan telah membaca dan menyetujui seluruh ketentuan yang telah dilengkapi dalam perjanjian ini.</p>
-   <div className="contract-print-signatures">
-    <div><strong>PIHAK PERTAMA</strong><br/>{company?.legalName||company?.name||"Perusahaan"}<div className="contract-print-signspace"></div>Nama: __________________________<br/>Jabatan: ________________________<br/>Tanggal: ________________________</div>
-    <div><strong>PIHAK KEDUA</strong><br/>{printTarget.employee.full_name}<div className="contract-print-signspace"></div>Nama: {printTarget.employee.full_name}<br/>NPK: {printTarget.employee.npk}<br/>Tanggal: ________________________</div>
-   </div>
-   <footer className="contract-print-footer">Draft administrasi HRM · Dicetak {dateLabel(today())} · Belum berlaku sebagai perjanjian final sebelum seluruh klausul dilengkapi dan ditandatangani.</footer>
-  </section>}
+
  </div>;
 }
