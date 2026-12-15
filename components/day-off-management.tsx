@@ -1,0 +1,107 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+import { CalendarClock, RefreshCw, Save, Trash2, AlertCircle, CheckCircle2, Users, CalendarDays } from "lucide-react";
+
+type Employee = { id:string; npk:string; full_name:string; department_id:string|null; employment_type:string|null };
+type Department = { id:string; name:string };
+type OffRow = { id:string; employee_id:string; work_date:string; notes:string|null; schedule_status:string };
+const today = () => { const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
+const errorText = (e:unknown) => e && typeof e==="object" && "message" in e ? String((e as {message:unknown}).message) : "Terjadi kesalahan.";
+
+export function DayOffManagement(){
+ const [employees,setEmployees]=useState<Employee[]>([]);
+ const [departments,setDepartments]=useState<Department[]>([]);
+ const [rows,setRows]=useState<OffRow[]>([]);
+ const [selected,setSelected]=useState<string[]>([]);
+ const [department,setDepartment]=useState("ALL");
+ const [offDate,setOffDate]=useState(today());
+ const [notes,setNotes]=useState("");
+ const [from,setFrom]=useState(today().slice(0,8)+"01");
+ const [to,setTo]=useState(today());
+ const [search,setSearch]=useState("");
+ const [loading,setLoading]=useState(true);
+ const [saving,setSaving]=useState(false);
+ const [error,setError]=useState("");
+ const [notice,setNotice]=useState("");
+
+ async function load(){
+  setLoading(true);setError("");
+  try{
+   const db=createClient();
+   const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Silakan login terlebih dahulu.");
+   const {data:profile,error:profileError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(profileError)throw profileError;
+   if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Jadwal OFF hanya dapat dikelola Super Admin dan HRD.");
+   const [er,dr,sr]=await Promise.all([
+    db.from("employees").select("id,npk,full_name,department_id,employment_type").eq("employment_status","ACTIVE").order("full_name"),
+    db.from("departments").select("id,name").eq("is_active",true).order("name"),
+    db.from("work_schedules").select("id,employee_id,work_date,notes,schedule_status").eq("schedule_status","DAY_OFF").gte("work_date",from).lte("work_date",to).order("work_date")
+   ]);
+   if(er.error)throw er.error;if(dr.error)throw dr.error;if(sr.error)throw sr.error;
+   setEmployees((er.data||[]) as Employee[]);setDepartments((dr.data||[]) as Department[]);setRows((sr.data||[]) as OffRow[]);
+  }catch(e){setError(errorText(e));}
+  finally{setLoading(false);}
+ }
+ useEffect(()=>{void load();},[from,to]);
+
+ const departmentMap=useMemo(()=>new Map(departments.map(d=>[d.id,d.name])),[departments]);
+ const eligible=useMemo(()=>employees.filter(e=>(department==="ALL"||e.department_id===department)&&(!search.trim()||(e.npk+" "+e.full_name).toLowerCase().includes(search.trim().toLowerCase()))),[employees,department,search]);
+ const employeeMap=useMemo(()=>new Map(employees.map(e=>[e.id,e])),[employees]);
+ const toggle=(id:string)=>setSelected(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id]);
+ function toggleVisible(){const ids=eligible.map(e=>e.id);setSelected(old=>ids.every(id=>old.includes(id))?old.filter(id=>!ids.includes(id)):[...new Set([...old,...ids])]);}
+
+ async function saveOff(){
+  if(!selected.length){setError("Pilih minimal satu karyawan.");return;}
+  if(!offDate){setError("Tanggal OFF wajib diisi.");return;}
+  setSaving(true);setError("");setNotice("");
+  try{
+   const db=createClient();
+   const {data:existing,error:existingError}=await db.from("work_schedules").select("id,employee_id,work_date,schedule_status").in("employee_id",selected).eq("work_date",offDate);
+   if(existingError)throw existingError;
+   const conflicts=(existing||[]).filter(r=>r.schedule_status!=="DAY_OFF");
+   if(conflicts.length){
+    const names=conflicts.map(r=>employeeMap.get(r.employee_id)?.full_name||"Karyawan").join(", ");
+    throw new Error("Tanggal ini sudah memiliki jadwal kerja untuk: "+names+". Ubah jadwal kerja tersebut terlebih dahulu pada menu Shift & Jadwal agar tidak tertimpa.");
+   }
+   const {error:saveError}=await db.from("work_schedules").upsert(selected.map(employee_id=>({
+    employee_id,work_date:offDate,shift_id:null,schedule_status:"DAY_OFF",notes:notes.trim()||"Jadwal OFF tidak dibayar",created_by:(null as string|null)
+   })),{onConflict:"employee_id,work_date"});
+   if(saveError)throw saveError;
+   setNotice("Jadwal OFF berhasil disimpan untuk "+selected.length+" karyawan pada "+offDate+". Hari OFF tidak dihitung sebagai hari kerja berbayar PHL.");
+   setSelected([]);setNotes("");await load();
+  }catch(e){setError(errorText(e));}
+  finally{setSaving(false);}
+ }
+ async function removeOff(row:OffRow){
+  const emp=employeeMap.get(row.employee_id);
+  if(!window.confirm("Hapus jadwal OFF "+(emp?.full_name||"karyawan")+" tanggal "+row.work_date+"?"))return;
+  setSaving(true);setError("");setNotice("");
+  try{const db=createClient();const {error:e}=await db.from("work_schedules").delete().eq("id",row.id).eq("schedule_status","DAY_OFF");if(e)throw e;setNotice("Jadwal OFF dihapus. Pastikan jadwal kerja pengganti ditetapkan jika karyawan bekerja pada tanggal tersebut.");await load();}
+  catch(e){setError(errorText(e));}finally{setSaving(false);}
+ }
+
+ const input="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800";
+ return <div className="space-y-6">
+  <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold tracking-[.18em] text-emerald-700">TIME MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold text-slate-900">Jadwal OFF / DAY OFF</h1><p className="mt-2 max-w-3xl text-sm text-slate-500">Atur hari istirahat secara fleksibel per karyawan atau kelompok. Hari OFF PHL tidak dibayar dan tidak dianggap alpha.</p></div><button onClick={()=>void load()} className="inline-flex h-10 items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600"><RefreshCw size={15}/> Muat Ulang</button></header>
+  {error&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"><AlertCircle size={16} className="mr-2 inline"/>{error}</div>}
+  {notice&&<div role="status" className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 size={16} className="mr-2 inline"/>{notice}</div>}
+  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+   <div className="flex items-center gap-2"><CalendarClock className="text-emerald-700"/><div><h2 className="font-semibold text-slate-900">Tetapkan hari OFF</h2><p className="text-xs text-slate-500">Pilih satu tanggal, lalu pilih satu atau beberapa karyawan. Ulangi untuk jadwal bergilir.</p></div></div>
+   <div className="mt-4 grid gap-3 sm:grid-cols-2">
+    <label className="text-xs font-medium text-slate-600">Tanggal OFF<input type="date" value={offDate} onChange={e=>setOffDate(e.target.value)} className={input}/></label>
+    <label className="text-xs font-medium text-slate-600">Departemen<select value={department} onChange={e=>{setDepartment(e.target.value);setSelected([]);}} className={input}><option value="ALL">Semua departemen</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+   </div>
+   <label className="mt-3 block text-xs font-medium text-slate-600">Catatan (opsional)<input value={notes} onChange={e=>setNotes(e.target.value)} className={input} placeholder="Contoh: OFF mingguan / rolling shift"/></label>
+   <div className="mt-4 flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2 text-sm font-semibold text-slate-800"><Users size={16}/>{selected.length} karyawan dipilih</div><button type="button" onClick={toggleVisible} className="text-xs font-semibold text-emerald-700">{eligible.length>0&&eligible.every(e=>selected.includes(e.id))?"Batalkan pilihan yang tampil":"Pilih semua yang tampil"}</button></div>
+   <input value={search} onChange={e=>setSearch(e.target.value)} className={input} placeholder="Cari NPK atau nama karyawan..."/>
+   <div className="mt-2 max-h-64 overflow-auto rounded-xl border border-slate-200">{loading?<p className="p-4 text-sm text-slate-500">Memuat karyawan...</p>:eligible.map(e=><label key={e.id} className="flex cursor-pointer items-center gap-3 border-b border-slate-100 px-3 py-2.5 last:border-0 hover:bg-slate-50"><input type="checkbox" checked={selected.includes(e.id)} onChange={()=>toggle(e.id)} className="h-4 w-4 accent-emerald-700"/><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-slate-800">{e.full_name}</span><span className="block text-xs text-slate-500">{e.npk} · {departmentMap.get(e.department_id||"")||"Tanpa departemen"} · {e.employment_type||"Jenis kerja belum diisi"}</span></span></label>)}{!loading&&!eligible.length&&<p className="p-4 text-sm text-slate-500">Tidak ada karyawan yang cocok.</p>}</div>
+   <div className="mt-4 flex flex-col gap-2 rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900"><b>Aturan payroll PHL</b><span>Hari OFF tidak menghasilkan upah harian. Hari OFF juga tidak dimasukkan sebagai alpha atau hari hadir. Jika karyawan bekerja pada tanggal OFF, HRD harus mengubah jadwal menjadi hari kerja sebelum membentuk draft absensi.</span></div>
+   <div className="mt-4 flex justify-end"><button onClick={()=>void saveOff()} disabled={saving||loading||!selected.length} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50"><Save size={15}/>{saving?"Menyimpan...":"Simpan Jadwal OFF"}</button></div>
+  </section>
+  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+   <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><h2 className="font-semibold text-slate-900">Daftar Jadwal OFF</h2><p className="mt-1 text-xs text-slate-500">Jadwal OFF yang tersimpan pada rentang tanggal berikut.</p></div><div className="grid grid-cols-2 gap-2"><label className="text-xs text-slate-600">Dari<input type="date" value={from} onChange={e=>setFrom(e.target.value)} className={input}/></label><label className="text-xs text-slate-600">Sampai<input type="date" value={to} onChange={e=>setTo(e.target.value)} className={input}/></label></div></div>
+   <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[620px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">Tanggal</th><th className="p-3">NPK</th><th className="p-3">Nama</th><th className="p-3">Departemen</th><th className="p-3">Catatan</th><th className="p-3 text-right">Aksi</th></tr></thead><tbody>{rows.map(row=>{const e=employeeMap.get(row.employee_id);return <tr key={row.id} className="border-t border-slate-100"><td className="p-3 whitespace-nowrap">{new Date(row.work_date+"T00:00:00").toLocaleDateString("id-ID")}</td><td className="p-3">{e?.npk||"—"}</td><td className="p-3 font-medium">{e?.full_name||"Karyawan"}</td><td className="p-3">{departmentMap.get(e?.department_id||"")||"—"}</td><td className="p-3">{row.notes||"—"}</td><td className="p-3 text-right"><button onClick={()=>void removeOff(row)} disabled={saving} title="Hapus jadwal OFF" className="rounded-lg border border-rose-200 p-2 text-rose-700 disabled:opacity-40"><Trash2 size={14}/></button></td></tr>})}{!rows.length&&<tr><td colSpan={6} className="p-6 text-center text-sm text-slate-500">Belum ada jadwal OFF pada rentang ini.</td></tr>}</tbody></table></div>
+  </section>
+ </div>;
+}
