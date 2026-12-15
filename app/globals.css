@@ -401,32 +401,3 @@ button, input, select, textarea { font: inherit; }
 }
 
 
-/* Employment contract print layout */
-.contract-print-sheet { display:none; }
-@media print {
-  @page { size:A4 portrait; margin:16mm 18mm; }
-  body { background:#fff !important; color:#111827 !important; }
-  body * { visibility:hidden !important; }
-  .contract-print-sheet,.contract-print-sheet * { visibility:visible !important; }
-  .contract-print-sheet {
-    display:block !important; position:absolute; left:0; top:0; width:100%;
-    color:#111827; background:#fff; font-family:"Times New Roman",serif; font-size:11pt; line-height:1.45;
-  }
-  .contract-print-header { display:flex; gap:16px; align-items:center; border-bottom:3px double #1f2937; padding-bottom:12px; margin-bottom:18px; }
-  .contract-print-logo { width:54px; height:54px; display:grid; place-items:center; border:1px solid #374151; border-radius:50%; font:bold 16pt Arial,sans-serif; flex:0 0 auto; }
-  .contract-print-company h1 { font:bold 14pt Arial,sans-serif; margin:0 0 3px; text-transform:uppercase; }
-  .contract-print-company p { font:9pt Arial,sans-serif; margin:1px 0; }
-  .contract-print-title { text-align:center; margin:18px 0 16px; }
-  .contract-print-title h2 { margin:0; font:bold 14pt Arial,sans-serif; text-decoration:underline; }
-  .contract-print-title p { margin:4px 0 0; font:bold 10pt Arial,sans-serif; }
-  .contract-print-sheet h3 { font:bold 11pt Arial,sans-serif; margin:16px 0 7px; }
-  .contract-print-sheet p { margin:7px 0; }
-  .contract-print-intro { font-weight:bold; }
-  .contract-print-sheet table { width:100%; border-collapse:collapse; margin:6px 0 12px; }
-  .contract-print-sheet td { border:1px solid #9ca3af; padding:5px 7px; vertical-align:top; }
-  .contract-print-sheet td:first-child { width:31%; font-weight:bold; }
-  .contract-print-warning { border:1px solid #9ca3af; padding:9px; margin:14px 0; font:9pt Arial,sans-serif; }
-  .contract-print-signatures { display:grid; grid-template-columns:1fr 1fr; gap:30px; margin-top:22px; page-break-inside:avoid; }
-  .contract-print-signspace { height:72px; }
-  .contract-print-footer { margin-top:25px; border-top:1px solid #9ca3af; padding-top:7px; font:8pt Arial,sans-serif; color:#4b5563; }
-}
