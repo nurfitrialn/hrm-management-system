@@ -201,8 +201,8 @@ export default function HomePage() {
             <div className="relative isolate w-full overflow-hidden rounded-[28px] bg-gradient-to-br from-[#101c2c] via-[#18394a] to-[#176044] p-6 text-white shadow-[0_18px_50px_-25px_rgba(16,28,44,0.6)] sm:p-9">
               <div aria-hidden="true" className="pointer-events-none absolute -right-14 -top-24 h-72 w-72 rounded-full border border-emerald-100/10 bg-emerald-200/[0.04]"/>
               <div aria-hidden="true" className="pointer-events-none absolute -bottom-28 right-24 h-64 w-64 rounded-full bg-emerald-300/10 blur-3xl"/>
-              <div className="relative flex flex-col justify-between gap-8 lg:flex-row lg:items-center">
-                <div className="max-w-2xl">
+              <div className="relative flex flex-col justify-between gap-8 lg:flex-row lg:items-center lg:justify-between">
+                <div className="max-w-3xl">
                   <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200/20 bg-emerald-100/10 px-3 py-1.5 text-[11px] font-semibold tracking-[0.12em] text-emerald-100"><span className="h-2 w-2 animate-pulse rounded-full bg-emerald-300"/> HUMAN RESOURCE MANAGEMENT SYSTEM</div>
                   <h2 className="mt-5 text-3xl font-bold leading-tight tracking-tight sm:text-4xl">People first.<br/><span className="text-emerald-200">Operations in sync.</span></h2>
                   <p className="mt-4 max-w-xl text-sm leading-7 text-slate-200 sm:text-base">Kelola data karyawan, kehadiran, jadwal kerja, cuti, lembur, dan penggajian dalam satu ruang kerja yang terintegrasi.</p>
