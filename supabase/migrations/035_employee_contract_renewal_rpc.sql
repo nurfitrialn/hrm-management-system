@@ -84,12 +84,12 @@ grant execute on function public.renew_employee_contract(uuid,text,text,date,dat
 
 -- Preserve existing employee end dates as an initial contract term, where present.
 insert into public.employee_contracts(employee_id, contract_type, start_date, end_date, status, notes)
-select e.id, coalesce(nullif(upper(e.employment_type),''),'OTHER')::text,
+select e.id, 'OTHER',
        e.join_date, e.end_date,
        case when e.end_date is not null and e.end_date < current_date then 'ENDED' else 'ACTIVE' end,
-       'Migrasi awal dari tanggal masuk dan tanggal akhir pada Master Data Karyawan.'
+       'Migrasi awal dari tanggal masuk dan tanggal akhir pada Master Data Karyawan; jenis kontrak perlu dikonfirmasi HR.'
 from public.employees e
-where e.employment_type in ('PKWT','PKWTT','PROBATION','OTHER')
+where e.end_date is not null
   and not exists (select 1 from public.employee_contracts c where c.employee_id=e.id);
 
 comment on function public.renew_employee_contract(uuid,text,text,date,date,text) is
