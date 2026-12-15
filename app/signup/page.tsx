@@ -59,8 +59,69 @@ export default function SignUpPage() {
 
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#101c2c] px-4 py-10">
-      <div className="absolute -left-32 -top-32 h-96 w-96 rounded-full bg-emerald-500/10 blur-3xl" />
-      <div className="absolute -bottom-40 -right-24 h-[30rem] w-[30rem] rounded-full bg-teal-400/10 blur-3xl" />
+      <div className="login-ambient pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+        <div className="login-office-vignette" />
+        <svg className="login-office-art" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Ilustrasi karyawan bekerja bersama di kantor yang sibuk">
+          <defs>
+            <linearGradient id="officeWall" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#18394a"/><stop offset="1" stopColor="#102536"/></linearGradient>
+            <linearGradient id="officeWindow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#5eead4" stopOpacity=".24"/><stop offset="1" stopColor="#0f766e" stopOpacity=".05"/></linearGradient>
+            <linearGradient id="officeDesk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#416477"/><stop offset="1" stopColor="#18384a"/></linearGradient>
+            <filter id="officeGlow"><feGaussianBlur stdDeviation="18"/></filter>
+          </defs>
+          <rect width="1440" height="900" fill="url(#officeWall)"/>
+          <g opacity=".72">
+            <rect x="90" y="95" width="1260" height="410" rx="18" fill="#102b3d" stroke="#5eead4" strokeOpacity=".16" strokeWidth="3"/>
+            <g fill="url(#officeWindow)" stroke="#5eead4" strokeOpacity=".18" strokeWidth="2">
+              <rect x="115" y="120" width="270" height="355" rx="8"/><rect x="405" y="120" width="270" height="355" rx="8"/><rect x="695" y="120" width="270" height="355" rx="8"/><rect x="985" y="120" width="335" height="355" rx="8"/>
+            </g>
+            <path d="M250 120v355M540 120v355M830 120v355M1150 120v355" stroke="#8be9d2" strokeOpacity=".16" strokeWidth="3"/>
+            <g fill="#7dd3c7" opacity=".22"><circle cx="210" cy="250" r="65"/><circle cx="500" cy="205" r="48"/><circle cx="790" cy="270" r="72"/><circle cx="1110" cy="220" r="60"/></g>
+            <g stroke="#9ce9d9" strokeOpacity=".22" strokeWidth="5"><path d="M150 405h190M440 405h190M730 405h190M1020 405h240"/></g>
+          </g>
+          <g opacity=".7" fill="#a7f3d0"><rect x="190" y="60" width="170" height="5" rx="3"/><rect x="625" y="60" width="190" height="5" rx="3"/><rect x="1050" y="60" width="150" height="5" rx="3"/></g>
+          <g className="office-wall-chart" opacity=".8">
+            <rect x="1110" y="150" width="150" height="110" rx="10" fill="#163d4b" stroke="#6ee7b7" strokeOpacity=".45"/>
+            <path d="M1132 235l28-30 25 12 28-38 25 10" fill="none" stroke="#6ee7b7" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"/>
+            <circle cx="1160" cy="205" r="5" fill="#a7f3d0"/><circle cx="1213" cy="217" r="5" fill="#a7f3d0"/><circle cx="1238" cy="179" r="5" fill="#a7f3d0"/>
+          </g>
+          <ellipse cx="720" cy="730" rx="570" ry="90" fill="#071a29" opacity=".52" filter="url(#officeGlow)"/>
+          <g className="office-worker office-worker-left">
+            <path d="M235 650c12-95 50-142 112-142s101 47 112 142v90H235z" fill="#0f766e" stroke="#5eead4" strokeOpacity=".42" strokeWidth="3"/>
+            <circle cx="347" cy="445" r="58" fill="#b98261"/><path d="M291 440c-3-67 34-92 73-84 39 8 57 39 46 83-18-18-40-28-71-27-14 0-31 9-48 28z" fill="#182b38"/>
+            <path d="M310 510l-42 75 90 38 48-80-34-32z" fill="#e2e8f0" opacity=".92"/>
+            <g className="office-arm office-arm-left"><path d="M277 570l-65 70 75 25 44-61" fill="none" stroke="#b98261" strokeWidth="24" strokeLinecap="round"/><circle cx="211" cy="643" r="13" fill="#b98261"/></g>
+            <path d="M300 739v95M390 739v95" stroke="#142b3a" strokeWidth="30" strokeLinecap="round"/>
+          </g>
+          <g className="office-worker office-worker-center">
+            <path d="M595 650c12-105 55-150 126-150s114 45 126 150v90H595z" fill="#176044" stroke="#6ee7b7" strokeOpacity=".5" strokeWidth="3"/>
+            <circle cx="721" cy="430" r="62" fill="#d29a73"/><path d="M660 432c-8-60 20-103 70-105 50-2 74 40 58 105-21-28-45-42-74-39-20 2-37 16-54 39z" fill="#182b38"/>
+            <path d="M674 505l-43 76 90 38 62-77-38-39z" fill="#f1f5f9" opacity=".95"/>
+            <g className="office-arm office-arm-center"><path d="M636 572l-86 45 24 28 92-25" fill="none" stroke="#d29a73" strokeWidth="25" strokeLinecap="round"/><circle cx="550" cy="617" r="13" fill="#d29a73"/></g>
+            <path d="M665 739v96M776 739v96" stroke="#142b3a" strokeWidth="32" strokeLinecap="round"/>
+          </g>
+          <g className="office-worker office-worker-right">
+            <path d="M1000 655c10-91 48-139 110-139s100 48 110 139v85h-220z" fill="#365b86" stroke="#93c5fd" strokeOpacity=".42" strokeWidth="3"/>
+            <circle cx="1110" cy="455" r="55" fill="#a96f52"/><path d="M1057 449c-5-54 26-85 68-81 42 4 58 35 48 81-16-20-39-30-63-28-21 2-37 12-53 28z" fill="#172b3b"/>
+            <path d="M1070 520l-34 65 79 38 51-68-34-34z" fill="#dbeafe" opacity=".9"/>
+            <g className="office-arm office-arm-right"><path d="M1042 572l-62 66 70 21 43-60" fill="none" stroke="#a96f52" strokeWidth="23" strokeLinecap="round"/><circle cx="980" cy="639" r="12" fill="#a96f52"/></g>
+            <path d="M1065 739v96M1155 739v96" stroke="#142b3a" strokeWidth="30" strokeLinecap="round"/>
+          </g>
+          <g className="office-desks">
+            <path d="M120 665h1200l-65 38H185z" fill="url(#officeDesk)" stroke="#8be9d2" strokeOpacity=".28" strokeWidth="3"/>
+            <path d="M210 703v135M1225 703v135" stroke="#28495a" strokeWidth="18"/>
+            <rect x="445" y="570" width="170" height="105" rx="9" fill="#10202e" stroke="#6ee7b7" strokeOpacity=".55" strokeWidth="4"/>
+            <rect x="460" y="585" width="140" height="76" rx="4" fill="#1d5660"/><path d="M475 642l30-22 24 9 32-28 24 12" fill="none" stroke="#6ee7b7" strokeWidth="4"/>
+            <rect x="845" y="570" width="165" height="105" rx="9" fill="#10202e" stroke="#6ee7b7" strokeOpacity=".55" strokeWidth="4"/>
+            <rect x="860" y="585" width="135" height="76" rx="4" fill="#1d5660"/><path d="M875 642l28-30 25 15 28-20 28 4" fill="none" stroke="#93c5fd" strokeWidth="4"/>
+            <rect x="680" y="620" width="80" height="42" rx="6" fill="#d1fae5" opacity=".8"/><path d="M692 633h55M692 644h36" stroke="#176044" strokeWidth="4" strokeLinecap="round"/>
+          </g>
+          <g className="office-floating-ui" fill="none" stroke="#a7f3d0" strokeWidth="3" opacity=".75">
+            <rect x="165" y="300" width="95" height="55" rx="10"/><path d="M182 337l17-17 15 9 30-22"/>
+            <rect x="1190" y="320" width="95" height="55" rx="10"/><circle cx="1218" cy="347" r="10"/><path d="M1240 339h28m-28 15h18"/>
+          </g>
+          <g fill="#a7f3d0" opacity=".65"><circle cx="440" cy="300" r="5"/><circle cx="970" cy="280" r="4"/><circle cx="720" cy="180" r="5"/><circle cx="1330" cy="550" r="4"/></g>
+        </svg>
+      </div>
       <section className="relative grid w-full max-w-5xl overflow-hidden rounded-3xl border border-white/10 bg-white shadow-2xl lg:grid-cols-[1.05fr_0.95fr]">
         <div className="hidden flex-col justify-between bg-gradient-to-br from-[#17263a] via-[#1e3b4a] to-[#176044] p-12 text-white lg:flex">
           <div>
