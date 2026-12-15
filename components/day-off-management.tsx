@@ -57,6 +57,7 @@ export function DayOffManagement(){
   setSaving(true);setError("");setNotice("");
   try{
    const db=createClient();
+   const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
    const {data:existing,error:existingError}=await db.from("work_schedules").select("id,employee_id,work_date,schedule_status").in("employee_id",selected).eq("work_date",offDate);
    if(existingError)throw existingError;
    const conflicts=(existing||[]).filter(r=>r.schedule_status!=="DAY_OFF");
@@ -65,7 +66,7 @@ export function DayOffManagement(){
     throw new Error("Tanggal ini sudah memiliki jadwal kerja untuk: "+names+". Ubah jadwal kerja tersebut terlebih dahulu pada menu Shift & Jadwal agar tidak tertimpa.");
    }
    const {error:saveError}=await db.from("work_schedules").upsert(selected.map(employee_id=>({
-    employee_id,work_date:offDate,shift_id:null,schedule_status:"DAY_OFF",notes:notes.trim()||"Jadwal OFF tidak dibayar",created_by:(null as string|null)
+    employee_id,work_date:offDate,shift_id:null,schedule_status:"DAY_OFF",notes:notes.trim()||"Jadwal OFF tidak dibayar",created_by:user.id
    })),{onConflict:"employee_id,work_date"});
    if(saveError)throw saveError;
    setNotice("Jadwal OFF berhasil disimpan untuk "+selected.length+" karyawan pada "+offDate+". Hari OFF tidak dihitung sebagai hari kerja berbayar PHL.");
