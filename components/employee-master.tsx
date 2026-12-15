@@ -144,7 +144,7 @@ export function EmployeeMaster() {
   }
 
   function parseImportCsv(text:string){
-    const lines=text.replace(/^\\uFEFF/,"").split(/\\r?\\n/).filter(line=>line.trim());
+    const lines=text.replace(/^\uFEFF/,"").split(/\r?\n/).filter(line=>line.trim());
     if(lines.length<2)throw new Error("File tidak memiliki baris data.");
     const delimiter=(lines[0].match(/;/g)||[]).length>(lines[0].match(/,/g)||[]).length?";":",";
     const parse=(line:string)=>{const values:string[]=[];let current="",quoted=false;for(let i=0;i<line.length;i++){const ch=line[i];if(ch==='"'){if(quoted&&line[i+1]==='"'){current+='"';i++;}else quoted=!quoted;}else if(ch===delimiter&&!quoted){values.push(current.trim());current="";}else current+=ch;}values.push(current.trim());return values;};
@@ -206,9 +206,9 @@ export function EmployeeMaster() {
     if(file.size>5*1024*1024){setImportMessage("Ukuran file maksimal 5 MB.");return;}
     try{
       let parsed:Array<{line:number;npk:string;full_name:string;email:string;phone:string;department:string;position:string;placement:string;employment_type:string;employment_status:string;join_date:string}>;
-      if(/\\.csv$/i.test(file.name)) parsed=parseImportCsv(await file.text());
+      if(/\.csv$/i.test(file.name)) parsed=parseImportCsv(await file.text());
       else{
-        if(!/\\.(xlsx|xls)$/i.test(file.name))throw new Error("Gunakan file .xlsx, .xls, atau .csv.");
+        if(!/\.(xlsx|xls)$/i.test(file.name))throw new Error("Gunakan file .xlsx, .xls, atau .csv.");
         const XLSX=await import("xlsx");
         const workbook=XLSX.read(new Uint8Array(await file.arrayBuffer()),{type:"array",cellDates:false});
         const employeeSheet=workbook.Sheets["Template Karyawan"]||workbook.Sheets[workbook.SheetNames[0]];
