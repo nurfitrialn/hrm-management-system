@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 
 type Employee = {
-  id: string; npk: string; full_name: string; email: string | null; phone: string | null; placement: string | null; birth_place:string|null; birth_date:string|null; address:string|null; nik:string|null;
+  id: string; npk: string; full_name: string; email: string | null; phone: string | null; placement: string | null; birth_place:string|null; birth_date:string|null; address:string|null; kelurahan:string|null; kecamatan:string|null; kabupaten_kota:string|null; provinsi:string|null; nik:string|null;
   department_id: string | null; position_id: string | null; employment_type: string | null;
   employment_status: "ACTIVE"|"INACTIVE"|"RESIGNED"|"CONTRACT_ENDED";
   join_date: string; end_date: string | null;
@@ -347,7 +347,11 @@ export function EmployeeMaster() {
       <label className={label}>Tempat lahir<input value={draft.birth_place} onChange={e=>setDraft({...draft,birth_place:e.target.value})} className={field} placeholder="Kota kelahiran"/></label>
       <label className={label}>Tanggal lahir<input type="date" value={draft.birth_date} onChange={e=>setDraft({...draft,birth_date:e.target.value})} className={field}/></label>
       <label className={label}>NIK<input value={draft.nik} onChange={e=>setDraft({...draft,nik:e.target.value})} className={field} placeholder="Nomor Induk Kependudukan" maxLength={16}/></label>
-      <label className={label+" sm:col-span-2"}>Alamat lengkap<input value={draft.address} onChange={e=>setDraft({...draft,address:e.target.value})} className={field} placeholder="Jalan, RT/RW, kelurahan/desa, kecamatan, kabupaten/kota, provinsi"/></label>
+      <label className={label+" sm:col-span-2"}>Alamat / Jalan<input value={draft.address} onChange={e=>setDraft({...draft,address:e.target.value})} className={field} placeholder="Nama jalan, nomor rumah, RT/RW"/></label>
+      <label className={label}>Kelurahan / Desa<input value={draft.kelurahan} onChange={e=>setDraft({...draft,kelurahan:e.target.value})} className={field}/></label>
+      <label className={label}>Kecamatan<input value={draft.kecamatan} onChange={e=>setDraft({...draft,kecamatan:e.target.value})} className={field}/></label>
+      <label className={label}>Kabupaten / Kota<input value={draft.kabupaten_kota} onChange={e=>setDraft({...draft,kabupaten_kota:e.target.value})} className={field}/></label>
+      <label className={label}>Provinsi<input value={draft.provinsi} onChange={e=>setDraft({...draft,provinsi:e.target.value})} className={field}/></label>
       <label className={label}>Departemen<select value={draft.department_id} onChange={e=>setDraft({...draft,department_id:e.target.value})} className={field}><option value="">Pilih departemen</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
       <label className={label}>Jabatan<select value={draft.position_id} onChange={e=>{const selected=positions.find(p=>p.id===e.target.value);setDraft({...draft,position_id:e.target.value,employment_type:selected?.default_employment_type||draft.employment_type});}} className={field}><option value="">Pilih jabatan</option>{positions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
       <label className={label}>Jenis penggajian<select value={draft.employment_type} onChange={e=>setDraft({...draft,employment_type:e.target.value})} className={field}><option value="DAILY">Harian</option><option value="MONTHLY">Bulanan</option></select></label>
