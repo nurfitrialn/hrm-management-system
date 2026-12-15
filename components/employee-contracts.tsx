@@ -5,21 +5,21 @@ import { createClient } from "@/lib/supabase/client";
 import { Search, RefreshCw, FileClock, AlertTriangle, CheckCircle2, CalendarDays, Plus, X, Save, History, FileText, ExternalLink, Printer } from "lucide-react";
 
 type Employee = {
-  id:string; npk:string; full_name:string; employment_status:string; join_date:string; end_date:string|null;
+  id:string; npk:string; full_name:string; employment_status:string; join_date:string; end_date:string|null; birth_place:string|null; birth_date:string|null; address:string|null; nik:string|null; placement:string|null;
   departments?:{name:string}|{name:string}[]|null; positions?:{name:string}|{name:string}[]|null;
 };
 type Contract = {
   id:string; employee_id:string; contract_number:string|null; contract_type:string;
-  start_date:string; end_date:string|null; notes:string|null; document_path:string|null;
+  start_date:string; end_date:string|null; notes:string|null; document_path:string|null; project:string|null;
   status:"ACTIVE"|"SUPERSEDED"|"ENDED"|"CANCELLED"; created_at:string;
   employees?:Employee|Employee[]|null;
 };
-type Draft = { employee_id:string; contract_number:string; contract_type:string; start_date:string; end_date:string; notes:string };
+type Draft = { employee_id:string; contract_number:string; contract_type:string; start_date:string; end_date:string; notes:string; project:string };
 type CompanyIdentity = { id?:string; name?:string; legalName?:string; logoText?:string; industry?:string; headOfficeAddress?:string; headOfficeCity?:string; headOfficeProvince?:string; headOfficePostalCode?:string; phone?:string; email?:string; website?:string; npwp?:string; nib?:string; deedNumber?:string; };
 type PrintTarget = { employee:Employee; contract:Contract };
 const today=()=>new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Jakarta"});
 const dateLabel=(v:string|null)=>v?new Date(v+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"long",year:"numeric"}):"Tidak ditentukan";
-const blank=():Draft=>({employee_id:"",contract_number:"",contract_type:"PKWT",start_date:today(),end_date:"",notes:""});
+const blank=():Draft=>({employee_id:"",contract_number:"",contract_type:"PHL",start_date:today(),end_date:"",notes:"",project:""});
 const field="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100";
 const label="block text-xs font-medium text-slate-600";
 const relationName=(value:{name:string}|{name:string}[]|null|undefined)=>Array.isArray(value)?value[0]?.name||"":value?.name||"";
@@ -54,8 +54,8 @@ export function EmployeeContracts(){
    const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(pError)throw pError;
    if(!profile?.is_active||![ "SUPER_ADMIN","HRD" ].includes(profile.role))throw new Error("Menu Kontrak Kerja hanya dapat dikelola Super Admin atau HRD.");
    const [e,c]=await Promise.all([
-    db.from("employees").select("id,npk,full_name,employment_status,join_date,end_date,departments(name),positions(name)").order("full_name").limit(10000),
-    db.from("employee_contracts").select("id,employee_id,contract_number,contract_type,start_date,end_date,notes,document_path,status,created_at,employees(id,npk,full_name,employment_status,join_date,end_date,departments(name),positions(name))").order("start_date",{ascending:false}).limit(20000)
+    db.from("employees").select("id,npk,full_name,employment_status,join_date,end_date,birth_place,birth_date,address,nik,placement,departments(name),positions(name)").order("full_name").limit(10000),
+    db.from("employee_contracts").select("id,employee_id,contract_number,contract_type,start_date,end_date,notes,document_path,project,status,created_at,employees(id,npk,full_name,employment_status,join_date,end_date,birth_place,birth_date,address,nik,placement,departments(name),positions(name))").order("start_date",{ascending:false}).limit(20000)
    ]);
    if(e.error)throw e.error;if(c.error)throw c.error;
    setEmployees((e.data||[]) as unknown as Employee[]);
@@ -97,7 +97,7 @@ export function EmployeeContracts(){
   const active=contracts.filter(c=>c.employee_id===employeeId&&c.status==="ACTIVE").sort((a,b)=>b.start_date.localeCompare(a.start_date))[0];
   const baseEnd=active?.end_date||emp?.end_date||null;
   const nextStart=baseEnd?new Date(new Date(baseEnd+"T00:00:00").getTime()+86400000).toLocaleDateString("en-CA",{timeZone:"Asia/Jakarta"}):today();
-  setDraft({...blank(),employee_id:employeeId,start_date:nextStart,contract_type:active?.contract_type||"PKWT"});
+  setDraft({...blank(),employee_id:employeeId,start_date:nextStart,contract_type:active?.contract_type||"PHL"});
   setError("");setNotice("");setDocumentFile(null);setModal(true);
  }
  async function printContract(employee:Employee,contract:Contract){
@@ -203,7 +203,8 @@ export function EmployeeContracts(){
     p_contract_type:draft.contract_type,
     p_start_date:draft.start_date,
     p_end_date:draft.end_date||null,
-    p_notes:draft.notes.trim()||null
+    p_notes:draft.notes.trim()||null,
+    p_project:draft.project.trim()||null
    });
    if(renewError){
     if(uploadedPath)await db.storage.from("employee-contracts").remove([uploadedPath]);
@@ -251,6 +252,7 @@ export function EmployeeContracts(){
    <label className={label}>Nomor kontrak<input value={draft.contract_number} onChange={e=>setDraft({...draft,contract_number:e.target.value})} className={field} placeholder="Nomor dokumen kontrak"/></label>
    <label className={label}>Tanggal mulai *<input type="date" value={draft.start_date} onChange={e=>setDraft({...draft,start_date:e.target.value})} className={field}/></label>
    <label className={label}>Tanggal berakhir<input type="date" value={draft.end_date} onChange={e=>setDraft({...draft,end_date:e.target.value})} className={field}/></label>
+   <label className={label+" sm:col-span-2"}>Project<input value={draft.project} onChange={e=>setDraft({...draft,project:e.target.value})} className={field} placeholder="Nama project / pekerjaan"/></label>
    <label className={label+" sm:col-span-2"}>Dokumen kontrak (PDF, JPG, PNG)<input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={e=>setDocumentFile(e.target.files?.[0]||null)} className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-white p-2 text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-50 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-emerald-700"/><span className="mt-1 block text-[11px] font-normal text-slate-400">Maksimal 10 MB. File disimpan secara privat; tautan hanya dibuat saat diminta.</span>{documentFile&&<span className="mt-1 block text-xs font-medium text-emerald-700">{documentFile.name}</span>}</label>
    <label className={label+" sm:col-span-2"}>Catatan<textarea rows={3} value={draft.notes} onChange={e=>setDraft({...draft,notes:e.target.value})} className="mt-1.5 w-full rounded-xl border border-slate-200 p-3 text-sm outline-none focus:border-emerald-500" placeholder="Contoh: Perpanjangan kontrak sesuai addendum nomor ..."/></label>
    {error&&<div className="sm:col-span-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
