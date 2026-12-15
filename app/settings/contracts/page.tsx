@@ -189,7 +189,7 @@ export default function ContractDocumentSettingsPage() {
       if(!user) throw new Error("Silakan masuk kembali.");
       const {data:profile,error:profileError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();
       if(profileError) throw profileError;
-      if(!profile?.is_active || !profile.role) throw new Error("Akses hanya untuk pengguna sistem yang aktif.");
+      if(!profile?.is_active || !["SUPER_ADMIN","HRD"].includes(profile.role)) throw new Error("Akses hanya untuk Super Admin atau HRD.");
       const {data,error:queryError}=await db.from("employee_contracts").select("id,contract_number,contract_type,start_date,end_date,document_path,created_at,employees(npk,full_name)").not("document_path","is",null).order("created_at",{ascending:false}).limit(1000);
       if(queryError) throw queryError;
       const rows=(data||[]).map((row:any)=>{
