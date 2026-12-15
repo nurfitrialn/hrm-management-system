@@ -66,7 +66,7 @@ export default function ContractDocumentSettingsPage() {
         if(!user) throw new Error("Silakan masuk kembali.");
         const {data:profile,error:profileError} = await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();
         if(profileError) throw profileError;
-        if(!profile?.is_active || !["SUPER_ADMIN","HRD"].includes(profile.role)) throw new Error("Akses hanya untuk Super Admin atau HRD.");
+        if(!profile?.is_active || !profile.role) throw new Error("Akses hanya untuk pengguna sistem yang aktif.");
         if(alive) setRole(profile.role);
         const {data,error:settingsError} = await db.from("company_settings").select("settings").eq("id","default").maybeSingle();
         if(settingsError) throw settingsError;
@@ -269,7 +269,7 @@ export default function ContractDocumentSettingsPage() {
 
 
   return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar/><main className="min-h-screen px-4 py-7 sm:px-6 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-5xl">
-    <Link href="/settings" className="mb-5 inline-flex items-center gap-2 text-sm text-slate-500"><ArrowLeft size={16}/> Kembali ke Pengaturan</Link>
+    <Link href="/contracts" className="mb-5 inline-flex items-center gap-2 text-sm text-slate-500"><ArrowLeft size={16}/> Kembali ke Kontrak Kerja</Link>
     <div className="mb-6"><p className="text-[10px] font-semibold tracking-[.18em] text-emerald-700">DOCUMENT CONTROL</p><h1 className="mt-1 text-2xl font-semibold text-slate-900">Berkas & Nomor Dokumen</h1><p className="mt-2 text-sm text-slate-500">Pengaturan berkas acuan dan format penomoran kontrak kerja.</p></div>
     {error&&<div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
     {message&&<div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{message}</div>}
@@ -278,7 +278,7 @@ export default function ContractDocumentSettingsPage() {
       <button onClick={()=>{setActiveTab("archive");void loadArchive();}} className={"border-b-2 px-4 py-3 text-sm font-semibold "+(activeTab==="archive"?"border-emerald-600 text-emerald-700":"border-transparent text-slate-500")}>Dokumen Berhasil Dibuat</button>
     </div>
     {activeTab==="editor"&&<>
-    <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    {role==="SUPER_ADMIN"&&    <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="mb-4 flex items-start gap-3"><span className="rounded-xl bg-emerald-50 p-3 text-emerald-700"><ImageIcon size={20}/></span><div><h2 className="font-semibold text-slate-900">Logo & kepala surat</h2><p className="mt-1 text-xs leading-5 text-slate-500">Unggah logo perusahaan dan gambar kepala surat untuk digunakan pada dokumen kontrak. Format PNG, JPG, atau WEBP; maksimal 5 MB per gambar.</p></div></div>
       <div className="grid gap-5 md:grid-cols-2">
         <div><p className="text-sm font-semibold text-slate-800">Logo perusahaan</p>{brandImageUrl&&<img src={brandImageUrl} alt="Logo perusahaan" className="mt-2 h-24 max-w-full object-contain rounded-lg border border-slate-100 p-2"/>}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>setBrandFile(e.target.files?.[0]||null)} className="mt-3 block w-full rounded-xl border border-slate-200 p-2 text-xs"/>{brandFile&&<p className="mt-1 text-xs text-slate-500">{brandFile.name}</p>}<button onClick={()=>void uploadBrandAsset("logo").catch(e=>setError(e instanceof Error?e.message:"Logo gagal diunggah."))} disabled={!brandFile||saving||role!=="SUPER_ADMIN"} className="mt-2 inline-flex h-9 items-center gap-2 rounded-xl bg-emerald-700 px-3 text-xs font-semibold text-white disabled:opacity-40"><Upload size={14}/> Unggah logo</button></div>
@@ -286,7 +286,8 @@ export default function ContractDocumentSettingsPage() {
       </div>
       {role!=="SUPER_ADMIN"&&!loading&&<p className="mt-3 text-xs text-amber-700">HRD dapat melihat aset, tetapi hanya Super Admin yang dapat mengunggah atau menggantinya.</p>}
     </section>
-    <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    </section>}
+    {role==="SUPER_ADMIN"&&
       <div className="mb-4 flex items-start gap-3"><span className="rounded-xl bg-emerald-50 p-3 text-emerald-700"><FileText size={20}/></span><div><h2 className="font-semibold text-slate-900">Editor template kontrak kerja</h2><p className="mt-1 text-xs leading-5 text-slate-500">Buat dan ubah naskah kontrak langsung di sistem. Sisipkan placeholder agar data karyawan dan masa kontrak dapat diisi otomatis saat dokumen dibuat.</p></div></div>
       <div className="mb-3 flex flex-wrap gap-2">
         {["{{nomor_kontrak}}","{{nama_karyawan}}","{{tempat_lahir}}","{{tanggal_lahir}}","{{nik}}","{{alamat}}","{{kelurahan}}","{{kecamatan}}","{{kabupaten_kota}}","{{provinsi}}","{{jenis_kontrak}}","{{jangka_waktu}}","{{mulai_tanggal}}","{{berakhir_tanggal}}","{{project}}"].map(token=><button key={token} type="button" onClick={()=>insertTemplateToken(token)} className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-700 hover:bg-emerald-50">{token}</button>)}
@@ -322,7 +323,8 @@ export default function ContractDocumentSettingsPage() {
         </div>
       </div>}
     </section>
-    <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    </section>}
+    {role==="SUPER_ADMIN"&&
       <h2 className="font-semibold text-slate-900">Format nomor kontrak</h2><p className="mt-1 text-xs leading-5 text-slate-500">Atur awalan, urutan, bulan Romawi, tahun, dan akhiran nomor dokumen. Perubahan berlaku untuk nomor baru setelah diterapkan.</p>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <label className={label}>Prefix / awalan<input value={settings.numberPrefix} onChange={e=>setSettings({...settings,numberPrefix:e.target.value})} className={field}/></label>
@@ -335,7 +337,8 @@ export default function ContractDocumentSettingsPage() {
       <button onClick={()=>void saveSettings()} disabled={saving||loading||role!=="SUPER_ADMIN"} className="mt-4 inline-flex h-10 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white disabled:opacity-40"><Save size={15}/> Simpan pengaturan</button>
       {role!=="SUPER_ADMIN"&&!loading&&<p className="mt-2 text-xs text-amber-700">HRD dapat melihat pengaturan, tetapi hanya Super Admin yang dapat mengubahnya.</p>}
     </section>
-    <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-xs leading-5 text-blue-900"><Info size={15} className="mb-1"/> Catatan: editor ini menyimpan naskah dan menampilkan pratinjau A4 dengan data contoh. Integrasi pengisian otomatis dan pembuatan PDF dari naskah ini pada transaksi Kontrak Kerja merupakan tahap berikutnya.</div>
+    <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-xs leading-5 text-blue-900"><Info size={15} className="mb-1"/> Catatan: editor ini menyimpan naskah dan menampilkan pratinjau A4 dengan data contoh. Integrasi pengisian otomatis dan pembuatan PDF dari naskah ini pada transaksi Kontrak Kerja merupakan tahap berikutnya.</div></div>}
+
     </>}
     {activeTab==="archive"&&<section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-semibold text-slate-900">Arsip dokumen kontrak</h2><p className="mt-1 text-xs text-slate-500">Dokumen kontrak yang sudah tersimpan di sistem, bukan sekadar data kontrak tanpa file.</p></div><button onClick={()=>void loadArchive()} className="inline-flex h-9 items-center gap-2 rounded-xl border border-slate-200 px-3 text-xs text-slate-700"><Search size={14}/> Muat ulang</button></div>
