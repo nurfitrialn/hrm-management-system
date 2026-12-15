@@ -56,5 +56,3 @@ using (
   and public.is_hr_admin()
 );
 
-comment on bucket employee-contracts is
-'Private HR contract documents. Access is restricted to active Super Admin and HRD via the is_hr_admin() policy.';
