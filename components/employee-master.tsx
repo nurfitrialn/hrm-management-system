@@ -209,26 +209,11 @@ export function EmployeeMaster() {
         const workbook=XLSX.read(new Uint8Array(await file.arrayBuffer()),{type:"array",cellDates:false});
         const employeeSheet=workbook.Sheets["Template Karyawan"]||workbook.Sheets[workbook.SheetNames[0]];
         if(!employeeSheet)throw new Error("Sheet Template Karyawan tidak ditemukan.");
-        const toCsv=(matrix:unknown[][])=>matrix.map(row=>(row as unknown[]).map(v=>String(v??"").replace(/"/g,'""')).map(v=>v.includes(",")?'"'+v+'"':v).join(",")).join("\n");
         const employeeMatrix=XLSX.utils.sheet_to_json<unknown[]>(employeeSheet,{header:1,defval:"",raw:false});
         if(employeeMatrix.length<2)throw new Error("Sheet Template Karyawan belum berisi data.");
-        const baseRows=parseImportCsv(toCsv(employeeMatrix));
-        const placementSheet=workbook.Sheets["Penempatan"];
-        if(placementSheet){
-          const placementMatrix=XLSX.utils.sheet_to_json<unknown[]>(placementSheet,{header:1,defval:"",raw:false});
-          if(placementMatrix.length>1){
-            const placementCsv=[["NPK","Nama Lengkap","Penempatan","Jenis Penggajian","Status","Tanggal Masuk"],...placementMatrix.slice(1).map(row=>[String(row[0]??""),String(row[1]??""),String(row[2]??""),String(row[4]??""),String(row[5]??""),String(row[3]??"")])];
-            const placementRows=parseImportCsv(toCsv(placementCsv));
-            const placementMap=new Map(placementRows.map(row=>[row.npk.toUpperCase(),row]));
-            const missing=baseRows.filter(row=>!placementMap.has(row.npk.toUpperCase()));
-            if(missing.length)throw new Error("Sheet Penempatan belum memiliki NPK untuk: "+missing.slice(0,5).map(row=>row.npk).join(", ")+(missing.length>5?" dan lainnya.":""));
-            parsed=baseRows.map(row=>{
-              const placement=placementMap.get(row.npk.toUpperCase())!;
-              if(placement.full_name&&placement.full_name.toLowerCase()!==row.full_name.toLowerCase())throw new Error("Nama pada sheet Penempatan tidak cocok untuk NPK "+row.npk+".");
-              return {...row,placement:placement.placement,employment_type:placement.employment_type,employment_status:placement.employment_status,join_date:placement.join_date};
-            });
-          }else parsed=baseRows;
-        }else parsed=baseRows;
+        const toCsv=(matrix:unknown[][])=>matrix.map(row=>(row as unknown[]).map(v=>String(v??"").replace(/"/g,'""')).map(v=>v.includes(",")?'"'+v+'"':v).join(",")).join("\n");
+        // Penempatan dibaca langsung dari kolom pada baris karyawan yang sama.
+        parsed=parseImportCsv(toCsv(employeeMatrix));
       }
       const deptMap=new Map(departments.map(d=>[d.name.toLowerCase(),d.id]));
       const posMap=new Map(positions.map(p=>[p.name.toLowerCase(),p.id]));
