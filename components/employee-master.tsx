@@ -16,13 +16,13 @@ type Employee = {
 };
 type Lookup = { id: string; name: string };
 type PositionLookup=Lookup & { employee_group?:string; workdays_per_week?:number; effective_minutes_per_day?:number; saturday_effective_minutes?:number; break_minutes?:number; default_employment_type?:"DAILY"|"MONTHLY" };
-type ImportRow={line:number;npk:string;full_name:string;email:string;phone:string;department:string;position:string;placement:string;employment_type:string;employment_status:Employee["employment_status"];join_date:string;department_id:string|null;position_id:string|null;issue:string};
+type ImportRow={line:number;npk:string;full_name:string;email:string;phone:string;department:string;position:string;placement:string;birth_place:string;birth_date:string;nik:string;address:string;kelurahan:string;kecamatan:string;kabupaten_kota:string;provinsi:string;employment_type:string;employment_status:Employee["employment_status"];join_date:string;department_id:string|null;position_id:string|null;issue:string};
 type Draft = {
-  npk:string; full_name:string; email:string; phone:string; placement:string; birth_place:string; birth_date:string; address:string; nik:string; department_id:string;
+  npk:string; full_name:string; email:string; phone:string; placement:string; birth_place:string; birth_date:string; address:string; kelurahan:string; kecamatan:string; kabupaten_kota:string; provinsi:string; nik:string; department_id:string;
   position_id:string; employment_type:string; employment_status:Employee["employment_status"];
   join_date:string; end_date:string;
 };
-const emptyDraft=():Draft=>({npk:"",full_name:"",email:"",phone:"",placement:"",birth_place:"",birth_date:"",address:"",nik:"",department_id:"",position_id:"",employment_type:"DAILY",employment_status:"ACTIVE",join_date:new Date().toISOString().slice(0,10),end_date:""});
+const emptyDraft=():Draft=>({npk:"",full_name:"",email:"",phone:"",placement:"",birth_place:"",birth_date:"",address:"",kelurahan:"",kecamatan:"",kabupaten_kota:"",provinsi:"",nik:"",department_id:"",position_id:"",employment_type:"DAILY",employment_status:"ACTIVE",join_date:new Date().toISOString().slice(0,10),end_date:""});
 const statusLabels:Record<Employee["employment_status"],string>={ACTIVE:"Aktif",INACTIVE:"Tidak Aktif",RESIGNED:"Resign",CONTRACT_ENDED:"Kontrak Berakhir"};
 const relationName=(value:{name:string}|{name:string}[]|null|undefined)=>Array.isArray(value)?value[0]?.name||"":value?.name||"";
 
@@ -122,7 +122,7 @@ export function EmployeeMaster() {
   }
 
   function openNew(){setEditingId(null);const first=positions[0];setDraft({...emptyDraft(),position_id:first?.id||"",employment_type:first?.default_employment_type||"DAILY"});setNotice("");setModal(true);}
-  function openEdit(row:Employee){setEditingId(row.id);setDraft({npk:row.npk,full_name:row.full_name,email:row.email||"",phone:row.phone||"",placement:row.placement||"",birth_place:row.birth_place||"",birth_date:row.birth_date||"",address:row.address||"",nik:row.nik||"",department_id:row.department_id||"",position_id:row.position_id||"",employment_type:row.employment_type||"DAILY",employment_status:row.employment_status,join_date:row.join_date,end_date:row.end_date||""});setNotice("");setModal(true);}
+  function openEdit(row:Employee){setEditingId(row.id);setDraft({npk:row.npk,full_name:row.full_name,email:row.email||"",phone:row.phone||"",placement:row.placement||"",birth_place:row.birth_place||"",birth_date:row.birth_date||"",address:row.address||"",kelurahan:row.kelurahan||"",kecamatan:row.kecamatan||"",kabupaten_kota:row.kabupaten_kota||"",provinsi:row.provinsi||"",nik:row.nik||"",department_id:row.department_id||"",position_id:row.position_id||"",employment_type:row.employment_type||"DAILY",employment_status:row.employment_status,join_date:row.join_date,end_date:row.end_date||""});setNotice("");setModal(true);}
 
   async function save() {
     if(!draft.npk.trim()||!draft.full_name.trim()||!draft.join_date){setNotice("NPK, nama lengkap, dan tanggal masuk wajib diisi.");return;}
@@ -133,7 +133,7 @@ export function EmployeeMaster() {
       const supabase=createClient();
       const payload={
         npk:draft.npk.trim().toUpperCase(),full_name:draft.full_name.trim(),
-        email:draft.email.trim()||null,phone:draft.phone.trim()||null,placement:draft.placement.trim()||null,birth_place:draft.birth_place.trim()||null,birth_date:draft.birth_date||null,address:draft.address.trim()||null,nik:draft.nik.trim()||null,
+        email:draft.email.trim()||null,phone:draft.phone.trim()||null,placement:draft.placement.trim()||null,birth_place:draft.birth_place.trim()||null,birth_date:draft.birth_date||null,address:draft.address.trim()||null,kelurahan:draft.kelurahan.trim()||null,kecamatan:draft.kecamatan.trim()||null,kabupaten_kota:draft.kabupaten_kota.trim()||null,provinsi:draft.provinsi.trim()||null,nik:draft.nik.trim()||null,
         department_id:draft.department_id||null,position_id:draft.position_id||null,
         employment_type:draft.employment_type||null,employment_status:draft.employment_status,
         join_date:draft.join_date,end_date:draft.end_date||null,updated_at:new Date().toISOString()
@@ -155,9 +155,9 @@ export function EmployeeMaster() {
     const headers=parse(lines[0]).map(normalize);
     const aliases=[
       ["npk","nomorpokok"],["namalengkap","nama","fullname"],["email"],
-      ["telepon","nomortelepon","phone"],["departemen","department"],["jabatan","position"],
-      ["penempatan","lokasi","area","placement"],["jenispenggajian","employmenttype"],
-      ["status","statuskaryawan"],["tanggalmasuk","joindate"]
+      ["telepon","nomortelepon","phone"],["alamat","address"],["kelurahan"],["kecamatan"],["kabupatenkota","kabupaten","kota"],["provinsi","province"],
+      ["departemen","department"],["jabatan","position"],["penempatan","lokasi","area","placement"],["tempatlahir","birthplace"],["tanggallahir","birthdate"],["nik","nomorindukkependudukan"],
+      ["jenispenggajian","employmenttype"],["status","statuskaryawan"],["tanggalmasuk","joindate"]
     ];
     const indexes=aliases.map(alias=>headers.findIndex(header=>alias.includes(header)));
     if(indexes.slice(0,2).some(index=>index<0))throw new Error("Kolom wajib minimal: NPK dan Nama Lengkap. Unduh template untuk format lengkap.");
@@ -166,18 +166,15 @@ export function EmployeeMaster() {
       const cells=parse(line);
       return {
         line:index+2,npk:get(cells,indexes[0]).toUpperCase(),full_name:get(cells,indexes[1]),
-        email:get(cells,indexes[2]),phone:get(cells,indexes[3]),department:get(cells,indexes[4]),
-        position:get(cells,indexes[5]),placement:get(cells,indexes[6]),
-        employment_type:get(cells,indexes[7]).toUpperCase(),employment_status:get(cells,indexes[8]).toUpperCase(),
-        join_date:get(cells,indexes[9])
+        email:get(cells,indexes[2]),phone:get(cells,indexes[3]),address:get(cells,indexes[4]),kelurahan:get(cells,indexes[5]),kecamatan:get(cells,indexes[6]),kabupaten_kota:get(cells,indexes[7]),provinsi:get(cells,indexes[8]),department:get(cells,indexes[9]),position:get(cells,indexes[10]),placement:get(cells,indexes[11]),birth_place:get(cells,indexes[12]),birth_date:get(cells,indexes[13]),nik:get(cells,indexes[14]),employment_type:get(cells,indexes[15]).toUpperCase(),employment_status:get(cells,indexes[16]).toUpperCase(),join_date:get(cells,indexes[17])
       };
     });
   }
   async function downloadImportTemplate(){
     const XLSX=await import("xlsx");
     // Satu sheet utama untuk seluruh master data karyawan; tidak ada sheet Penempatan terpisah.
-    const headers=["NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Penempatan","Jenis Penggajian","Status","Tanggal Masuk"];
-    const sample=["APP001","Contoh Nama","nama@email.com","08123456789","FINISHING","OPERATOR","Plant 1 / Area Produksi","DAILY","ACTIVE","01-01-2026"];
+    const headers=["NPK","Nama Lengkap","Email","Telepon","Alamat","Kelurahan","Kecamatan","Kabupaten/Kota","Provinsi","Departemen","Jabatan","Penempatan","Tempat Lahir","Tanggal Lahir","NIK","Jenis Penggajian","Status","Tanggal Masuk"];
+    const sample=["APP001","Contoh Nama","nama@email.com","08123456789","Jl. Contoh No. 1","Contoh Kelurahan","Contoh Kecamatan","Kabupaten Bekasi","Jawa Barat","FINISHING","OPERATOR","Plant 1 / Area Produksi","Bekasi","01-01-1990","3200000000000000","DAILY","ACTIVE","01-01-2026"];
     const ws=XLSX.utils.aoa_to_sheet([headers,sample]);
     ws["!cols"]=[{wch:16},{wch:28},{wch:28},{wch:18},{wch:22},{wch:22},{wch:30},{wch:20},{wch:18},{wch:18}];
     ws["!freeze"]={xSplit:0,ySplit:1,topLeftCell:"A2",activePane:"bottomLeft",state:"frozen"};
@@ -187,7 +184,8 @@ export function EmployeeMaster() {
       ["Isi seluruh data pada sheet Template Karyawan. Hapus atau ganti baris contoh sebelum import."],
       ["Kolom wajib: NPK, Nama Lengkap, Departemen, Jabatan, dan Tanggal Masuk."],
       ["Departemen dan Jabatan harus sama persis dengan data pada menu Organisasi."],
-      ["Penempatan diisi pada kolom Penempatan di baris karyawan yang sama, contoh: Plant 1 / Area Produksi."],
+      ["Alamat, Kelurahan, Kecamatan, Kabupaten/Kota, dan Provinsi diisi pada baris karyawan yang sama."],
+      ["Kolom Tempat Lahir, Tanggal Lahir, dan NIK juga tersedia untuk identitas karyawan."],
       ["Jenis Penggajian diisi DAILY atau MONTHLY; Status diisi ACTIVE, INACTIVE, RESIGNED, atau CONTRACT_ENDED."],
       ["Tanggal Akhir tidak disediakan dalam template import. Kolom Tanggal Masuk menggunakan format DD-MM-YYYY atau YYYY-MM-DD."],
       ["NPK harus unik dan tidak boleh sudah terdaftar."],
@@ -284,8 +282,8 @@ export function EmployeeMaster() {
     const rejected=importRows.filter(row=>row.issue);
     if(!rejected.length)return;
     const XLSX=await import("xlsx");
-    const headers=["Baris Asal","NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Penempatan","Jenis Penggajian","Status","Tanggal Masuk","Alasan Validasi"];
-    const data=rejected.map(r=>[r.line,r.npk,r.full_name,r.email,r.phone,r.department,r.position,r.placement,r.employment_type,r.employment_status,r.join_date,r.issue]);
+    const headers=["Baris Asal","NPK","Nama Lengkap","Email","Telepon","Alamat","Kelurahan","Kecamatan","Kabupaten/Kota","Provinsi","Departemen","Jabatan","Penempatan","Tempat Lahir","Tanggal Lahir","NIK","Jenis Penggajian","Status","Tanggal Masuk","Alasan Validasi"];
+    const data=rejected.map(r=>[r.line,r.npk,r.full_name,r.email,r.phone,r.address,r.kelurahan,r.kecamatan,r.kabupaten_kota,r.provinsi,r.department,r.position,r.placement,r.birth_place,r.birth_date,r.nik,r.employment_type,r.employment_status,r.join_date,r.issue]);
     const ws=XLSX.utils.aoa_to_sheet([headers,...data]);
     ws["!cols"]=[{wch:12},{wch:16},{wch:28},{wch:25},{wch:18},{wch:22},{wch:22},{wch:20},{wch:18},{wch:16},{wch:16},{wch:48}];
     ws["!autofilter"]={ref:"A1:L"+(data.length+1)};
@@ -298,7 +296,7 @@ export function EmployeeMaster() {
     setImporting(true);setImportMessage("");
     try{
       const db=createClient();const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
-      const payload=ready.map(r=>({npk:r.npk,full_name:r.full_name,email:r.email||null,phone:r.phone||null,placement:r.placement||null,department_id:r.department_id,position_id:r.position_id,employment_type:r.employment_type,employment_status:r.employment_status,join_date:r.join_date}));
+      const payload=ready.map(r=>({npk:r.npk,full_name:r.full_name,email:r.email||null,phone:r.phone||null,address:r.address||null,kelurahan:r.kelurahan||null,kecamatan:r.kecamatan||null,kabupaten_kota:r.kabupaten_kota||null,provinsi:r.provinsi||null,birth_place:r.birth_place||null,birth_date:r.birth_date||null,nik:r.nik||null,placement:r.placement||null,department_id:r.department_id,position_id:r.position_id,employment_type:r.employment_type,employment_status:r.employment_status,join_date:r.join_date}));
       const {error:e}=await db.from("employees").insert(payload);if(e)throw e;
       setImportMessage(ready.length+" karyawan berhasil diimpor.");setImportFile(null);setImportRows([]);await load();
     }catch(e){setImportMessage(e instanceof Error?e.message:"Import gagal disimpan.");}
@@ -307,8 +305,8 @@ export function EmployeeMaster() {
 
   async function exportExcel(){
     const XLSX=await import("xlsx");
-    const headers=["NPK","Nama Lengkap","Email","Telepon","Departemen","Jabatan","Penempatan","Jenis Penggajian","Status","Tanggal Masuk"];
-    const data=filtered.map(r=>[r.npk,r.full_name,r.email||"",r.phone||"",relationName(r.departments),relationName(r.positions),r.placement||"",r.employment_type||"",r.employment_status,r.join_date]);
+    const headers=["NPK","Nama Lengkap","Email","Telepon","Alamat","Kelurahan","Kecamatan","Kabupaten/Kota","Provinsi","Departemen","Jabatan","Penempatan","Tempat Lahir","Tanggal Lahir","NIK","Jenis Penggajian","Status","Tanggal Masuk"];
+    const data=filtered.map(r=>[r.npk,r.full_name,r.email||"",r.phone||"",r.address||"",r.kelurahan||"",r.kecamatan||"",r.kabupaten_kota||"",r.provinsi||"",relationName(r.departments),relationName(r.positions),r.placement||"",r.birth_place||"",r.birth_date||"",r.nik||"",r.employment_type||"",r.employment_status,r.join_date]);
     const ws=XLSX.utils.aoa_to_sheet([headers,...data]);
     ws["!cols"]=[{wch:16},{wch:28},{wch:28},{wch:18},{wch:22},{wch:22},{wch:20},{wch:18},{wch:18},{wch:18}];
     ws["!freeze"]={xSplit:0,ySplit:1,topLeftCell:"A2",activePane:"bottomLeft",state:"frozen"};
