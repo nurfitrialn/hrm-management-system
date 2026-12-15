@@ -22,7 +22,43 @@ export default function ResetSettingsPage(){
  const [allowed,setAllowed]=useState(false),[loading,setLoading]=useState(true),[scope,setScope]=useState<Scope>(empty),[phrase,setPhrase]=useState(""),[preview,setPreview]=useState(""),[result,setResult]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  useEffect(()=>{let live=true;(async()=>{try{const db=createClient();const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login tidak ditemukan.");const {data,error}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(error)throw error;if(!data?.is_active||data.role!=="SUPER_ADMIN")throw new Error("Menu ini hanya tersedia untuk SUPER_ADMIN aktif.");if(live)setAllowed(true);}catch(e){if(live)setError(e instanceof Error?e.message:"Verifikasi akses gagal.");}finally{if(live)setLoading(false);}})();return()=>{live=false}},[]);
  async function makePreview(){if(!allowed)return;setBusy(true);setError("");setNotice("");setPreview("");try{const {data,error}=await createClient().rpc("preview_hrm_reset",{p_scope:scope});if(error)throw error;setPreview(JSON.stringify(data,null,2));setNotice("Preview selesai. Data belum dihapus.");}catch(e){setError(e instanceof Error?e.message:"Preview gagal.");}finally{setBusy(false)}}
- async function runReset(){if(!allowed||phrase!=="RESET DATA PERCOBAAN PT APP"||!preview)return;if(!window.confirm("Reset permanen sesuai kategori yang dipilih? Pastikan preview sudah diperiksa."))return;setBusy(true);setError("");setNotice("");setResult("");try{const db=createClient();const {data,error}=await db.rpc("reset_hrm_test_data",{p_confirmation:phrase,p_scope:scope});if(error)throw error;setResult(JSON.stringify(data,null,2));setNotice("Reset kategori terpilih berhasil.");setScope(empty);setPhrase("");setPreview("");}catch(e){const err=e as {message?:string;details?:string;hint?:string;code?:string};const parts=[err?.message,err?.details,err?.hint,err?.code?`Kode: ${err.code}`:undefined].filter(Boolean);setError(parts.length?parts.join(" | "):JSON.stringify(e)||"Reset gagal. Periksa log Supabase.");}finally{setBusy(false)}}
+ async function runReset(){
+  if(!allowed||phrase!=="RESET DATA PERCOBAAN PT APP"||!preview)return;
+  if(!window.confirm("Reset permanen sesuai kategori yang dipilih? Pastikan preview sudah diperiksa."))return;
+  setBusy(true);setError("");setNotice("");setResult("");
+  try{
+    const db=createClient();
+    let contractDeleted=0;
+    let contractDocsDeleted=0;
+    if(scope.contracts){
+      const {data:docs,error:docsError}=await db.storage.from("employee-contracts").list("",{limit:1000});
+      if(docsError)throw docsError;
+      const paths=(docs||[]).filter(x=>x.name && x.id).map(x=>x.name);
+      if(paths.length){
+        const {data:removed,error:removeError}=await db.storage.from("employee-contracts").remove(paths);
+        if(removeError)throw removeError;
+        contractDocsDeleted=removed?.length??paths.length;
+      }
+      const {data:history,error:historyError}=await db.from("employee_contracts").delete().select("id");
+      if(historyError)throw historyError;
+      contractDeleted=history?.length??0;
+    }
+    const remainingScope={...scope,contracts:false};
+    if(Object.values(remainingScope).some(Boolean)){
+      const {data,error}=await db.rpc("reset_hrm_test_data",{p_confirmation:phrase,p_scope:remainingScope});
+      if(error)throw error;
+      setResult(JSON.stringify({contracts:{employee_contracts:contractDeleted,contract_documents:contractDocsDeleted},other_reset:data},null,2));
+    }else{
+      setResult(JSON.stringify({success:true,message:"Reset kontrak kerja berhasil.",deleted_counts:{employee_contracts:contractDeleted,contract_documents:contractDocsDeleted}},null,2));
+    }
+    setNotice("Reset kategori terpilih berhasil.");
+    setScope(empty);setPhrase("");setPreview("");
+  }catch(e){
+    const err=e as {message?:string;details?:string;hint?:string;code?:string};
+    const parts=[err?.message,err?.details,err?.hint,err?.code?("Kode: "+err.code):undefined].filter(Boolean);
+    setError(parts.length?parts.join(" | "):JSON.stringify(e)||"Reset gagal. Periksa log Supabase.");
+  }finally{setBusy(false)}
+}
  return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar/><main className="min-h-screen px-4 py-7 sm:px-6 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-4xl"><Link href="/settings" className="mb-5 inline-flex items-center gap-2 text-sm text-slate-500 hover:text-emerald-700"><ArrowLeft size={16}/> Kembali ke Pengaturan</Link><div className="mb-6 flex items-center gap-3"><span className="rounded-2xl bg-rose-50 p-3 text-rose-700"><RotateCcw size={22}/></span><div><p className="text-[10px] font-semibold tracking-[0.18em] text-rose-700">SUPER ADMINISTRATION</p><h1 className="text-2xl font-semibold text-slate-900">Reset Data Operasional</h1><p className="mt-1 text-xs text-slate-500">Pilih kelompok data operasional yang memang perlu direset saat penggunaan sistem.</p></div></div>
  <section className="mb-4 flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4"><AlertTriangle className="mt-0.5 shrink-0 text-amber-700" size={20}/><p className="text-xs leading-5 text-amber-900">Tindakan ini permanen. Jangan gunakan untuk koreksi data rutin satu per satu. Akun login, profil pengguna, struktur organisasi, shift, pengaturan perusahaan, kebijakan payroll, dan definisi komponen gaji tidak ikut dihapus. Payroll APPROVED/PAID/CLOSED tidak dapat direset.</p></section>
  {loading?<div className="rounded-xl border bg-white p-6 text-sm text-slate-500">Memverifikasi hak akses Super Admin...</div>:!allowed?<div className="rounded-xl border border-rose-200 bg-white p-5 text-sm text-rose-700">{error||"Akses ditolak."}</div>:<>
