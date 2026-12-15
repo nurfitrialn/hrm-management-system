@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard, Users, CalendarCheck, Clock3, CalendarDays, Wallet,
-  FileText, ChartNoAxesCombined, Menu, X, Building2, LogOut,
+  FileText, ChartNoAxesCombined, Menu, X, Building2, LogOut, Settings,
   UserCircle2, ChevronUp, ShieldCheck, Shield, SlidersHorizontal, FileClock,
 } from "lucide-react";
 import { useEffect, useState } from "react";
