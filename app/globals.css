@@ -268,3 +268,14 @@ button, input, select, textarea { font: inherit; }
   .office-arm-left,.office-arm-center,.office-arm-right,.office-wall-chart,
   .office-floating-ui,.office-desks { animation:none !important; }
 }
+
+
+/* Readable typography for the login welcome panel */
+.login-feature-tile { min-height: 152px; }
+.login-feature-tile p { text-wrap: pretty; }
+@media (min-width: 1024px) {
+  .login-feature-tile { min-height: 160px; }
+}
+@media (max-width: 1100px) and (min-width: 641px) {
+  .login-feature-tile { padding: 12px; }
+}
