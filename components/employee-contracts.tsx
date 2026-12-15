@@ -323,7 +323,7 @@ export function EmployeeContracts(){
    </header>
    <div className="contract-print-title"><h2>PERJANJIAN KERJA HARIAN LEPAS</h2></div>
    <p className="contract-print-intro">Nomor: {printTarget.contract.contract_number||"________"}/SPKHL/APP HRD/{monthRoman(printTarget.contract.start_date)}/{new Date(printTarget.contract.start_date+"T00:00:00").getFullYear()}</p>
-   <p className="contract-print-page2-number">Nomor : {printTarget.contract.contract_number||"________"}/SPKHL/APP-HRD/{monthRoman(printTarget.contract.start_date)}/{new Date(printTarget.contract.start_date+"T00:00:00").getFullYear()}</p>
+   
    <p>Pada tanggal <strong>{printDate(printTarget.contract.start_date)}</strong>, para pihak di bawah ini bermaksud membuat perjanjian kerja dengan rincian identitas sebagai berikut:</p>
    <h3>PIHAK PERTAMA — PERUSAHAAN</h3>
    <table><tbody>
