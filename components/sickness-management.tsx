@@ -39,26 +39,34 @@ export function SicknessManagement(){
    if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Modul Sakit hanya untuk Super Admin dan HRD.");
    // Use the same employee master source and access scope as the Data Karyawan page.
    // Include inactive/former employees too so historical sick dates can still be recorded.
-   const [er,sr]=await Promise.all([
-    db.from("employees")
-      .select("id,npk,full_name,email,phone,placement,birth_place,birth_date,address,kelurahan,kecamatan,kabupaten_kota,provinsi,nik,department_id,position_id,employment_type,employment_status,join_date,end_date,departments(name),positions(name)")
-      .order("full_name",{ascending:true}),
-    db.from("sickness_records")
-      .select("id,employee_id,sick_date,sick_category,days,diagnosis_note,incident_note,document_path,payment_status,is_approved,paid_in_month,created_at")
-      .gte("sick_date",month+"-01")
-      .lt("sick_date",new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),1).toISOString().slice(0,10))
-      .order("sick_date",{ascending:false})
-   ]);
-   if(er.error)throw new Error("Gagal membaca master Data Karyawan: "+er.error.message);
-   if(sr.error)throw new Error("Gagal membaca daftar sakit: "+sr.error.message);
-   // Keep the full master list. A former/inactive employee may still need
-   // a historical sickness record, so do not hide rows based on current status.
-   const masterRows=(er.data||[]) as Array<Employee&{employment_status:string|null}>;
+   // Load the employee master independently from sickness history.
+   // A missing sickness_records migration must not block the employee dropdown.
+   const {data:employeeRows,error:employeeError}=await db.from("employees")
+     .select("id,npk,full_name,employment_status")
+     .order("full_name",{ascending:true});
+   if(employeeError)throw new Error("Gagal membaca master Data Karyawan: "+employeeError.message);
+   const masterRows=(employeeRows||[]) as Array<Employee&{employment_status:string|null}>;
    setEmployees(masterRows.map(({id,npk,full_name})=>({id,npk,full_name})));
    if(masterRows.length===0){
-     throw new Error("Data Karyawan berhasil diminta, tetapi Supabase mengembalikan 0 baris. Pastikan master Data Karyawan sudah diisi dan akun HRD/Super Admin memiliki akses baca ke tabel employees.");
+     throw new Error("Data Karyawan mengembalikan 0 baris. Pastikan akun HRD/Super Admin memiliki akses baca ke tabel employees.");
    }
-   setRows((sr.data||[]) as Sickness[]);
+
+   const {data:sicknessRows,error:sicknessError}=await db.from("sickness_records")
+     .select("id,employee_id,sick_date,sick_category,days,diagnosis_note,incident_note,document_path,payment_status,is_approved,paid_in_month,created_at")
+     .gte("sick_date",month+"-01")
+     .lt("sick_date",new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),1).toISOString().slice(0,10))
+     .order("sick_date",{ascending:false});
+   if(sicknessError){
+     setRows([]);
+     const message=sicknessError.message||"";
+     if(sicknessError.code==="42P01"||message.includes("schema cache")||message.includes("Could not find the table")){
+       setError("Tabel sickness_records belum tersedia di Supabase. Jalankan migration 049_sickness_records_and_skd_monthly_limit.sql di SQL Editor untuk mengaktifkan pencatatan sakit. Daftar karyawan sudah berhasil dimuat.");
+     }else{
+       setError("Gagal membaca daftar sakit: "+sicknessError.message);
+     }
+     return;
+   }
+   setRows((sicknessRows||[]) as Sickness[]);
   }catch(e){setError(errorText(e));}
   finally{setLoading(false);}
  }
