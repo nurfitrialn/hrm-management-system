@@ -129,3 +129,7 @@ alter table public.attendance_records
 
 comment on table public.sickness_records is
 'HRD sickness registry. SKD payment is capped at one paid day per employee per calendar month. Work accidents require separate review.';
+
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table public.sickness_records to authenticated;
+notify pgrst, 'reload schema';
