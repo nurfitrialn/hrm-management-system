@@ -155,20 +155,29 @@ export function PayrollManagement() {
         const fixedEarnings=items.filter(x=>x.type==="EARNING"&&x.method==="FIXED").reduce((sum,x)=>sum+x.amount,0);
         const fixedDeductions=items.filter(x=>x.type==="DEDUCTION"&&x.method==="FIXED").reduce((sum,x)=>sum+x.amount,0);
         const attendanceRows=(attendanceResult.data||[]).filter(x=>x.employee_id===employee.id);
-        const offDays=(dayOffResult.data||[]).filter(x=>x.employee_id===employee.id).length;
+        const dayOffRows=(dayOffResult.data||[]).filter(x=>x.employee_id===employee.id);
+        const offDates=new Set(dayOffRows.map(x=>x.work_date));
+        const attendanceDates=new Set(attendanceRows.map(x=>x.attendance_date));
+        // DAY_OFF is a schedule exclusion, never a payable attendance day.
+        // If a verified attendance exists on the same date, flag a schedule conflict instead of deducting twice.
+        const offDays=dayOffRows.filter(x=>!attendanceDates.has(x.work_date)).length;
+        const offScheduleConflicts=dayOffRows.filter(x=>attendanceDates.has(x.work_date)).length;
         const sicknessRows=(sicknessResult.data||[]).filter(x=>x.employee_id===employee.id);
-        const paidSkdDays=sicknessRows.filter(x=>x.sick_category==="SKD"&&x.payment_status==="PAID").reduce((n,x)=>n+Number(x.days||0),0);
-        const unpaidSkdDays=sicknessRows.filter(x=>x.sick_category==="SKD"&&x.payment_status==="UNPAID").reduce((n,x)=>n+Number(x.days||0),0);
-        const workAccidentDays=sicknessRows.filter(x=>x.sick_category==="WORK_ACCIDENT").reduce((n,x)=>n+Number(x.days||0),0);
+        // Count approved categories separately; attendance day records take precedence to prevent double counting.
+        const attendanceSickDates=new Set(attendanceRows.filter(x=>["SICK","WORK_ACCIDENT"].includes(x.status)).map(x=>x.attendance_date));
+        const paidSkdDays=sicknessRows.filter(x=>x.sick_category==="SKD"&&x.payment_status==="PAID"&&!attendanceSickDates.has(x.sick_date)).reduce((n,x)=>n+Number(x.days||0),0);
+        const unpaidSkdDays=sicknessRows.filter(x=>x.sick_category==="SKD"&&x.payment_status==="UNPAID"&&!attendanceSickDates.has(x.sick_date)).reduce((n,x)=>n+Number(x.days||0),0);
+        const workAccidentDays=sicknessRows.filter(x=>x.sick_category==="WORK_ACCIDENT"&&!attendanceSickDates.has(x.sick_date)).reduce((n,x)=>n+Number(x.days||0),0);
         const overtimeRows=(overtimeResult.data||[]).filter(x=>x.employee_id===employee.id);
         const approvedLeave=(leaveResult.data||[]).filter(x=>x.employee_id===employee.id&&x.is_paid);
         const issues:string[]=[];
         if(!comp)issues.push("Kompensasi tidak ditemukan untuk periode.");
         if(comp?.pay_type==="DAILY")issues.push("Gaji harian belum dihitung otomatis; preview memakai data absensi terverifikasi, tetapi formula hari kerja dan pengecualian belum disahkan.");
-        if(comp?.pay_type==="DAILY"&&offDays>0)issues.push(offDays+" hari OFF terjadwal pada periode ini. Hari OFF tidak dibayar dan tidak dihitung sebagai alpha.");
-        if(paidSkdDays>0)issues.push(paidSkdDays+" hari sakit SKD disetujui sebagai berbayar; hari tersebut dapat diperlakukan sebagai 1 hari dibayar sesuai kebijakan perusahaan.");
+        if(comp?.pay_type==="DAILY"&&offDays>0)issues.push(offDays+" hari OFF pada periode ini dikecualikan dari upah PHL dan tidak dihitung sebagai alpha.");
+        if(offScheduleConflicts>0)issues.push(offScheduleConflicts+" tanggal memiliki jadwal OFF sekaligus catatan absensi; periksa konflik sebelum payroll difinalisasi.");
+        if(paidSkdDays>0)issues.push(paidSkdDays+" hari sakit SKD berstatus PAID; nilai tersebut ditampilkan terpisah dan tidak ditambahkan lagi ke upah harian secara otomatis.");
         if(unpaidSkdDays>0)issues.push(unpaidSkdDays+" hari sakit SKD tambahan ditetapkan tidak dibayar sesuai batas satu hari berbayar per bulan.");
-        if(workAccidentDays>0)issues.push(workAccidentDays+" hari sakit akibat kecelakaan kerja tercatat terpisah dan perlu tinjauan manfaat/pembayaran HRD-Manajemen.");
+        if(workAccidentDays>0)issues.push(workAccidentDays+" hari kecelakaan kerja berstatus tinjauan; belum ditambahkan ke penghasilan sampai keputusan manfaat disahkan.");
         if(comp?.pay_type==="MONTHLY")issues.push("Gaji bulanan belum dihitung: rumus prorata dan perlakuan ketidakhadiran belum dikonfirmasi.");
         if(attendanceRows.length===0)issues.push("Tidak ada absensi terverifikasi/terkunci dalam periode.");
         if(overtimeRows.length)issues.push("Lembur disetujui ada, tetapi tarif dan aturan lembur belum dikonfirmasi.");
