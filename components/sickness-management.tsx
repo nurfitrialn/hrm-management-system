@@ -107,9 +107,9 @@ export function SicknessManagement(){
    const db=createClient();const {data:{user},error:auth}=await db.auth.getUser();if(auth)throw auth;if(!user)throw new Error("Sesi login berakhir.");
    const {data:profile,error:p}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(p)throw p;
    if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Akses persetujuan ditolak.");
-   const update={is_approved:true,approved_by:user.id,approved_at:new Date().toISOString(),payment_status:row.sick_category==="WORK_ACCIDENT"?"REVIEW_REQUIRED":paid?"PAID":"UNPAID",paid_in_month:row.sick_category==="SKD"&&paid?monthStart(row.sick_date):null,updated_at:new Date().toISOString()};
+   const update={is_approved:true,approved_by:user.id,approved_at:new Date().toISOString(),payment_status:row.sick_category==="WORK_ACCIDENT"?"PAID":paid?"PAID":"UNPAID",payroll_treatment:row.sick_category==="WORK_ACCIDENT"?"PAID":paid?"PAID":"UNPAID",paid_in_month:row.sick_category==="SKD"&&paid?monthStart(row.sick_date):null,updated_at:new Date().toISOString()};
    const {error:e}=await db.from("sickness_records").update(update).eq("id",row.id).eq("is_approved",false);if(e)throw e;
-   setNotice(row.sick_category==="WORK_ACCIDENT"?"Kasus kecelakaan kerja disetujui untuk dicatat dan diteruskan ke pemeriksaan HRD/Manajemen. Hak dan nominal pembayaran belum ditentukan oleh konfigurasi ini.":paid?"SKD disetujui sebagai 1 hari sakit berbayar pada bulan "+row.sick_date.slice(0,7)+".":"SKD dicatat sebagai tidak dibayar.");
+   setNotice(row.sick_category==="WORK_ACCIDENT"?"Kecelakaan kerja diverifikasi dan ditetapkan dibayar; data akan masuk ke pratinjau payroll.":paid?"SKD disetujui sebagai 1 hari sakit berbayar pada bulan "+row.sick_date.slice(0,7)+".":"SKD dicatat sebagai tidak dibayar.");
    await load();
   }catch(e){setError(errorText(e));}finally{setSaving(false);}
  }
