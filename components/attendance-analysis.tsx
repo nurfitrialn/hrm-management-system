@@ -156,7 +156,7 @@ export function AttendanceAnalysis(){
   for(const leave of leaves){
    const start=leave.start_date<from?from:leave.start_date;const finish=leave.end_date>to?to:leave.end_date;
    const day=new Date(start+"T00:00:00");const last=new Date(finish+"T00:00:00");
-   while(day<=last){leaveMap.set(key(leave.employee_id,[day.getFullYear(),String(day.getMonth()+1).padStart(2,"0"),String(day.getDate()).padStart(2,"0")).join("-"),leave.status==="APPROVED"?(leave.is_paid?"CUTI":"CUTI-TK"):"IZIN");day.setDate(day.getDate()+1);}
+   while(day<=last){const dateKey=[day.getFullYear(),String(day.getMonth()+1).padStart(2,"0"),String(day.getDate()).padStart(2,"0")].join("-");leaveMap.set(key(leave.employee_id,dateKey),leave.status==="APPROVED"?(leave.is_paid?"CUTI":"CUTI-TK"):"IZIN");day.setDate(day.getDate()+1);}
   }
   const codeFor=(emp:any,date:string)=>{
    const k=key(emp.id,date);const a=attendanceMap.get(k);const sch=scheduleMap.get(k);
