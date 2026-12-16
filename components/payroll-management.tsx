@@ -256,7 +256,7 @@ export function PayrollManagement() {
       if(dayOffResult.error)throw new Error("Data jadwal OFF: "+dayOffResult.error.message);
       if(sicknessResult.error)throw new Error("Data sakit: "+sicknessResult.error.message);
       if(scheduledResult.error)throw new Error("Data jadwal kerja: "+scheduledResult.error.message);
-      const rows=employees.map(employee=>{
+      const rows=await Promise.all(employees.map(async employee=>{
         const comp=compensations.find(c=>c.employee_id===employee.id&&c.effective_from<=currentPeriod.end_date&&(!c.effective_to||c.effective_to>=currentPeriod.start_date))||null;
         const assigned=employeeComponents.filter(x=>x.employee_id===employee.id&&x.effective_from<=currentPeriod.end_date&&(!x.effective_to||x.effective_to>=currentPeriod.start_date));
         const items=assigned.map(x=>{
@@ -383,7 +383,7 @@ export function PayrollManagement() {
         const netKnown=grossKnown===null||items.some(x=>x.method==="PERCENTAGE")?null:grossKnown-fixedDeductions;
         if(manualDeductionRows.length)issues.push(manualDeductionRows.length+" catatan potongan manual termasuk dalam komponen potongan tetap.");
         return {employee,compensation:comp,items,offDays,scheduledDays,unpaidAbsenceDays,presentDays,payableDays,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay:payrollHold?null:(basePay??monthlyPay),fixedEarnings:payrollHold?0:fixedEarnings,fixedDeductions,grossKnown:payrollHold?null:grossKnown,deductionKnown:fixedDeductions,netKnown:payrollHold?null:netKnown,issues};
-      });
+      }));
       setPreviewEmployees(rows);setPreviewOpen(true);setPreviewPolicySet(effectivePolicySet);
       const auditRows=rows.flatMap(row=>[
         {employee:row.employee,category:"Gaji pokok",component:row.compensation?.pay_type==="DAILY"?"Tarif harian × hari dibayar":"Gaji bulanan/prorata",amount:row.basePay,status:row.basePay!==null?"KNOWN" as const:"PENDING" as const,detail:row.compensation?.pay_type==="DAILY"?row.scheduledDays+" hari kerja terjadwal dikurangi "+row.unpaidAbsenceDays+" hari tidak dibayar sesuai kebijakan.":row.compensation?.pay_type==="MONTHLY"?"Gaji bulanan dan prorata parsial berdasarkan tanggal efektif serta basis 20/25 hari.":"Kalkulasi gaji belum tersedia."},
