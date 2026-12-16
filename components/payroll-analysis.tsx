@@ -9,6 +9,7 @@ type Period={id:string;period_code:string;period_label:string;start_date:string;
 type Run={id:string;payroll_period_id:string;run_number:number;status:string;processed_at:string|null;approved_at:string|null};
 type Detail={id:string;payroll_run_id:string;employee_id:string;pay_type_snapshot:string;daily_rate_snapshot:number|null;monthly_salary_snapshot:number|null;payable_days:number;approved_paid_leave_days:number;sick_paid_days:number;overtime_amount:number;total_earnings:number;total_deductions:number;net_pay:number;employee?:{npk:string;full_name:string;departments?:{name:string}|null;positions?:{name:string}|null}|null};
 type LineItem={id:string;payroll_detail_id:string;description:string;item_type:string;amount:number};
+type OvertimeSummary={employee_id:string;work_date:string;approved_minutes:number|null;status:string};
 const statusLabel:Record<string,string>={OPEN:"Terbuka",PROCESSING:"Diproses",REVIEWED:"Ditinjau",APPROVED:"Disetujui",PAID:"Dibayar",CLOSED:"Ditutup",DRAFT:"Draft",CALCULATED:"Dihitung"};
 const dateLabel=(v:string)=>new Date(v+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"short",year:"numeric"});
 const money=(v:number)=>Number(v||0).toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0});
@@ -17,6 +18,7 @@ export function PayrollAnalysis(){
  const [runs,setRuns]=useState<Run[]>([]);
  const [details,setDetails]=useState<Detail[]>([]);
  const [lineItems,setLineItems]=useState<LineItem[]>([]);
+  const [overtimeRows,setOvertimeRows]=useState<OvertimeSummary[]>([]);
  const [selectedPeriod,setSelectedPeriod]=useState("ALL");
  const [search,setSearch]=useState("");
  const [department,setDepartment]=useState("ALL");
@@ -31,7 +33,7 @@ export function PayrollAnalysis(){
    if(!user){window.location.replace("/hrm-management-system/login/");return;}
    const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(pError)throw pError;
    if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Akses laporan payroll hanya untuk Super Admin dan HRD.");
-   const [p,r]=await Promise.all([
+   const [p,r,ot]=await Promise.all([
     db.from("payroll_periods").select("id,period_code,period_label,start_date,end_date,payment_date,status").order("start_date",{ascending:false}).limit(200),
     db.from("payroll_runs").select("id,payroll_period_id,run_number,status,processed_at,approved_at").order("run_number",{ascending:false}).limit(500),
     db.from("overtime_records").select("employee_id,work_date,approved_minutes,status").in("status",["APPROVED","PAID"]).order("work_date",{ascending:false}).limit(30000)
