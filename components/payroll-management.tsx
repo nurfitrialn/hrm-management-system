@@ -285,8 +285,7 @@ export function PayrollManagement() {
             return !attendanceExists&&(!decision||decision==="PENDING_HRD");
           });
         }
-        const plantOneEmployee=String(employee.placement||"").trim().toLowerCase().replace(/\\s+/g," ").includes("plant 1");
-        const plantOnePendingDates=plantOneEmployee?Array.from(scheduledDates).filter(date=>!attendanceRows.some(row=>row.employee_id===employee.id&&row.attendance_date===date)):[];
+
         const offDates=new Set(dayOffRows.map(x=>x.work_date));
         const attendanceDates=new Set(attendanceRows.map(x=>x.attendance_date));
         // DAY_OFF is a schedule exclusion, never a payable attendance day.
@@ -362,8 +361,7 @@ export function PayrollManagement() {
         const payableDays=comp?.pay_type==="DAILY"?Math.max(0,scheduledDays-unpaidAbsenceDays):0;
         if(plantOnePendingDates.length)issues.push(plantOnePendingDates.length+" hari kerja Plant 1 belum memiliki absensi dan belum diputuskan HRD; proses payroll karyawan ini ditahan.");
         const payrollHold=plantOnePendingDates.length>0;
-        if(plantOnePendingDates.length)issues.push(plantOnePendingDates.length+" hari kerja Plant 1 belum memiliki absensi; menunggu keputusan manual HRD. Payroll ditahan untuk karyawan ini.");
-        const payrollHold=plantOnePendingDates.length>0;
+
         const basePay=comp?.pay_type==="DAILY"&&scheduledDays>0&&!payrollHold?Number(comp.daily_rate||0)*payableDays:null;
         if(comp?.pay_type==="DAILY"&&scheduledDays===0)issues.push("Jadwal kerja SCHEDULED tidak ditemukan untuk periode ini; gaji harian ditahan sampai jadwal kerja dilengkapi.");
         if(comp?.pay_type==="DAILY"&&unpaidAbsenceDays>scheduledDays)issues.push("Jumlah hari tidak dibayar melebihi hari kerja terjadwal; periksa data absensi dan cuti.");
