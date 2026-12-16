@@ -269,7 +269,7 @@ export function PayrollManagement() {
     if(historyError)throw historyError;
     const {error:insertError}=await db.from("employee_compensation").insert({
       employee_id:employee.id,pay_type:payTypeValue,daily_rate:payTypeValue==="DAILY"?amount:null,
-      monthly_salary:payTypeValue==="MONTHLY"?amount:null,effective_from:effectiveDate,effective_to:endBeforeNext
+      monthly_salary:payTypeValue==="MONTHLY"?amount:null,monthly_prorata_days:payTypeValue==="MONTHLY"?current.monthly_prorata_days:null,effective_from:effectiveDate,effective_to:endBeforeNext
     });
     if(insertError){await db.from("employee_salary_history").delete().eq("id",history.id);throw insertError;}
     const oldEnd=(()=>{const d=new Date(effectiveDate+"T00:00:00");d.setDate(d.getDate()-1);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");})();
