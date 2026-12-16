@@ -60,14 +60,14 @@ export function LeaveManagement() {
       if (!profile?.is_active || !["SUPER_ADMIN", "HRD"].includes(profile.role)) throw new Error("Akses modul Cuti & Izin hanya untuk Super Admin dan HRD.");
       const [req, emps, leaveTypes] = await Promise.all([
         db.from("leave_requests").select("id,employee_id,leave_type_id,start_date,end_date,requested_days,reason,document_path,status,is_paid,created_at,approved_at,employee:employees(npk,full_name),leave_type:leave_types(code,name,requires_document)").order("created_at", { ascending: false }).limit(500),
-        db.from("employees").select("id,npk,full_name,employment_status").eq("employment_status", "ACTIVE").order("full_name"),
+        db.from("employees").select("id,npk,full_name,employment_status,placement").eq("employment_status", "ACTIVE").order("full_name"),
         db.from("leave_types").select("id,code,name,requires_document,is_paid").eq("is_active", true).order("name")
       ]);
       if (req.error) throw req.error;
       if (emps.error) throw emps.error;
       if (leaveTypes.error) throw leaveTypes.error;
       setRows((req.data || []) as unknown as LeaveRequest[]);
-      setEmployees((emps.data || []) as Employee[]);
+      setEmployees(((emps.data || []) as any[]).filter(e=>!String(e.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1")) as Employee[]);
       setTypes((leaveTypes.data || []) as LeaveType[]);
     } catch (e) { setError(errorText(e)); setRows([]); }
     finally { setLoading(false); }
