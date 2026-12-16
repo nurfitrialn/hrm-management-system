@@ -297,7 +297,7 @@ export function PayrollManagement() {
         pkwtt_paid_leave:true,
         pkwtt_leave_reduces_transport:policySection==="leave"?policyLeaveTransportDeduction:policyTransportLeave,
         transport_rules:transportSnapshot,
-        overtime_policy:policySection==="overtime"?{method:"HOURLY",formula_version:"APP_INTERNAL_1_2",daily:{base:overtimeDailyBase,divisor:173,factor:Number(overtimeDailyFactor),formula:"((basic_pay * 25) / 173) * 1.2"},monthly:{base:overtimeMonthlyBase,divisor:173,factor:Number(overtimeMonthlyFactor),formula:"(basic_pay / 173) * 1.2"},excluded_positions:overtimeExcludedPeople,approved_only:overtimePaidApprovedOnly,legal_validation_confirmed:overtimeLegalValidation,status:"PENDING_LEGAL_REVIEW",legal_reference:"PP 35/2021 Pasal 27 dan 31-33; rumus internal tidak mengesampingkan ketentuan hukum"}:{method:"HOURLY",status:"NEEDS_APPROVAL"},
+        overtime_policy:policySection==="overtime"?{method:"HOURLY",formula_version:"APP_INTERNAL_1_2",daily:{base:overtimeDailyBase,divisor:173,factor:1.2,formula:"((basic_pay * 25) / 173) * 1.2"},monthly:{base:overtimeMonthlyBase,divisor:173,factor:1.2,formula:"(basic_pay / 173) * 1.2"},excluded_positions:overtimeExcludedPeople,approved_only:overtimePaidApprovedOnly,company_policy_confirmed:true,status:"PENDING_COMPANY_APPROVAL",formula_basis:"PT APP internal overtime calculation policy as provided by company"}:{method:"HOURLY",status:"NEEDS_APPROVAL"},
         rounding_policy:{method:policyRounding,unit:policyRounding==="NEAREST_1000"?1000:policyRounding==="NEAREST_100"||policyRounding==="UP_100"||policyRounding==="DOWN_100"?100:1},
         taxable_components:[],
         pph21_mode:"EXCLUDED",
@@ -768,13 +768,13 @@ export function PayrollManagement() {
       {policySection==="overtime"&&<div className="space-y-3">
         <div className="rounded-xl border border-slate-200 p-3">
           <b className="text-sm">A. Dasar perhitungan lembur PT APP</b>
-          <p className="mt-1 text-xs text-slate-500">Rumus internal yang disampaikan perusahaan: upah per jam ditambah 20% dari upah per jam. Hasilnya setara 1,2 kali upah per jam.</p>
+          <p className="mt-1 text-xs text-slate-500">Gunakan rumus kebijakan internal PT APP persis seperti yang ditetapkan perusahaan: upah per jam ditambah 20% dari upah per jam (1,2 kali upah per jam). Formula ini disimpan sebagai dasar perhitungan internal.</p>
         </div>
         <div className="rounded-xl border border-slate-200 p-3 space-y-3">
           <b className="text-sm">B. Karyawan harian</b>
           <div className="rounded-lg bg-slate-50 p-3 text-sm font-medium">((Gaji pokok × 25) ÷ 173) + 20% × ((Gaji pokok × 25) ÷ 173)</div>
           <p className="text-xs text-slate-500">Sederhana: (Gaji pokok × 25 ÷ 173) × 1,2.</p>
-          <label className={fieldLabel}>Pengali internal harian<input type="number" min="1" step="0.01" className={input} value={overtimeDailyFactor} onChange={e=>setOvertimeDailyFactor(e.target.value)}/></label>
+          <label className={fieldLabel}>Pengali kebijakan PT APP<input className={input} value="1,2 (100% + 20%)" readOnly/></label>
           <label className={fieldLabel}>Pembagi upah harian<input className={input} value="173 jam" readOnly/></label>
           <label className={fieldLabel}>Pengali konversi gaji pokok<select className={input} value={overtimeDailyBase} onChange={e=>setOvertimeDailyBase(e.target.value as any)}><option value="BASIC_X_25">Gaji pokok × 25</option><option value="BASIC_X_26">Gaji pokok × 26</option></select></label>
         </div>
@@ -782,14 +782,14 @@ export function PayrollManagement() {
           <b className="text-sm">C. Karyawan bulanan</b>
           <div className="rounded-lg bg-slate-50 p-3 text-sm font-medium">(Gaji pokok ÷ 173) + 20% × (Gaji pokok ÷ 173)</div>
           <p className="text-xs text-slate-500">Sederhana: (Gaji pokok ÷ 173) × 1,2.</p>
-          <label className={fieldLabel}>Pengali internal bulanan<input type="number" min="1" step="0.01" className={input} value={overtimeMonthlyFactor} onChange={e=>setOvertimeMonthlyFactor(e.target.value)}/></label>
+          <label className={fieldLabel}>Pengali kebijakan PT APP<input className={input} value="1,2 (100% + 20%)" readOnly/></label>
           <label className={fieldLabel}>Dasar upah yang digunakan<select className={input} value={overtimeMonthlyBase} onChange={e=>setOvertimeMonthlyBase(e.target.value as any)}><option value="BASIC_ONLY">Gaji pokok saja</option><option value="BASIC_PLUS_FIXED_POSITION">Gaji pokok + tunjangan jabatan tetap</option></select></label>
           <label className={fieldLabel}>Pembagi upah bulanan<input className={input} value="173 jam" readOnly/></label>
         </div>
         <div className="rounded-xl border border-slate-200 p-3 space-y-2">
           <b className="text-sm">D. Persetujuan dan batas penerapan</b>
           <label className="flex gap-2 text-xs"><input type="checkbox" checked={overtimePaidApprovedOnly} onChange={e=>setOvertimePaidApprovedOnly(e.target.checked)}/> Hanya lembur yang tercatat dan disetujui atasan/HRD yang dapat dihitung.</label>
-          <label className="flex gap-2 text-xs"><input type="checkbox" checked={overtimeLegalValidation} onChange={e=>setOvertimeLegalValidation(e.target.checked)}/> Saya menyatakan faktor pengali dan penerapan rumus telah diverifikasi terhadap ketentuan lembur yang berlaku.</label>
+          <p className="text-xs text-slate-500">Rumus internal di atas mengikuti keputusan kebijakan perusahaan dan akan dipakai setelah kebijakan disetujui oleh pejabat berwenang.</p>
         </div>
         <div className="rounded-xl border border-slate-200 p-3 space-y-3">
           <b className="text-sm">E. Kandidat jabatan yang dikecualikan dari pembayaran lembur</b>
