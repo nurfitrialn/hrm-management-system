@@ -150,11 +150,18 @@ export function AttendanceDaily(){
         .eq("source_device","SOLUTION");
       if(mappingError)throw new Error("Pemetaan No.ID fingerprint belum dapat dibaca. Pastikan Migration 028 sudah diterapkan dan akses HRD aktif. Detail: "+mappingError.message);
       const mappings=(mappingData||[]) as Array<{source_device:string;device_user_id:string;employee_id:string;effective_from:string;effective_to:string|null}>;
-      const {data:scheduleData,error:scheduleError}=await db.from("work_schedules")
-        .select("id,employee_id,shift_id,work_date,schedule_status,shifts:shifts(id,shift_code,shift_name,start_time,end_time,break_minutes,is_overnight)")
-        .gte("work_date",dateFrom).lte("work_date",dateTo);
+      const [{data:scheduleData,error:scheduleError},{data:sicknessData,error:sicknessError}]=await Promise.all([
+        db.from("work_schedules")
+          .select("id,employee_id,shift_id,work_date,schedule_status,shifts:shifts(id,shift_code,shift_name,start_time,end_time,break_minutes,is_overnight)")
+          .gte("work_date",dateFrom).lte("work_date",dateTo),
+        db.from("sickness_records")
+          .select("employee_id,sick_date,sick_category,is_approved")
+          .gte("sick_date",dateFrom).lte("sick_date",dateTo).eq("is_approved",true)
+      ]);
       if(scheduleError)throw new Error("Jadwal kerja belum dapat dibaca. Pastikan Migration 013 dan hak akses jadwal sudah aktif. Detail: "+scheduleError.message);
+      if(sicknessError)throw new Error("Catatan sakit belum dapat dibaca. Pastikan Migration 050 sudah diterapkan dan akses HRD aktif. Detail: "+sicknessError.message);
       const scheduleMap=new Map((scheduleData||[]).map((row:any)=>[row.employee_id+"|"+row.work_date,row]));
+      const sicknessMap=new Map((sicknessData||[]).map((row:any)=>[row.employee_id+"|"+row.sick_date,row.sick_category]));
       const employeeLogs=new Map<string,Array<{stamp:Date;direction:"IN"|"OUT"|"UNKNOWN"}>>();
       const mappingIssues=new Set<string>();
       raw.forEach(log=>{
@@ -165,12 +172,29 @@ export function AttendanceDaily(){
         if(!deviceId){mappingIssues.add("Log "+log.id+": No.ID mesin tidak tersedia; tidak dibuat draft.");return;}
         const scanDay=dateKey(stamp);
         const matched=mappings.filter(m=>m.device_user_id.trim()===deviceId&&m.effective_from<=scanDay&&(!m.effective_to||m.effective_to>=scanDay));
-        if(matched.length!==1){
-          mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): "+(matched.length===0?"belum dipetakan":"memiliki lebih dari satu pemetaan untuk tanggal tersebut")+"; log ditahan untuk HRD.");
+        let employeeId:string|null=null;
+        if(matched.length>1){
+          mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): memiliki lebih dari satu pemetaan untuk tanggal tersebut; log ditahan untuk HRD.");
           return;
         }
-        const employeeId=matched[0].employee_id;
-        if(!empMap.has(employeeId)){
+        if(matched.length===1){
+          employeeId=matched[0].employee_id;
+          const importedEmployee=log.npk?Array.from(empMap.values()).find((e:any)=>e.npk===log.npk):undefined;
+          if(importedEmployee&&importedEmployee.id!==employeeId){
+            mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): pemetaan mesin berbeda dengan NPK hasil pencocokan saat import ("+log.npk+"); log ditahan untuk pemeriksaan HRD.");
+            return;
+          }
+        }else{
+          // Import already stores the HRD-confirmed NPK snapshot on each accepted raw log.
+          // Use it for historical logs when no effective-dated device mapping exists.
+          const importedEmployee=log.npk?Array.from(empMap.values()).find((e:any)=>e.npk===log.npk):undefined;
+          if(importedEmployee)employeeId=importedEmployee.id;
+          else{
+            mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): belum memiliki pemetaan aktif dan NPK hasil import tidak cocok dengan master karyawan; log ditahan untuk HRD.");
+            return;
+          }
+        }
+        if(!employeeId||!empMap.has(employeeId)){
           mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): karyawan hasil pemetaan tidak aktif atau tidak ditemukan.");
           return;
         }
@@ -194,6 +218,11 @@ export function AttendanceDaily(){
           if(consumedByPreviousShift)continue;
           const emp=empMap.get(employeeId);
           if(!emp)continue;
+          const approvedSickness=sicknessMap.get(employeeId+"|"+workDate);
+          if(approvedSickness){
+            issues.push(emp.full_name+" ("+workDate+"): terdapat catatan "+(approvedSickness==="WORK_ACCIDENT"?"kecelakaan kerja":"sakit SKD")+" yang sudah disetujui; log fingerprint tidak dibentuk menjadi absensi hadir agar tidak terjadi penghitungan ganda. Periksa jika karyawan tetap melakukan scan.");
+            continue;
+          }
           const rule=emp.rule;
           if(!rule){issues.push(emp.full_name+" ("+workDate+"): jabatan belum dipilih atau aturan kerja belum disetel.");continue;}
           const scheduled=scheduleMap.get(employeeId+"|"+workDate);
