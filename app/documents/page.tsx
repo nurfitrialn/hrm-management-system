@@ -6,8 +6,8 @@ import { createClient } from "@/lib/supabase/client";
 import {
   AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, FilePlus2, FileText,
   Heading1, Heading2, Italic, List, ListOrdered, Loader2, PanelTop,
-  Printer, RefreshCw, Save, Search, Strikethrough, Underline, X, Table2,
-  Download, ExternalLink, Trash2, ChevronLeft, ChevronRight, Type, Upload,
+  Printer, RefreshCw, Save, Search, Strikethrough, Underline, Table2,
+  Download, ExternalLink, Trash2, Type,
 } from "lucide-react";
 
 type DocumentRow = {
@@ -62,7 +62,6 @@ export default function DocumentsPage() {
   const [fontSize, setFontSize] = useState("12");
   const [wordCount, setWordCount] = useState(0);
   const editorRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function verifyAccess() {
     const db = createClient();
@@ -95,14 +94,6 @@ export default function DocumentsPage() {
   }
 
   useEffect(() => { void loadData(); }, []);
-  useEffect(() => {
-    const editor = editorRef.current;
-    if (!editor) return;
-    const updateCount = () => setWordCount((editor.innerText.trim().match(/\S+/g) || []).length);
-    editor.addEventListener("input", updateCount);
-    updateCount();
-    return () => editor.removeEventListener("input", updateCount);
-  }, [tab]);
 
   function startNew() {
     setDocumentId(null); setTitle("Dokumen Baru"); setCategory("Umum");
