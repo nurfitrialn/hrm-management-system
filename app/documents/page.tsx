@@ -93,6 +93,7 @@ export default function DocumentsPage() {
   }
 
   useEffect(() => { void loadData(); }, []);
+  useEffect(() => { if (tab === "editor" && editorRef.current && !editorRef.current.innerHTML) editorRef.current.innerHTML = newDocumentHtml(title); }, [tab]);
 
   function startNew() {
     setDocumentId(null); setTitle("Dokumen Baru"); setCategory("Umum");
@@ -153,7 +154,7 @@ export default function DocumentsPage() {
       const { error: uploadError } = await db.storage.from(BUCKET).upload(finalPath, payload, { contentType: "text/html;charset=utf-8", upsert: false });
       if (uploadError) throw uploadError;
       uploadedPath = finalPath;
-      const record = { title: title.trim(), category, file_path: finalPath, file_name: safeFileName(title) + ".html", mime_type: "text/html", file_size: payload.size, created_by: user.id, updated_at: new Date().toISOString() };
+      const record = { title: title.trim(), category, file_path: finalPath, file_name: safeFileName(title) + ".html", mime_type: "text/html", file_size: payload.size, updated_at: new Date().toISOString() };
       const result = documentId
         ? await db.from("hr_documents").update(record).eq("id", documentId).select("id").single()
         : await db.from("hr_documents").insert(record).select("id").single();
