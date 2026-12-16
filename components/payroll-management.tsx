@@ -263,10 +263,19 @@ export function PayrollManagement() {
     setSaving(true);setError("");setNotice("");
     try{
       const db=createClient();
+      const {data:{user},error:authError}=await db.auth.getUser();
+      if(authError)throw authError;
+      if(!user)throw new Error("Sesi login berakhir.");
+      const {data:profile,error:profileError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();
+      if(profileError)throw profileError;
+      const role=String(profile?.role||"").toUpperCase();
+      if(!profile?.is_active||!["SUPER_ADMIN","HRD","HR_ADMIN"].includes(role))
+        throw new Error("Akun Anda tidak memiliki hak untuk menghapus draft kebijakan payroll.");
       const {data,error:deleteError}=await db.from("payroll_calculation_policy_versions")
         .delete().eq("id",v.id).eq("status","DRAFT").select("id").maybeSingle();
       if(deleteError)throw deleteError;
-      if(!data)throw new Error("Draft tidak ditemukan atau statusnya sudah berubah. Muat ulang riwayat kebijakan.");
+      if(!data)throw new Error("Draft tidak terhapus. Periksa hak DELETE pada RLS dan pastikan statusnya masih DRAFT.");
+      setPolicyVersions(current=>current.filter(item=>item.id!==v.id));
       setNotice("Draft kebijakan v"+v.version+" berhasil dihapus.");
       await load();
     }catch(e){setError(errorText(e));}
