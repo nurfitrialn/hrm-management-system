@@ -273,7 +273,7 @@ export function PayrollManagement() {
         const scheduledRows=(scheduledResult.data||[]).filter(x=>x.employee_id===employee.id);
         const scheduledDates=new Set(scheduledRows.map(x=>x.work_date));
         const scheduledDays=scheduledDates.size;
-        const plantOneEmployee=String(employee.placement||"").trim().toLowerCase().replace(/\\s+/g," ").includes("plant 1");
+        const plantOneEmployee=String(employee.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1");
         let plantOnePendingDates:string[]=[];
         if(plantOneEmployee){
           const {data:plantDecisions,error:plantDecisionError}=await db.from("plant1_absence_decisions").select("work_date,decision").eq("employee_id",employee.id).gte("work_date",currentPeriod.start_date).lte("work_date",currentPeriod.end_date);
