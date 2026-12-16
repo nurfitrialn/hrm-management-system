@@ -58,7 +58,7 @@ export function PayrollManagement() {
   const [raiseImportOpen,setRaiseImportOpen]=useState(false);
   const [compensationHistoryOpen,setCompensationHistoryOpen]=useState(false);
   const [compImportOpen,setCompImportOpen]=useState(false);
-  const [compPreview,setCompPreview]=useState<Array<{npk:string;employeeId:string|null;payType:"DAILY"|"MONTHLY";amount:number;effectiveFrom:string;error:string}>>([]);
+  const [compPreview,setCompPreview]=useState<Array<{npk:string;employeeId:string|null;payType:"DAILY"|"MONTHLY";amount:number;prorataDays:20|25;effectiveFrom:string;error:string}>>([]);
 
   const [compEmployeeSearch,setCompEmployeeSearch]=useState("");
   const [compEmployeeId,setCompEmployeeId]=useState("");
