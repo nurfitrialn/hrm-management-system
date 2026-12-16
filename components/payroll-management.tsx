@@ -268,6 +268,9 @@ export function PayrollManagement() {
         const workAccidentDays=monthlySicknessRows.filter(x=>x.sick_category==="WORK_ACCIDENT"&&x.payroll_treatment==="PAID").reduce((n,x)=>n+Number(x.days||0),0);
         const workAccidentDates=new Set(monthlySicknessRows.filter(x=>x.sick_category==="WORK_ACCIDENT"&&x.payroll_treatment==="PAID").map(x=>x.sick_date));
         const accidentAttendanceRows=attendanceRows.filter(x=>workAccidentDates.has(x.attendance_date));
+        const excludedAllowanceDates=new Set([...accidentAttendanceRows.map(x=>x.attendance_date),...workAccidentDates]);
+        const workAccidentDates=new Set(monthlySicknessRows.filter(x=>x.sick_category==="WORK_ACCIDENT"&&x.payroll_treatment==="PAID").map(x=>x.sick_date));
+        const accidentAttendanceRows=attendanceRows.filter(x=>workAccidentDates.has(x.attendance_date));
         const excludedAllowanceDays=new Set([...accidentAttendanceRows.map(x=>x.attendance_date),...workAccidentDates]);
         const regularAttendanceRows=attendanceRows.filter(x=>!excludedAllowanceDays.has(x.attendance_date));
         const allowanceAttendanceRows=attendanceRows.filter(x=>!excludedAllowanceDays.has(x.attendance_date));
@@ -305,7 +308,7 @@ export function PayrollManagement() {
         const basePay=monthlyTotal===null?null:Math.max(0,monthlyTotal-roleAllowance);
         const grossKnown=monthlyTotal===null?null:monthlyTotal+fixedEarnings;
         const netKnown=grossKnown===null||items.some(x=>x.method==="PERCENTAGE")?null:grossKnown-fixedDeductions;
-        return {employee,compensation:comp,items,offDays,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDays),basePay,fixedEarnings,fixedDeductions,grossKnown,deductionKnown:fixedDeductions,netKnown,issues};
+        return {employee,compensation:comp,items,offDays,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay,fixedEarnings,fixedDeductions,grossKnown,deductionKnown:fixedDeductions,netKnown,issues};
       });
       setPreviewEmployees(rows);setPreviewOpen(true);setNotice("Pratinjau menggunakan kebijakan versi "+effectivePolicy.version+" yang berlaku mulai "+dateLabel(effectivePolicy.effective_from)+".");
     }catch(e){setError(errorText(e));}
