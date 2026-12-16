@@ -30,7 +30,7 @@ export function ShiftSchedule(){
  const [departments,setDepartments]=useState<Array<{id:string;name:string}>>([]);
  const [scheduleRows,setScheduleRows]=useState<any[]>([]);
  const [scheduleDepartment,setScheduleDepartment]=useState("ALL");
- const [scheduleMode,setScheduleMode]=useState<"NS6"|"NS5">("NS6");
+ const [scheduleMode,setScheduleMode]=useState<"NS6"|"NS5"|"PLANT1">("NS6");
  const [scheduleShift,setScheduleShift]=useState("");
  const [scheduleLoading,setScheduleLoading]=useState(false);
  const [scheduleSaving,setScheduleSaving]=useState(false);
@@ -42,7 +42,7 @@ export function ShiftSchedule(){
    if(!scheduleFrom||!scheduleTo||scheduleTo<scheduleFrom)throw new Error("Rentang tanggal jadwal tidak valid.");
    const db=createClient();
    const [er,dr,sr,sh]=await Promise.all([
-    db.from("employees").select("id,npk,full_name,department_id,position_id,positions:positions(employee_group,saturday_effective_minutes)").eq("employment_status","ACTIVE").order("full_name"),
+    db.from("employees").select("id,npk,full_name,placement,department_id,position_id,positions:positions(employee_group,saturday_effective_minutes)").eq("employment_status","ACTIVE").order("full_name"),
     db.from("departments").select("id,name").eq("is_active",true).order("name"),
     db.from("work_schedules").select("id,employee_id,shift_id,work_date,schedule_status,notes").gte("work_date",scheduleFrom).lte("work_date",scheduleTo),
     db.from("shifts").select("id,shift_code,shift_name,start_time,end_time,break_minutes,is_overnight,is_active").eq("is_active",true).order("shift_code")
@@ -58,7 +58,8 @@ export function ShiftSchedule(){
  }
  useEffect(()=>{void loadScheduleData();},[]);
  const scheduleDayKeys=(()=>{const keys:string[]=[];if(!scheduleFrom||!scheduleTo||scheduleTo<scheduleFrom)return keys;const d=new Date(scheduleFrom+"T00:00:00");const end=new Date(scheduleTo+"T00:00:00");while(d<=end&&keys.length<62){keys.push([d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-"));d.setDate(d.getDate()+1);}return keys;})();
- const visibleEmployees=scheduleEmployees.filter(e=>scheduleDepartment==="ALL"||e.department_id===scheduleDepartment);
+ const isPlantOne=(e:any)=>String(e.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1");
+ const visibleEmployees=scheduleEmployees.filter(e=>(scheduleDepartment==="ALL"||e.department_id===scheduleDepartment)&&(scheduleMode!=="PLANT1"||isPlantOne(e)));
  function defaultDayStatus(e:any,date:string){
   const dow=new Date(date+"T00:00:00").getDay();const group=e.position?.employee_group;
   const fixedFiveDay=e.position?.workdays_per_week===5||group==="MANAGEMENT";
@@ -89,6 +90,27 @@ export function ShiftSchedule(){
  }
  async function applyNonShiftSchedule(){
   const nonShiftCode=scheduleMode;
+  if(scheduleMode==="PLANT1"){
+   if(!scheduleDayKeys.length||scheduleDayKeys.length>62){setScheduleError("Rentang jadwal harus 1–62 hari.");return;}
+   if(!visibleEmployees.length){setScheduleError("Tidak ada karyawan Plant 1 pada filter yang dipilih. Periksa kolom Penempatan master karyawan.");return;}
+   const confirmed=window.confirm("Terapkan Plant 1 08.00–17.00 Senin–Sabtu, Minggu OFF untuk "+visibleEmployees.length+" karyawan pada "+scheduleDayKeys[0]+" s.d. "+scheduleDayKeys[scheduleDayKeys.length-1]+"?");
+   if(!confirmed)return;
+   setScheduleSaving(true);setScheduleError("");setScheduleNotice("");
+   try{
+    const db=createClient();
+    const {data:plantShift,error:shiftError}=await db.from("shifts").select("id").eq("shift_code","PLANT1").maybeSingle();
+    if(shiftError)throw shiftError;if(!plantShift?.id)throw new Error("Shift PLANT1 belum tersedia. Jalankan migration 067_plant1_work_pattern.sql di Supabase terlebih dahulu.");
+    const payload:any[]=[];
+    for(const e of visibleEmployees)for(const date of scheduleDayKeys){
+     const existing=getScheduleCell(e.id,date);const dow=new Date(date+"T00:00:00").getDay();
+     const status=existing?.schedule_status==="HOLIDAY"?"HOLIDAY":dow===0?"DAY_OFF":"SCHEDULED";
+     payload.push({employee_id:e.id,work_date:date,schedule_status:status,shift_id:status==="SCHEDULED"?plantShift.id:null,notes:status==="SCHEDULED"?"Plant 1 fixed 08.00–17.00; absensi/lembur manual HRD.":status==="DAY_OFF"?"OFF mingguan Plant 1 (Minggu).":existing?.notes||"Libur khusus."});
+    }
+    for(let i=0;i<payload.length;i+=500){const {error}=await db.from("work_schedules").upsert(payload.slice(i,i+500),{onConflict:"employee_id,work_date"});if(error)throw error;}
+    setScheduleNotice("Aturan Plant 1 diterapkan. Absensi/lembur manual HRD.");await loadScheduleData();
+   }catch(e){setScheduleError(errorText(e));}finally{setScheduleSaving(false);}
+   return;
+  }
   const nonShift=shifts.find(s=>s.shift_code===nonShiftCode&&s.is_active);
   if(!nonShift){setScheduleError("Shift "+nonShiftCode+" belum tersedia. Pastikan migration 063 sudah dijalankan.");return;}
   if(!scheduleDayKeys.length||scheduleDayKeys.length>62){setScheduleError("Rentang jadwal harus 1–62 hari.");return;}
@@ -183,7 +205,7 @@ export function ShiftSchedule(){
     <label className="text-xs text-slate-600">Departemen<select value={scheduleDepartment} onChange={e=>setScheduleDepartment(e.target.value)} className={field}><option value="ALL">Semua Departemen</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
     <label className="text-xs text-slate-600">Default Shift<select value={scheduleShift} onChange={e=>setScheduleShift(e.target.value)} className={field}><option value="">Pilih shift</option>{shifts.filter(s=>s.is_active).map(s=><option key={s.id} value={s.id}>{s.shift_code} · {short(s.start_time)}–{short(s.end_time)}</option>)}</select></label>
    </div>
-   <div className="mt-3 flex flex-wrap items-center gap-2"><button onClick={()=>void loadScheduleData()} disabled={scheduleLoading||scheduleSaving} className="rounded-lg border border-slate-200 px-3 py-2 text-xs">Tampilkan Periode</button><button onClick={()=>void generateSchedule()} disabled={scheduleSaving||scheduleLoading||!visibleEmployees.length} className="rounded-lg bg-[#176044] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{scheduleSaving?"Memproses...":"Bentuk Jadwal Otomatis"}</button><label className="text-xs text-slate-600">Pola Non Shift<select value={scheduleMode} onChange={e=>setScheduleMode(e.target.value as "NS6"|"NS5")} className={field}><option value="NS6">NS6 · 08.00–16.00 · 6 hari</option><option value="NS5">NS5 · 08.00–17.00 · 5 hari</option></select></label><button onClick={()=>void applyNonShiftSchedule()} disabled={scheduleSaving||scheduleLoading||!visibleEmployees.length||!shifts.some(s=>s.shift_code===scheduleMode&&s.is_active)} className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 disabled:opacity-50">Terapkan {scheduleMode} Tetap</button><button onClick={()=>void saveScheduleChanges()} disabled={scheduleSaving||scheduleLoading||!scheduleRows.length} className="rounded-lg border border-emerald-200 px-3 py-2 text-xs text-emerald-800">Simpan Perubahan</button><span className="text-xs text-slate-500">{visibleEmployees.length} karyawan · {scheduleDayKeys.length} hari</span></div>
+   <div className="mt-3 flex flex-wrap items-center gap-2"><button onClick={()=>void loadScheduleData()} disabled={scheduleLoading||scheduleSaving} className="rounded-lg border border-slate-200 px-3 py-2 text-xs">Tampilkan Periode</button><button onClick={()=>void generateSchedule()} disabled={scheduleSaving||scheduleLoading||!visibleEmployees.length} className="rounded-lg bg-[#176044] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{scheduleSaving?"Memproses...":"Bentuk Jadwal Otomatis"}</button><label className="text-xs text-slate-600">Pola Non Shift<select value={scheduleMode} onChange={e=>setScheduleMode(e.target.value as "NS6"|"NS5")} className={field}><option value="NS6">NS6 · 08.00–16.00 · 6 hari</option><option value="NS5">NS5 · 08.00–17.00 · 5 hari</option><option value="PLANT1">Plant 1 · 08.00–17.00 · 6 hari</option></select></label><button onClick={()=>void applyNonShiftSchedule()} disabled={scheduleSaving||scheduleLoading||!visibleEmployees.length||!shifts.some(s=>s.shift_code===scheduleMode&&s.is_active)} className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 disabled:opacity-50">Terapkan {scheduleMode} Tetap</button><button onClick={()=>void saveScheduleChanges()} disabled={scheduleSaving||scheduleLoading||!scheduleRows.length} className="rounded-lg border border-emerald-200 px-3 py-2 text-xs text-emerald-800">Simpan Perubahan</button><span className="text-xs text-slate-500">{visibleEmployees.length} karyawan · {scheduleDayKeys.length} hari</span></div>
    <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[900px] text-left text-xs"><thead className="bg-slate-50 text-slate-500"><tr><th className="sticky left-0 bg-slate-50 p-3">Karyawan</th>{scheduleDayKeys.map(d=><th key={d} className="min-w-[110px] p-2 text-center">{new Date(d+"T00:00:00").toLocaleDateString("id-ID",{weekday:"short",day:"2-digit",month:"short"})}</th>)}</tr></thead><tbody>{visibleEmployees.map(e=><tr key={e.id} className="border-t border-slate-100"><td className="sticky left-0 bg-white p-3"><div className="font-semibold">{e.full_name}</div><div className="text-slate-500">{e.npk}</div></td>{scheduleDayKeys.map(d=>{const row=getScheduleCell(e.id,d);const status=row?.schedule_status||defaultDayStatus(e,d);const shiftId=row?.shift_id||scheduleShift;return <td key={d} className="p-1"><div className="space-y-1"><select value={status} aria-label={"Status "+e.full_name+" "+d} onChange={ev=>editScheduleCell(e.id,d,ev.target.value as "SCHEDULED"|"DAY_OFF"|"HOLIDAY",shiftId||null)} className="h-8 w-full rounded border border-slate-200 bg-white px-1"><option value="SCHEDULED">Kerja</option><option value="DAY_OFF">OFF</option><option value="HOLIDAY">Libur</option></select>{status==="SCHEDULED"?<select value={shiftId} aria-label={"Shift "+e.full_name+" "+d} onChange={ev=>editScheduleCell(e.id,d,"SCHEDULED",ev.target.value||null)} className="h-8 w-full rounded border border-slate-200 bg-white px-1"><option value="">Pilih shift</option>{shifts.filter(s=>s.is_active).map(s=><option key={s.id} value={s.id}>{s.shift_code}</option>)}</select>:<span className="block text-center text-[10px] text-slate-400">{status==="HOLIDAY"?"Libur":"OFF"}</span>}{row&&<button onClick={()=>void deleteScheduleCell(row)} className="w-full text-[10px] text-rose-600">Hapus</button>}</div></td>})}</tr>)}</tbody></table>{!visibleEmployees.length&&<p className="p-6 text-center text-sm text-slate-500">Tidak ada karyawan aktif.</p>}</div>
    <p className="mt-3 text-xs leading-5 text-slate-500">Otomatis: Minggu OFF; Sabtu OFF sesuai aturan jabatan. Pilihan NS5 menetapkan Senin–Jumat 08.00–17.00 dan Sabtu–Minggu OFF. Pilihan NS6 menetapkan pola enam hari 08.00–16.00. Keduanya tetap pagi dan tidak rolling. Jadwal yang sudah ada tidak ditimpa oleh pembentukan otomatis biasa. Maksimal 62 hari per proses.</p>
   </section>
