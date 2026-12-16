@@ -24,7 +24,7 @@ export function OvertimeManagement() {
   const [candidates,setCandidates]=useState<AttendanceCandidate[]>([]);
   const [activeTab,setActiveTab]=useState<"records"|"candidates">("records");
   const [candidateMinutes,setCandidateMinutes]=useState<Record<string,string>>({});
-  const [candidateFrom,setCandidateFrom]=useState(()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1).toISOString().slice(0,10);});
+  const [candidateFrom,setCandidateFrom]=useState(()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-01";});
   const [candidateTo,setCandidateTo]=useState(today());
   const [candidateDiagnostics,setCandidateDiagnostics]=useState({verified:0,withoutSchedule:0,withoutCheckout:0});
   const [employees, setEmployees] = useState<Employee[]>([]);
