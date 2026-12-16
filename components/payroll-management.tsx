@@ -302,7 +302,7 @@ export function PayrollManagement() {
         const npk=String(row.NPK||row.npk||"").trim();
         const employee=employees.find(e=>e.npk.toLowerCase()===npk.toLowerCase())||null;
         const typeRaw=String(row.JENIS_GAJI||row.jenis_gaji||"MONTHLY").trim().toUpperCase();
-        const payTypeValue=typeRaw==="DAILY"||typeRaw==="HARIAN"?"DAILY":"MONTHLY";
+        const payTypeValue:"DAILY"|"MONTHLY"=typeRaw==="DAILY"||typeRaw==="HARIAN"?"DAILY":"MONTHLY";
         const amount=Number(String(row.NOMINAL_BARU||row.nominal_baru||"").replace(/[^0-9.-]/g,""));
         const rawDate=row.BERLAKU_MULAI||row.berlaku_mulai||"";
         const effectiveDate=typeof rawDate==="number"?new Date(Date.UTC(1899,11,30)+rawDate*86400000).toISOString().slice(0,10):String(rawDate).slice(0,10);
