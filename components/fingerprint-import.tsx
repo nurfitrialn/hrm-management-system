@@ -372,10 +372,9 @@ export function FingerprintImport(){
   catch(e){setError(errMsg(e));}
  }
  return <div className="space-y-6">
-  <div className="sticky top-0 z-30 -mx-1 border-b border-slate-200 bg-[#f5f7fb]/95 px-1 pt-1 backdrop-blur">
-   <div className="flex flex-wrap gap-2"><Tab active={tab==="IMPORT"} onClick={()=>setTab("IMPORT")}>Import & Pencocokan</Tab><Tab active={tab==="MAPPINGS"} onClick={()=>{setTab("MAPPINGS");resetMappingForm();}}>Pemetaan ID Mesin</Tab><Tab active={tab==="HISTORY"} onClick={()=>setTab("HISTORY")}>Riwayat Import</Tab><Tab active={tab==="CORRECTIONS"} onClick={()=>setTab("CORRECTIONS")}>Riwayat Koreksi</Tab></div>
-  </div>
-  <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold tracking-[.18em] text-emerald-700">TIME MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Import Fingerprint</h1><p className="mt-2 max-w-3xl text-sm text-slate-500">Unggah file mesin Solution. Pencocokan karyawan dilakukan otomatis berdasarkan nama pada Master Data Karyawan; No.ID dan departemen tidak menjadi syarat pencocokan.</p></div><button onClick={templateXlsx} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700"><Download size={16}/> Unduh Template Excel</button></header>
+  <header className="flex flex-col gap-2"><div><p className="text-xs font-semibold tracking-[.18em] text-emerald-700">TIME MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Import Fingerprint</h1><p className="mt-2 max-w-3xl text-sm text-slate-500">Unggah file mesin Solution. Pencocokan karyawan dilakukan otomatis berdasarkan nama pada Master Data Karyawan; No.ID dan departemen tidak menjadi syarat pencocokan.</p></div></header>
+  <nav className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2"><Tab active={tab==="IMPORT"} onClick={()=>setTab("IMPORT")}>Import & Pencocokan</Tab><Tab active={tab==="MAPPINGS"} onClick={()=>{setTab("MAPPINGS");resetMappingForm();}}>Pemetaan ID Mesin</Tab><Tab active={tab==="HISTORY"} onClick={()=>setTab("HISTORY")}>Riwayat Import</Tab><Tab active={tab==="CORRECTIONS"} onClick={()=>setTab("CORRECTIONS")}>Riwayat Koreksi</Tab></nav>
+  <div className="flex justify-end"><button onClick={templateXlsx} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700"><Download size={16}/> Unduh Template Excel</button></div>
   <div className="grid gap-3 sm:grid-cols-3"><Stat title="Riwayat Import" value={history.length}/><Stat title="Baris Cocok" value={preview.filter(r=>r.status==="MATCHED").length}/><Stat title="Perlu Pemeriksaan / Belum Cocok" value={preview.filter(r=>r.status!=="MATCHED").length}/></div>
 
   {tab==="MAPPINGS"&&<section className="space-y-4">
@@ -410,4 +409,4 @@ export function FingerprintImport(){
  </div>;
 }
 function Stat({title,value}:{title:string;value:number}){return <div className="rounded-2xl border border-slate-200 bg-white p-4"><p className="text-xs text-slate-500">{title}</p><p className="mt-2 text-2xl font-semibold text-slate-900">{value}</p></div>}
-function Tab({active,onClick,children}:{active:boolean;onClick:()=>void;children:React.ReactNode}){return <button onClick={onClick} className={"border-b-2 px-3 py-2 text-sm font-medium "+(active?"border-emerald-700 text-emerald-800":"border-transparent text-slate-500")}>{children}</button>}
+function Tab({active,onClick,children}:{active:boolean;onClick:()=>void;children:React.ReactNode}){return <button type="button" onClick={onClick} className={"min-h-10 rounded-lg px-3 py-2 text-sm font-medium transition-colors "+(active?"bg-[#176044] text-white shadow-sm":"bg-transparent text-slate-600 hover:bg-slate-100")}>{children}</button>}
