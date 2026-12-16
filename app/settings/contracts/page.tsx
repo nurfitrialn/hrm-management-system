@@ -219,17 +219,50 @@ export default function ContractDocumentSettingsPage() {
     const raw=renderTemplate(source,sampleData);
     const escapeHtml=(value:string)=>value.replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]||char));
     const imageTokens:Record<string,string>={
-      logo_perusahaan: brandImageUrl ? '<img src="'+escapeHtml(brandImageUrl)+'" alt="Logo perusahaan" style="display:block;max-height:90px;max-width:180px;object-fit:contain;margin:8px auto" />' : '<span style="color:#94a3b8">[LOGO BELUM DIUNGGAH]</span>',
-      kepala_surat: letterheadImageUrl ? '<img src="'+escapeHtml(letterheadImageUrl)+'" alt="Kepala surat" style="display:block;width:100%;max-height:150px;object-fit:contain;margin:0 auto 12px" />' : '<span style="color:#94a3b8">[KEPALA SURAT BELUM DIUNGGAH]</span>'
+      logo_perusahaan: brandImageUrl ? '<img src="'+escapeHtml(brandImageUrl)+'" alt="Logo perusahaan" style="display:block;max-height:76px;max-width:170px;object-fit:contain;margin:0 auto" />' : '<span style="color:#94a3b8">[LOGO BELUM DIUNGGAH]</span>',
+      kepala_surat: letterheadImageUrl ? '<img src="'+escapeHtml(letterheadImageUrl)+'" alt="Kepala surat" style="display:block;width:100%;max-height:112px;object-fit:contain;margin:0 auto 8px" />' : '<span style="color:#94a3b8">[KEPALA SURAT BELUM DIUNGGAH]</span>'
     };
-    return raw.replace(/{{\s*(logo_perusahaan|kepala_surat)\s*}}/gi,(_,key:string)=>imageTokens[key.toLowerCase()]||"");
+    return raw
+      .replace(/{{\s*(logo_perusahaan|kepala_surat)\s*}}/gi,(_,key:string)=>imageTokens[key.toLowerCase()]||"")
+      .replace(/<p>\s*<\/p>/gi,"")
+      .replace(/<div>\s*<\/div>/gi,"")
+      .replace(/<span>\s*<\/span>/gi,"");
+  }
+
+  function getContractPageCss() {
+    const padding=pageMargin==="narrow"?"12mm":"22mm 25mm";
+    const paperWidth=pageOrientation==="landscape"?"297mm":"210mm";
+    const paperHeight=pageOrientation==="landscape"?"210mm":"297mm";
+    return [
+      "@page{size:A4 "+pageOrientation+";margin:0}",
+      "*{box-sizing:border-box}",
+      "html,body{margin:0;padding:0;background:#e5e7eb;color:#1f2937;font-family:Cambria,Georgia,serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}",
+      ".contract-page{width:"+paperWidth+";min-height:"+paperHeight+";margin:12mm auto;padding:"+padding+";background:#fff;box-shadow:0 2px 12px rgba(15,23,42,.12);overflow:visible}",
+      ".contract-content{font-family:Cambria,Georgia,serif;font-size:11pt;line-height:1.45;color:#111827;overflow-wrap:break-word;word-wrap:break-word}",
+      ".contract-content p{margin:0 0 7pt!important;padding:0!important;line-height:1.45}",
+      ".contract-content div{margin-top:0;margin-bottom:4pt;line-height:1.45}",
+      ".contract-content span,.contract-content font{line-height:inherit}",
+      ".contract-content h1{font-size:16pt;line-height:1.25;margin:12pt 0 8pt;font-weight:700}",
+      ".contract-content h2{font-size:14pt;line-height:1.25;margin:10pt 0 7pt;font-weight:700}",
+      ".contract-content h3{font-size:12pt;line-height:1.25;margin:9pt 0 6pt;font-weight:700}",
+      ".contract-content ul,.contract-content ol{margin:4pt 0 8pt 22pt;padding-left:16pt}",
+      ".contract-content li{margin:0 0 4pt;line-height:1.45}",
+      ".contract-content table{width:100%;border-collapse:collapse;table-layout:fixed;margin:6pt 0 10pt}",
+      ".contract-content td,.contract-content th{padding:3pt 5pt;vertical-align:top;line-height:1.35}",
+      ".contract-content img{max-width:100%;height:auto}",
+      ".contract-content br{line-height:1.45}",
+      "@media print{html,body{background:#fff}.contract-page{margin:0;box-shadow:none;page-break-after:always;break-after:page}.contract-page:last-child{page-break-after:auto;break-after:auto}}"
+    ].join("");
   }
 
   function printTemplatePreview() {
     const html=renderTemplateHtml(templateBody);
-    const popup=window.open("","_blank","noopener,noreferrer");
+    const popup=window.open("","_blank");
     if(!popup) {setError("Jendela cetak diblokir browser. Izinkan pop-up untuk situs HRM.");return;}
-    popup.document.write('<!doctype html><html><head><title>Pratinjau Kontrak Kerja</title><style>@page{size:A4 '+pageOrientation+';margin:0}body{margin:0;background:#e5e7eb;font-family:Cambria,serif;color:#111827}.page{box-sizing:border-box;width:210mm;min-height:297mm;margin:12mm auto;padding:'+ (pageMargin==="narrow"?"12mm":"25mm 25mm") +';background:white;box-shadow:0 2px 12px #0002;overflow:hidden}.page.landscape{width:297mm;min-height:210mm}.contract-body{white-space:normal;overflow-wrap:anywhere;line-height:1.6;font-size:11pt}.contract-body p{margin:0 0 8pt}.contract-body table{border-collapse:collapse;width:100%}.contract-body td,.contract-body th{border:1px solid #64748b;padding:5px;vertical-align:top}@media print{body{background:white}.page{margin:0;box-shadow:none;page-break-after:always}}</style></head><body><main class="page '+pageOrientation+'"><div class="contract-body">'+html+'</div></main><script>window.onload=()=>window.print()<\/script></body></html>');
+    const letterhead=letterheadImageUrl?'<div class="document-letterhead"><img src="'+letterheadImageUrl+'" alt="Kepala surat" /></div>':"";
+    const logo=brandImageUrl?'<div class="document-logo"><img src="'+brandImageUrl+'" alt="Logo perusahaan" /></div>':"";
+    popup.document.open();
+    popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Kontrak Kerja PT Abdi Putra Pratama</title><style>'+getContractPageCss()+'.document-letterhead img{display:block;width:100%;max-height:112px;object-fit:contain;margin:0 auto 8px}.document-logo img{display:block;max-height:76px;max-width:170px;object-fit:contain;margin:0 auto 10px}.document-company{text-align:center;margin:0 0 16pt;padding:0 0 9pt;border-bottom:1px solid #334155}.document-company strong{display:block;font-family:Arial,sans-serif;font-size:12pt;letter-spacing:.4pt}.document-company span{display:block;margin-top:3pt;font:8pt Arial,sans-serif;color:#475569}.contract-content{white-space:normal}</style></head><body><main class="contract-page">'+letterhead+logo+'<header class="document-company"><strong>PT ABDI PUTRA PRATAMA</strong><span>DOKUMEN PERJANJIAN KERJA</span></header><article class="contract-content">'+html+'</article></main><script>window.onload=()=>window.print()<\/script></body></html>');
     popup.document.close();
   }
 
@@ -420,14 +453,14 @@ export default function ContractDocumentSettingsPage() {
           <div className="ml-auto flex items-center gap-2 text-xs text-slate-500"><span>{editorMode==="edit"?"Mode pengeditan":"Mode baca"}</span><button type="button" onClick={()=>setEditorMode(v=>v==="edit"?"preview":"edit")} className="rounded-lg border border-slate-200 px-3 py-1.5 font-medium text-slate-700">{editorMode==="edit"?"Baca dokumen":"Kembali mengedit"}</button></div>
         </div>
         <div className="max-h-[900px] overflow-auto bg-slate-200 p-3 sm:p-6">
-          <div className={"mx-auto min-h-[1123px] w-full bg-white shadow-lg "+(pageOrientation==="portrait"?"max-w-[794px]":"max-w-[1123px]")} style={{padding:pageMargin==="narrow"?"42px":"72px 88px"}}>
-            {letterheadImageUrl&&<img src={letterheadImageUrl} alt="Kepala surat" className="mb-5 max-h-[125px] w-full object-contain"/>}
-            <div className="mb-5 flex items-center justify-center">{brandImageUrl&&<img src={brandImageUrl} alt="Logo perusahaan" className="max-h-[85px] max-w-[180px] object-contain"/>}</div>
-            <div className="mb-5 border-b-2 border-slate-800 pb-3 text-center"><p className="text-base font-bold uppercase tracking-wide text-slate-900">PT ABDI PUTRA PRATAMA</p><p className="mt-1 text-[10px] text-slate-500">DOKUMEN PERJANJIAN KERJA</p></div>
+          <div className={"contract-page mx-auto min-h-[1123px] w-full bg-white shadow-lg "+(pageOrientation==="portrait"?"max-w-[794px]":"max-w-[1123px]")} style={{padding:pageMargin==="narrow"?"45px":"80px 94px"}}>
+            {letterheadImageUrl&&<div className="mb-3"><img src={letterheadImageUrl} alt="Kepala surat" className="mx-auto max-h-[112px] w-full object-contain"/></div>}
+            {brandImageUrl&&<div className="mb-3 flex items-center justify-center"><img src={brandImageUrl} alt="Logo perusahaan" className="max-h-[76px] max-w-[170px] object-contain"/></div>}
+            <div className="mb-6 border-b border-slate-700 pb-3 text-center"><p className="text-sm font-bold uppercase tracking-wide text-slate-900">PT ABDI PUTRA PRATAMA</p><p className="mt-1 text-[9px] text-slate-500">DOKUMEN PERJANJIAN KERJA</p></div>
             {editorMode==="edit"?
-              <div ref={templateEditorRef} contentEditable suppressContentEditableWarning spellCheck onInput={syncTemplateEditor} onKeyUp={rememberEditorSelection} onMouseUp={rememberEditorSelection} onBlur={rememberEditorSelection} onPaste={()=>{setTemplateSaved(false);}} className="contract-template-editor min-h-[760px] whitespace-normal break-words text-[11pt] leading-[1.65] text-slate-900 outline-none focus:ring-0" style={{fontFamily:editorFont}} dangerouslySetInnerHTML={{__html:templateBody||"<p>Mulai ketik naskah kontrak di sini, atau tempelkan naskah dari Microsoft Word.</p>"}}/>
+              <div ref={templateEditorRef} contentEditable suppressContentEditableWarning spellCheck onInput={syncTemplateEditor} onKeyUp={rememberEditorSelection} onMouseUp={rememberEditorSelection} onBlur={rememberEditorSelection} onPaste={()=>{setTemplateSaved(false);}} className="contract-content contract-template-editor min-h-[760px] whitespace-normal break-words text-[11pt] leading-[1.45] text-slate-900 outline-none focus:ring-0" style={{fontFamily:editorFont}} dangerouslySetInnerHTML={{__html:templateBody||"<p>Mulai ketik naskah di sini, atau tempelkan naskah dari Microsoft Word.</p>"}}/>
               :
-              <div className="contract-preview-content whitespace-normal break-words text-[11pt] leading-[1.65] text-slate-900" style={{fontFamily:editorFont}} dangerouslySetInnerHTML={{__html:renderTemplateHtml(templateBody)}}/>
+              <div className="contract-content whitespace-normal break-words text-[11pt] leading-[1.45] text-slate-900" style={{fontFamily:editorFont}} dangerouslySetInnerHTML={{__html:renderTemplateHtml(templateBody)}}/>
             }
           </div>
         </div>
@@ -440,16 +473,14 @@ export default function ContractDocumentSettingsPage() {
       </div>
       {showTemplatePreview&&<div className="mt-5 rounded-xl border border-slate-200 bg-slate-100 p-3 sm:p-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold text-slate-800">Pratinjau dokumen kontrak</p><p className="text-xs text-slate-500">Tampilan ilustrasi ukuran A4. Data karyawan contoh; periksa kembali sebelum digunakan.</p></div><span className="rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-600">A4 · Potret</span></div>
-        <div className="mx-auto min-h-[1123px] w-full max-w-[794px] bg-white px-9 py-10 shadow-lg sm:px-[72px] sm:py-[64px]">
-          {letterheadImageUrl&&<img src={letterheadImageUrl} alt="Kepala surat" className="mb-5 max-h-[125px] w-full object-contain"/>}
-          <div className="mb-5 flex items-center justify-center">
-            {brandImageUrl?<img src={brandImageUrl} alt="Logo perusahaan" className="max-h-[85px] max-w-[180px] object-contain"/>:<span className="text-xs text-slate-400">Logo perusahaan</span>}
+        <div className="contract-page mx-auto min-h-[1123px] w-full max-w-[794px] bg-white px-9 py-10 shadow-lg sm:px-[72px] sm:py-[64px]">
+          {letterheadImageUrl&&<img src={letterheadImageUrl} alt="Kepala surat" className="mb-3 mx-auto max-h-[112px] w-full object-contain"/>}
+          {brandImageUrl&&<div className="mb-3 flex items-center justify-center"><img src={brandImageUrl} alt="Logo perusahaan" className="max-h-[76px] max-w-[170px] object-contain"/></div>}
+          <div className="mb-6 border-b border-slate-700 pb-3 text-center">
+            <p className="text-sm font-bold uppercase tracking-wide text-slate-900">PT ABDI PUTRA PRATAMA</p>
+            <p className="mt-1 text-[9px] text-slate-500">DOKUMEN PERJANJIAN KERJA</p>
           </div>
-          <div className="mb-5 border-b-2 border-slate-800 pb-3 text-center">
-            <p className="text-base font-bold uppercase tracking-wide text-slate-900">PT ABDI PUTRA PRATAMA</p>
-            <p className="mt-1 text-[10px] text-slate-500">DOKUMEN PERJANJIAN KERJA</p>
-          </div>
-          <div className="contract-preview-content whitespace-pre-wrap break-words text-[11px] leading-[1.75] text-slate-900" dangerouslySetInnerHTML={{__html:renderTemplateHtml(templateBody)}}/>
+          <div className="contract-content whitespace-normal break-words text-[11pt] leading-[1.45] text-slate-900" dangerouslySetInnerHTML={{__html:renderTemplateHtml(templateBody)}}/>
           <div className="mt-12 grid grid-cols-2 gap-10 text-center text-[11px] text-slate-800">
             <div><p>Pihak Pertama</p><div className="h-20"/><p className="border-t border-slate-400 pt-2 font-semibold">PT Abdi Putra Pratama</p></div>
             <div><p>Pihak Kedua</p><div className="h-20"/><p className="border-t border-slate-400 pt-2 font-semibold">{sampleData.nama_karyawan}</p></div>
