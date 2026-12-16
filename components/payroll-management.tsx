@@ -227,15 +227,13 @@ export function PayrollManagement() {
     try{
       const db=createClient();
       const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
-      const requiredSections=["salary","absence","leave","transport","overtime","bpjs"];
-      const policyBySection=new Map<string,any>();
-      policyVersions.filter(v=>v.status==="APPROVED"&&v.effective_from<=currentPeriod.start_date).sort((a,b)=>b.effective_from.localeCompare(a.effective_from)).forEach(v=>{const key=v.policy_section||"general";if(!policyBySection.has(key))policyBySection.set(key,v);});
-      const missingSections=requiredSections.filter(key=>!policyBySection.has(key));
-      const effectivePolicySet:EffectivePolicySet={bySection:Object.fromEntries(policyBySection),missing:missingSections,sourceVersions:[...policyBySection.values()],pph21Mode:"EXCLUDED"};
+      const policyBySection=new Map<string,any>(Object.entries(effectivePoliciesForSelectedPeriod.bySection));
+      const missingSections=[...effectivePoliciesForSelectedPeriod.missing];
+      const effectivePolicySet:EffectivePolicySet={bySection:effectivePoliciesForSelectedPeriod.bySection,missing:missingSections,sourceVersions:Object.values(effectivePoliciesForSelectedPeriod.bySection),pph21Mode:"EXCLUDED"};
       const effectivePolicy=policyBySection.get("absence")||policyBySection.get("salary")||null;
       if(missingSections.length)throw new Error("Kebijakan belum lengkap dan berlaku sejak awal periode "+dateLabel(currentPeriod.start_date)+": "+missingSections.join(", ")+". Setujui versi setiap kategori yang tanggal efektifnya tidak melewati awal periode.");
       if(!effectivePolicy)throw new Error("Belum ada kebijakan payroll yang disetujui dan efektif untuk periode ini.");
-      if((policyBySection.get("tax")?.pph21_mode||"EXCLUDED")!=="EXCLUDED")throw new Error("PPh 21 harus tetap EXCLUDED sesuai keputusan perusahaan. Ubah draft PPh 21 dan setujui sebagai EXCLUDED.");
+      // PPh 21 is intentionally excluded by company decision and does not block payroll readiness.
       const [attendanceResult,overtimeResult,leaveResult,dayOffResult,sicknessResult]=await Promise.all([
         db.from("attendance_records").select("employee_id,attendance_date,status,verification_status,effective_work_minutes,late_minutes").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",currentPeriod.end_date).in("verification_status",["VERIFIED","LOCKED"]).limit(30000),
         db.from("overtime_records").select("employee_id,work_date,approved_minutes,status").gte("work_date",currentPeriod.start_date).lte("work_date",currentPeriod.end_date).in("status",["APPROVED","PAID"]).limit(20000),
@@ -715,6 +713,28 @@ export function PayrollManagement() {
   const input="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-emerald-600";
   const fieldLabel="block text-xs font-medium text-slate-600";
   const selectedPeriodDetails=periods.find(p=>p.id===selectedPeriod);
+  const requiredPolicySections=["salary","absence","leave","transport","overtime","bpjs"] as const;
+  const effectivePoliciesForSelectedPeriod=useMemo(()=>{
+    if(!selectedPeriodDetails)return {bySection:{} as Record<string,any>,missing:[...requiredPolicySections]};
+    const bySection:Record<string,any>={};
+    policyVersions
+      .filter(v=>v.status==="APPROVED"&&v.effective_from<=selectedPeriodDetails.start_date)
+      .sort((a,b)=>b.effective_from.localeCompare(a.effective_from))
+      .forEach(v=>{const section=String(v.policy_section||"general");if(!bySection[section])bySection[section]=v;});
+    return {bySection,missing:requiredPolicySections.filter(section=>!bySection[section])};
+  },[policyVersions,selectedPeriodDetails?.id,selectedPeriodDetails?.start_date]);
+  const readinessChecks=useMemo(()=>{
+    const hasCompensation=!!selectedPeriodDetails&&employees.length>0&&employees.every(employee=>compensations.some(comp=>comp.employee_id===employee.id&&comp.effective_from<=selectedPeriodDetails.end_date&&(!comp.effective_to||comp.effective_to>=selectedPeriodDetails.start_date)));
+    return [
+      {key:"policy",label:"Kebijakan wajib",ok:effectivePoliciesForSelectedPeriod.missing.length===0,detail:effectivePoliciesForSelectedPeriod.missing.length?("Belum ada versi APPROVED yang efektif untuk: "+effectivePoliciesForSelectedPeriod.missing.join(", ")+"."):"Seluruh kebijakan wajib sudah APPROVED dan efektif pada awal periode."},
+      {key:"overtime",label:"Kebijakan lembur",ok:!!effectivePoliciesForSelectedPeriod.bySection.overtime,detail:effectivePoliciesForSelectedPeriod.bySection.overtime?"Versi lembur APPROVED dan efektif tersedia.":"Belum ada kebijakan lembur efektif untuk periode ini."},
+      {key:"absence",label:"Kebijakan ketidakhadiran",ok:!!effectivePoliciesForSelectedPeriod.bySection.absence,detail:effectivePoliciesForSelectedPeriod.bySection.absence?"Versi ketidakhadiran APPROVED dan efektif tersedia.":"Belum ada kebijakan ketidakhadiran efektif untuk periode ini."},
+      {key:"compensation",label:"Kompensasi karyawan",ok:hasCompensation,detail:employees.length===0?"Data karyawan aktif belum tersedia.":(employees.filter(employee=>!compensations.some(comp=>comp.employee_id===employee.id&&comp.effective_from<=selectedPeriodDetails?.end_date!&&(!comp.effective_to||comp.effective_to>=selectedPeriodDetails?.start_date!))).length+" karyawan belum memiliki kompensasi pada periode ini.")},
+      {key:"pph21",label:"PPh 21",ok:true,detail:"Dikecualikan (EXCLUDED) sesuai keputusan perusahaan; tidak mengunci payroll."}
+    ];
+  },[effectivePoliciesForSelectedPeriod,employees,compensations,selectedPeriodDetails?.start_date,selectedPeriodDetails?.end_date]);
+  const payrollReadiness=!!selectedPeriodDetails&&readinessChecks.every(check=>check.ok);
+  const readinessBlockers=readinessChecks.filter(check=>!check.ok);
   if(authorized===null||loading&&authorized===null)return <div className="min-h-[60vh] grid place-items-center"><div className="flex flex-col items-center gap-3 text-slate-500"><span className="h-8 w-8 animate-spin rounded-full border-2 border-emerald-700 border-t-transparent"/><p className="text-sm">Memverifikasi akses dan memuat data Payroll...</p></div></div>;
   if(authorized===false)return <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900"><b>Akses Payroll belum tersedia.</b><p className="mt-1">{error||"Akun belum mendapat persetujuan akses HRM. Hubungi Super Admin."}</p></div>;
   return <div className="space-y-6">
@@ -724,8 +744,15 @@ export function PayrollManagement() {
     {notice&&<div role="status" className="flex gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 size={17}/>{notice}</div>}
     {activeTab==="settings"&&<>
     {policyNotice&&<div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{policyNotice}</div>}
-    {policy&&<section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold text-slate-900">Kebijakan Payroll PT APP</h2><p className="mt-1 text-xs text-slate-500">Konfigurasi perusahaan yang menjadi dasar pengembangan payroll.</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">Tersimpan</span></div><div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><PolicyItem label="Basis gaji" value={policy.pay_basis==="MIXED"?"Harian + Bulanan":policy.pay_basis}/><PolicyItem label="Periode" value={`Tanggal ${policy.period_start_day}–${policy.period_end_day}`}/><PolicyItem label="Pembayaran" value={`Tanggal ${policy.payment_day}`}/><PolicyItem label="Lembur" value={policy.overtime_method_label}/><PolicyItem label="PPh 21" value={policy.pph21_mode==="CALCULATED"?"Dihitung setelah penghasilan bruto":policy.pph21_mode}/></div><p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900">{policy.overtime_formula_status!=="VALIDATED"?"Tarif nominal per jam, aturan hari kerja/libur, pembulatan dan batas jam lembur masih menunggu konfirmasi perusahaan. ":"Formula lembur sudah divalidasi."} PPh 21 direncanakan dihitung setelah penghasilan bruto; metode pajak, status PTKP, kategori TER, dan data pajak karyawan harus divalidasi sebelum kalkulasi diaktifkan.</p></section>}
-    <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900"><strong>Mode persiapan payroll.</strong> Payroll final tetap terkunci sampai kebijakan disetujui dan ketentuan yang belum lengkap seperti tarif lembur serta perlakuan ketidakhadiran divalidasi. PPh 21 tetap ditunda sesuai keputusan perusahaan.</div>
+    {policy&&<section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold text-slate-900">Kebijakan Payroll PT APP</h2><p className="mt-1 text-xs text-slate-500">Konfigurasi perusahaan yang menjadi dasar pengembangan payroll.</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">Tersimpan</span></div><div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><PolicyItem label="Basis gaji" value={policy.pay_basis==="MIXED"?"Harian + Bulanan":policy.pay_basis}/><PolicyItem label="Periode" value={`Tanggal ${policy.period_start_day}–${policy.period_end_day}`}/><PolicyItem label="Pembayaran" value={`Tanggal ${policy.payment_day}`}/><PolicyItem label="Lembur" value={policy.overtime_method_label}/><PolicyItem label="PPh 21" value={policy.pph21_mode==="CALCULATED"?"Dihitung setelah penghasilan bruto":policy.pph21_mode}/></div><p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-700">Status kebijakan lembur dan ketidakhadiran mengikuti versi APPROVED yang efektif pada periode payroll terpilih. PPh 21 tetap dikecualikan (EXCLUDED) sesuai keputusan perusahaan dan tidak dihitung dalam potongan payroll.</p></section>}
+    {selectedPeriodDetails&&<section className={`rounded-2xl border p-4 text-sm leading-6 ${payrollReadiness?"border-emerald-200 bg-emerald-50 text-emerald-900":"border-amber-200 bg-amber-50 text-amber-900"}`} aria-live="polite">
+      <div className="flex items-start gap-2"><CheckCircle2 size={18} className="mt-0.5 shrink-0"/><div className="min-w-0">
+        <strong>{payrollReadiness?"Kesiapan payroll: persyaratan kebijakan terpenuhi.":"Mode persiapan payroll: masih ada persyaratan yang perlu dilengkapi."}</strong>
+        <p className="mt-1 text-xs">{payrollReadiness?"Seluruh kebijakan wajib telah disetujui dan efektif untuk periode terpilih. PPh 21 tetap dikecualikan sesuai keputusan perusahaan.":"Status dihitung dari versi kebijakan APPROVED yang efektif pada awal periode dan cakupan kompensasi karyawan."}</p>
+        {readinessBlockers.length>0&&<ul className="mt-2 list-disc space-y-1 pl-4 text-xs">{readinessBlockers.map(item=><li key={item.key}><b>{item.label}:</b> {item.detail}</li>)}</ul>}
+        <p className="mt-2 text-xs">PPh 21: dikecualikan (EXCLUDED), tidak menjadi pengunci payroll.</p>
+      </div></div>
+    </section>}
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <Stat label="Karyawan Aktif" value={loading?"Memuat":employees.length} icon={<Users size={17}/>}/><Stat label="Periode Penggajian" value={loading?"Memuat":periods.length} icon={<CalendarDays size={17}/>}/><Stat label="Kompensasi Tercatat" value={loading?"Memuat":activeComp.size} icon={<Wallet size={17}/>}/><Stat label="Komponen Gaji" value={loading?"Memuat":components.filter(c=>c.is_active).length} icon={<Settings2 size={17}/>}/>
     </section>
