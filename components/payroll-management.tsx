@@ -46,11 +46,10 @@ export function PayrollManagement() {
   const [salaryPolicyBasis,setSalaryPolicyBasis]=useState<"DAILY"|"MONTHLY"|"MIXED">("MIXED");
   const [salaryPolicyProrata,setSalaryPolicyProrata]=useState<"FIXED_20_25">("FIXED_20_25");
 
-  const [policyAbsence,setPolicyAbsence]=useState<Record<string,string>>({ALPHA:"UNPAID",SICK:"UNCONFIGURED",PERMISSION:"UNCONFIGURED",PAID_LEAVE:"PAID",UNPAID_LEAVE:"UNPAID",DAY_OFF:"EXCLUDED"});
+  const [policyAbsence,setPolicyAbsence]=useState<Record<string,string>>({ALPHA:"UNPAID",SICK:"PAID_ONCE_MONTHLY",PERMISSION:"UNCONFIGURED",PAID_LEAVE:"PAID",UNPAID_LEAVE:"UNPAID",DAY_OFF:"EXCLUDED"});
   const [policyRounding,setPolicyRounding]=useState<"NONE"|"NEAREST_100"|"NEAREST_1000"|"UP_100"|"DOWN_100">("NONE");
   const [policyLeaveRules,setPolicyLeaveRules]=useState<Record<string,{days:number|string;paid:boolean;document:boolean;notes?:string}>>({
     annual:{days:12,paid:true,document:false},
-    sick:{days:"according_to_law",paid:true,document:true},
     menstruation:{days:2,paid:true,document:false},
     marriage:{days:3,paid:true,document:true},
     child_event:{days:2,paid:true,document:true},
@@ -688,27 +687,25 @@ export function PayrollManagement() {
         <label className={fieldLabel}>Dasar prorata gaji bulanan<select className={input} value={salaryPolicyProrata} onChange={e=>setSalaryPolicyProrata(e.target.value as any)}><option value="FIXED_20_25">Fixed 20 atau 25 hari sesuai pengaturan karyawan</option></select></label>
         <p className="text-xs text-slate-500">Pilihan prorata aktual 20/25 hari tetap ditetapkan pada masing-masing data kompensasi karyawan, bukan satu angka untuk seluruh perusahaan.</p>
       </div>}
-      {policySection==="absence"&&<div><h3 className="text-sm font-semibold">Perlakuan ketidakhadiran</h3><div className="mt-2 grid gap-2 sm:grid-cols-2">{[["ALPHA","Alpha / mangkir"],["SICK","Sakit dengan SKD"],["WORK_ACCIDENT","Kecelakaan kerja"],["PERMISSION","Izin"],["DAY_OFF","Jadwal OFF"]].map(([k,label])=><label key={k} className={fieldLabel}>{label}<select className={input} value={policyAbsence[k]||"UNCONFIGURED"} onChange={e=>setPolicyAbsence(v=>({...v,[k]:e.target.value}))}><option value="UNCONFIGURED">Belum ditetapkan</option><option value="PAID">Dibayar sesuai ketentuan</option><option value="UNPAID">Tidak dibayar</option><option value="EXCLUDED">Tidak dihitung sebagai ketidakhadiran</option></select></label>)}</div><p className="mt-3 text-xs text-slate-500">SKD dan kecelakaan kerja dicatat sebagai kategori terpisah; aturan pembayaran final tetap mengikuti hak pekerja dan ketentuan yang berlaku.</p></div>}
+      {policySection==="absence"&&<div><h3 className="text-sm font-semibold">Perlakuan ketidakhadiran</h3><div className="mt-2 grid gap-2 sm:grid-cols-2">{[["ALPHA","Alpha / mangkir"],["SICK","Sakit dengan SKD"],["WORK_ACCIDENT","Kecelakaan kerja"],["PERMISSION","Izin"],["DAY_OFF","Jadwal OFF"]].map(([k,label])=><label key={k} className={fieldLabel}>{label}<select className={input} value={policyAbsence[k]||"UNCONFIGURED"} onChange={e=>setPolicyAbsence(v=>({...v,[k]:e.target.value}))}><option value="UNCONFIGURED">Belum ditetapkan</option><option value="PAID_ONCE_MONTHLY">Dibayar 1 hari dalam sebulan; selebihnya tidak dibayar</option><option value="PAID">Dibayar sesuai ketentuan</option><option value="UNPAID">Tidak dibayar</option><option value="EXCLUDED">Tidak dihitung sebagai ketidakhadiran</option></select></label>)}</div><p className="mt-3 text-xs text-slate-500">Sakit dengan SKD bukan kategori cuti. Sesuai kebijakan perusahaan, 1 hari sakit dalam sebulan dibayar dan hari sakit berikutnya tidak dibayar. Catat tanggal serta dokumen SKD pada menu Sakit agar tidak dihitung ganda.</p></div>}
       {policySection==="leave"&&<div className="space-y-3">
-        <div className="rounded-xl border border-slate-200 p-3"><b className="text-sm">Kriteria cuti PT APP (10 kategori)</b><p className="mt-1 text-xs text-slate-500">Atur hak, jumlah hari, status pembayaran, dan dokumen pendukung untuk masing-masing kategori. Hak minimum berdasarkan ketentuan hukum tidak boleh dikurangi oleh kebijakan internal.</p></div>
+        <div className="rounded-xl border border-slate-200 p-3"><b className="text-sm">Kriteria cuti PT APP (9 kategori)</b><p className="mt-1 text-xs text-slate-500">Atur hak, jumlah hari, status pembayaran, dan dokumen pendukung untuk masing-masing kategori. Hak minimum berdasarkan ketentuan hukum tidak boleh dikurangi oleh kebijakan internal.</p></div>
         <div className="grid gap-3">
           {[
             ["annual","1. Cuti tahunan","12 hari kerja setelah masa kerja 12 bulan"],
-            ["sick","2. Cuti sakit (SKD)","Mengikuti ketentuan upah selama sakit; tidak dibatasi 1 hari per bulan"],
-            ["menstruation","3. Cuti haid","Hari pertama dan kedua sesuai ketentuan apabila pekerja mengalami sakit"],
-            ["marriage","4. Cuti menikah","3 hari"],
-            ["child_event","5. Peristiwa anak","Menikahkan, mengkhitankan, atau membaptiskan anak: masing-masing 2 hari"],
-            ["family_death","6. Kematian keluarga","Pasangan/orang tua/mertua/anak/menantu: 2 hari; anggota keluarga serumah: 1 hari"],
-            ["wife_birth","7. Istri melahirkan/keguguran","2 hari untuk pendampingan istri; aturan tambahan mengikuti ketentuan"],
-            ["maternity","8. Cuti melahirkan","3 bulan; perpanjangan sesuai UU KIA bila ada kondisi khusus"],
-            ["miscarriage","9. Istirahat keguguran","1,5 bulan atau sesuai keterangan dokter/bidan"],
-            ["other_special","10. Izin khusus lainnya","Hak menurut undang-undang atau fasilitas perusahaan"]
+                        ["menstruation","2. Cuti haid","Hari pertama dan kedua sesuai ketentuan apabila pekerja mengalami sakit"],
+            ["marriage","3. Cuti menikah","3 hari"],
+            ["child_event","4. Peristiwa anak","Menikahkan, mengkhitankan, atau membaptiskan anak: masing-masing 2 hari"],
+            ["family_death","5. Kematian keluarga","Pasangan/orang tua/mertua/anak/menantu: 2 hari; anggota keluarga serumah: 1 hari"],
+            ["wife_birth","6. Istri melahirkan/keguguran","2 hari untuk pendampingan istri; aturan tambahan mengikuti ketentuan"],
+            ["maternity","7. Cuti melahirkan","3 bulan; perpanjangan sesuai UU KIA bila ada kondisi khusus"],
+            ["miscarriage","8. Istirahat keguguran","1,5 bulan atau sesuai keterangan dokter/bidan"],
+            ["other_special","9. Izin khusus lainnya","Hak menurut undang-undang atau fasilitas perusahaan"]
           ].map(([key,title,summary])=><div key={key} className="rounded-xl border border-slate-200 p-3">
-            <div className="flex flex-wrap items-start justify-between gap-2"><div><b className="text-sm">{title}</b><p className="mt-1 text-xs text-slate-500">{summary}</p></div><span className="text-[11px] text-slate-400">Kategori {key==="annual"?"01":key==="sick"?"02":key==="menstruation"?"03":key==="marriage"?"04":key==="child_event"?"05":key==="family_death"?"06":key==="wife_birth"?"07":key==="maternity"?"08":key==="miscarriage"?"09":"10"}</span></div>
+            <div className="flex flex-wrap items-start justify-between gap-2"><div><b className="text-sm">{title}</b><p className="mt-1 text-xs text-slate-500">{summary}</p></div><span className="text-[11px] text-slate-400">Kategori {key==="annual"?"01":key==="menstruation"?"02":key==="marriage"?"03":key==="child_event"?"04":key==="family_death"?"05":key==="wife_birth"?"06":key==="maternity"?"07":key==="miscarriage"?"08":"09"}</span></div>
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               <label className={fieldLabel}>Durasi / hak<select className={input} value={String(policyLeaveRules[key].days)} onChange={e=>setPolicyLeaveRules(v=>({...v,[key]:{...v[key],days:e.target.value}}))}>
                 {key==="annual"&&<><option value="12">12 hari kerja / tahun</option><option value="other">Sesuai kebijakan lebih baik</option></>}
-                {key==="sick"&&<option value="according_to_law">Mengikuti ketentuan upah selama sakit</option>}
                 {key==="menstruation"&&<option value="2">Maksimal 2 hari bila sakit</option>}
                 {key==="marriage"&&<option value="3">3 hari</option>}
                 {key==="child_event"&&<option value="2">2 hari per peristiwa</option>}
