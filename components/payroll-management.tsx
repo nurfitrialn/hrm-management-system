@@ -48,6 +48,19 @@ export function PayrollManagement() {
 
   const [policyAbsence,setPolicyAbsence]=useState<Record<string,string>>({ALPHA:"UNPAID",SICK:"UNCONFIGURED",PERMISSION:"UNCONFIGURED",PAID_LEAVE:"PAID",UNPAID_LEAVE:"UNPAID",DAY_OFF:"EXCLUDED"});
   const [policyRounding,setPolicyRounding]=useState<"NONE"|"NEAREST_100"|"NEAREST_1000"|"UP_100"|"DOWN_100">("NONE");
+  const [policyLeaveRules,setPolicyLeaveRules]=useState<Record<string,{days:number|string;paid:boolean;document:boolean;notes?:string}>>({
+    annual:{days:12,paid:true,document:false},
+    sick:{days:"according_to_law",paid:true,document:true},
+    menstruation:{days:2,paid:true,document:false},
+    marriage:{days:3,paid:true,document:true},
+    child_event:{days:2,paid:true,document:true},
+    family_death:{days:2,paid:true,document:true},
+    wife_birth:{days:2,paid:true,document:true},
+    maternity:{days:"3_months_plus_legal_extension",paid:true,document:true},
+    miscarriage:{days:"1_5_months_or_medical_certificate",paid:true,document:true},
+    other_special:{days:"according_to_law_or_company_policy",paid:true,document:true}
+  });
+  const [policyLeaveTransportDeduction,setPolicyLeaveTransportDeduction]=useState(true);
   const [policyTransportLeave,setPolicyTransportLeave]=useState(true);
   const [policyTransportMonthly,setPolicyTransportMonthly]=useState(true);
   const [policyPphMode,setPolicyPphMode]=useState<"EXCLUDED"|"EXTERNAL_INPUT">("EXCLUDED");
@@ -253,7 +266,7 @@ export function PayrollManagement() {
       if(authError)throw authError;
       if(!user)throw new Error("Sesi login berakhir.");
       const version=policyVersions.reduce((n,v)=>Math.max(n,Number(v.version||0)),0)+1;
-      const absenceSnapshot=policySection==="absence"?policyAbsence:{};
+      const absenceSnapshot=policySection==="absence"?policyAbsence:policySection==="leave"?{leave_rules:policyLeaveRules,transport_deduction_pkwtt:policyLeaveTransportDeduction}:{};
       const transportSnapshot=policySection==="transport"?{monthly_prorata:policyTransportMonthly,distance_tiers:[{max_km:9.9999,daily_amount:10000},{max_km:20,daily_amount:15000},{max_km:null,daily_amount:20000}]}:{monthly_prorata:true,distance_tiers:[{max_km:9.9999,daily_amount:10000},{max_km:20,daily_amount:15000},{max_km:null,daily_amount:20000}]};
       const salarySnapshot={pay_basis:salaryPolicyBasis,period_start_day:29,period_end_day:28,payment_day:5,monthly_prorata:salaryPolicyProrata};
       const notes=[policySection.toUpperCase(),policyNotes].filter(Boolean).join(" — ");
@@ -262,7 +275,7 @@ export function PayrollManagement() {
         prorata_mode:"FIXED",
         absence_policy:absenceSnapshot,
         pkwtt_paid_leave:true,
-        pkwtt_leave_reduces_transport:policyTransportLeave,
+        pkwtt_leave_reduces_transport:policySection==="leave"?policyLeaveTransportDeduction:policyTransportLeave,
         transport_rules:transportSnapshot,
         overtime_policy:{method:"HOURLY",status:"NEEDS_APPROVAL"},
         rounding_policy:{method:policyRounding,unit:policyRounding==="NEAREST_1000"?1000:policyRounding==="NEAREST_100"||policyRounding==="UP_100"||policyRounding==="DOWN_100"?100:1},
@@ -676,7 +689,42 @@ export function PayrollManagement() {
         <p className="text-xs text-slate-500">Pilihan prorata aktual 20/25 hari tetap ditetapkan pada masing-masing data kompensasi karyawan, bukan satu angka untuk seluruh perusahaan.</p>
       </div>}
       {policySection==="absence"&&<div><h3 className="text-sm font-semibold">Perlakuan ketidakhadiran</h3><div className="mt-2 grid gap-2 sm:grid-cols-2">{[["ALPHA","Alpha / mangkir"],["SICK","Sakit dengan SKD"],["WORK_ACCIDENT","Kecelakaan kerja"],["PERMISSION","Izin"],["DAY_OFF","Jadwal OFF"]].map(([k,label])=><label key={k} className={fieldLabel}>{label}<select className={input} value={policyAbsence[k]||"UNCONFIGURED"} onChange={e=>setPolicyAbsence(v=>({...v,[k]:e.target.value}))}><option value="UNCONFIGURED">Belum ditetapkan</option><option value="PAID">Dibayar sesuai ketentuan</option><option value="UNPAID">Tidak dibayar</option><option value="EXCLUDED">Tidak dihitung sebagai ketidakhadiran</option></select></label>)}</div><p className="mt-3 text-xs text-slate-500">SKD dan kecelakaan kerja dicatat sebagai kategori terpisah; aturan pembayaran final tetap mengikuti hak pekerja dan ketentuan yang berlaku.</p></div>}
-      {policySection==="leave"&&<div className="space-y-3 rounded-xl border border-slate-200 p-3"><b>Cuti PKWTT</b><p className="text-xs text-slate-500">Gaji tetap dibayar. Tunjangan transport tidak dibayar pada hari cuti.</p><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={policyTransportLeave} onChange={e=>setPolicyTransportLeave(e.target.checked)}/> Kurangi tunjangan transport saat cuti PKWTT</label></div>}
+      {policySection==="leave"&&<div className="space-y-3">
+        <div className="rounded-xl border border-slate-200 p-3"><b className="text-sm">Kriteria cuti PT APP (10 kategori)</b><p className="mt-1 text-xs text-slate-500">Atur hak, jumlah hari, status pembayaran, dan dokumen pendukung untuk masing-masing kategori. Hak minimum berdasarkan ketentuan hukum tidak boleh dikurangi oleh kebijakan internal.</p></div>
+        <div className="grid gap-3">
+          {[
+            ["annual","1. Cuti tahunan","12 hari kerja setelah masa kerja 12 bulan"],
+            ["sick","2. Cuti sakit (SKD)","Mengikuti ketentuan upah selama sakit; tidak dibatasi 1 hari per bulan"],
+            ["menstruation","3. Cuti haid","Hari pertama dan kedua sesuai ketentuan apabila pekerja mengalami sakit"],
+            ["marriage","4. Cuti menikah","3 hari"],
+            ["child_event","5. Peristiwa anak","Menikahkan, mengkhitankan, atau membaptiskan anak: masing-masing 2 hari"],
+            ["family_death","6. Kematian keluarga","Pasangan/orang tua/mertua/anak/menantu: 2 hari; anggota keluarga serumah: 1 hari"],
+            ["wife_birth","7. Istri melahirkan/keguguran","2 hari untuk pendampingan istri; aturan tambahan mengikuti ketentuan"],
+            ["maternity","8. Cuti melahirkan","3 bulan; perpanjangan sesuai UU KIA bila ada kondisi khusus"],
+            ["miscarriage","9. Istirahat keguguran","1,5 bulan atau sesuai keterangan dokter/bidan"],
+            ["other_special","10. Izin khusus lainnya","Hak menurut undang-undang atau fasilitas perusahaan"]
+          ].map(([key,title,summary])=><div key={key} className="rounded-xl border border-slate-200 p-3">
+            <div className="flex flex-wrap items-start justify-between gap-2"><div><b className="text-sm">{title}</b><p className="mt-1 text-xs text-slate-500">{summary}</p></div><span className="text-[11px] text-slate-400">Kategori {key==="annual"?"01":key==="sick"?"02":key==="menstruation"?"03":key==="marriage"?"04":key==="child_event"?"05":key==="family_death"?"06":key==="wife_birth"?"07":key==="maternity"?"08":key==="miscarriage"?"09":"10"}</span></div>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <label className={fieldLabel}>Durasi / hak<select className={input} value={String(policyLeaveRules[key].days)} onChange={e=>setPolicyLeaveRules(v=>({...v,[key]:{...v[key],days:e.target.value}}))}>
+                {key==="annual"&&<><option value="12">12 hari kerja / tahun</option><option value="other">Sesuai kebijakan lebih baik</option></>}
+                {key==="sick"&&<option value="according_to_law">Mengikuti ketentuan upah selama sakit</option>}
+                {key==="menstruation"&&<option value="2">Maksimal 2 hari bila sakit</option>}
+                {key==="marriage"&&<option value="3">3 hari</option>}
+                {key==="child_event"&&<option value="2">2 hari per peristiwa</option>}
+                {key==="family_death"&&<><option value="2">2 hari (keluarga inti/mertua)</option><option value="1">1 hari (keluarga serumah)</option><option value="2_and_1">2 hari / 1 hari sesuai hubungan</option></>}
+                {key==="wife_birth"&&<option value="2">2 hari (tambahan sesuai ketentuan/kesepakatan)</option>}
+                {key==="maternity"&&<option value="3_months_plus_legal_extension">3 bulan + perpanjangan sesuai ketentuan</option>}
+                {key==="miscarriage"&&<option value="1_5_months_or_medical_certificate">1,5 bulan atau keterangan dokter/bidan</option>}
+                {key==="other_special"&&<option value="according_to_law_or_company_policy">Sesuai hak hukum / kebijakan perusahaan</option>}
+              </select></label>
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-700"><input type="checkbox" checked={policyLeaveRules[key].document} onChange={e=>setPolicyLeaveRules(v=>({...v,[key]:{...v[key],document:e.target.checked}}))}/> Dokumen pendukung wajib</label>
+            </div>
+            <div className="mt-2 flex items-center gap-2"><input type="checkbox" checked={policyLeaveRules[key].paid} onChange={e=>setPolicyLeaveRules(v=>({...v,[key]:{...v[key],paid:e.target.checked}}))}/><span className="text-xs">Dibayar sesuai hak normatif / kebijakan yang lebih baik</span></div>
+          </div>)}
+        </div>
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3"><b className="text-sm">Perlakuan cuti PKWTT</b><p className="mt-1 text-xs text-slate-600">Gaji pokok tetap dibayar untuk cuti berbayar. Tunjangan transport tidak dibayar pada hari tidak hadir sesuai aturan transport.</p><label className="mt-2 flex items-center gap-2 text-xs"><input type="checkbox" checked={policyLeaveTransportDeduction} onChange={e=>setPolicyLeaveTransportDeduction(e.target.checked)}/> Tidak membayar tunjangan transport pada hari cuti PKWTT</label></div>
+      </div>}
       {policySection==="transport"&&<div className="space-y-3"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={policyTransportMonthly} onChange={e=>setPolicyTransportMonthly(e.target.checked)}/> Transport bulanan diprorata dengan dasar 20/25 hari</label><div className="rounded-xl border border-slate-200 p-3 text-sm"><b>Tarif transport berdasarkan jarak per hari</b><p className="mt-2">Kurang dari 10 km: Rp10.000</p><p>10–20 km: Rp15.000</p><p>Lebih dari 20 km: Rp20.000</p></div></div>}
       {policySection==="overtime"&&<div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Tarif per jam dan faktor pengali hari kerja/libur belum disahkan. Form ini belum mengaktifkan perhitungan lembur otomatis.</div>}
       {policySection==="bpjs"&&<div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Atur BPJS per karyawan pada tab Potongan BPJS. Dasar upah, tarif, dan kepesertaan perlu diverifikasi sebelum kalkulasi otomatis diaktifkan.</div>}
