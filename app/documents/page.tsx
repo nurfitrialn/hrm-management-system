@@ -21,7 +21,6 @@ type ContractRow = {
 };
 type SavedDocument = { id: string; title: string; category: string; file_path: string; file_name: string; mime_type: string; file_size: number; updated_at: string; created_at: string };
 const BUCKET = "hr-documents";
-const MAX_FILE_SIZE = 20 * 1024 * 1024;
 const inputClass = "mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100";
 const buttonClass = "inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";
 
@@ -148,14 +147,9 @@ export default function DocumentsPage() {
     try {
       const { db, user } = await verifyAccess();
       const payload = new Blob([`<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${html}</body></html>`], { type: "text/html;charset=utf-8" });
-      const path = documentId ? undefined : `${user.id}/${crypto.randomUUID()}-${safeFileName(title)}.html`;
-      let finalPath = path;
-      if (documentId) {
-        const current = documents.find(item => item.id === documentId);
-        if (!current) throw new Error("Berkas yang akan diperbarui tidak ditemukan. Muat ulang daftar.");
-        finalPath = `${user.id}/${crypto.randomUUID()}-${safeFileName(title)}.html`;
-      }
-      if (!finalPath) throw new Error("Lokasi berkas tidak dapat dibuat.");
+      const current = documentId ? documents.find(item => item.id === documentId) : null;
+      if (documentId && !current) throw new Error("Berkas yang akan diperbarui tidak ditemukan. Muat ulang daftar.");
+      const finalPath = `${user.id}/${crypto.randomUUID()}-${safeFileName(title)}.html`;
       const { error: uploadError } = await db.storage.from(BUCKET).upload(finalPath, payload, { contentType: "text/html;charset=utf-8", upsert: false });
       if (uploadError) throw uploadError;
       uploadedPath = finalPath;
@@ -164,10 +158,7 @@ export default function DocumentsPage() {
         ? await db.from("hr_documents").update(record).eq("id", documentId).select("id").single()
         : await db.from("hr_documents").insert(record).select("id").single();
       if (result.error) throw result.error;
-      if (documentId) {
-        const old = documents.find(item => item.id === documentId);
-        if (old?.filePath) { const { error: removeError } = await db.storage.from(BUCKET).remove([old.filePath]); if (removeError) setNotice("Dokumen tersimpan; versi file sebelumnya belum dapat dibersihkan."); }
-      }
+      if (current?.filePath) { const { error: removeError } = await db.storage.from(BUCKET).remove([current.filePath]); if (removeError) setNotice("Dokumen tersimpan; versi file sebelumnya belum dapat dibersihkan."); }
       setDocumentId(result.data.id);
       setNotice("Dokumen berhasil disimpan ke arsip HRM.");
       await loadData();
@@ -189,7 +180,7 @@ export default function DocumentsPage() {
       const html = await response.text();
       setDocumentId(row.id); setTitle(row.title); setCategory(row.category);
       setTab("editor");
-      requestAnimationFrame(() => { if (editorRef.current) editorRef.current.innerHTML = html.replace(/^.*?<body[^>]*>/is, "").replace(/<\/body>.*$/is, ""); });
+      requestAnimationFrame(() => { if (editorRef.current) { editorRef.current.innerHTML = html.replace(/^.*?<body[^>]*>/is, "").replace(/<\/body>.*$/is, ""); setWordCount((editorRef.current.innerText.trim().match(/\S+/g)||[]).length); } });
       setNotice("Dokumen dibuka dari arsip dan siap diedit.");
     } catch (e) { setError(e instanceof Error ? e.message : "Dokumen gagal dibuka."); }
     finally { setBusy(false); }
