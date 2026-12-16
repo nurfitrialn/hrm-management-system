@@ -270,6 +270,7 @@ export function PayrollManagement() {
         const accidentAttendanceRows=attendanceRows.filter(x=>workAccidentDates.has(x.attendance_date));
         const excludedAllowanceDays=new Set([...accidentAttendanceRows.map(x=>x.attendance_date),...workAccidentDates]);
         const regularAttendanceRows=attendanceRows.filter(x=>!excludedAllowanceDays.has(x.attendance_date));
+        const allowanceAttendanceRows=attendanceRows.filter(x=>!excludedAllowanceDays.has(x.attendance_date));
         const overtimeRows=(overtimeResult.data||[]).filter(x=>x.employee_id===employee.id);
         const approvedLeave=(leaveResult.data||[]).filter(x=>x.employee_id===employee.id&&x.is_paid);
         const issues:string[]=[];
@@ -290,7 +291,7 @@ export function PayrollManagement() {
         if(offScheduleConflicts>0)issues.push(offScheduleConflicts+" tanggal memiliki jadwal OFF sekaligus catatan absensi; periksa konflik sebelum payroll difinalisasi.");
         if(paidSkdDays>0)issues.push(paidSkdDays+" hari sakit dengan SKD dibayar sesuai batas "+skdPaidEntitlement+" hari per bulan kalender dari menu Time Management → Sakit.");
         if(unpaidSkdDays>0)issues.push(unpaidSkdDays+" hari sakit dengan SKD di luar batas pembayaran bulanan tidak dibayar.");
-        if(workAccidentDays>0)issues.push(workAccidentDays+" hari kecelakaan kerja berstatus dibayar sesuai kebijakan perusahaan.");
+        if(workAccidentDays>0)issues.push(workAccidentDays+" hari kecelakaan kerja berstatus dibayar. Gaji pokok dan tunjangan tetap tidak dikurangi; tunjangan transport dan makan harian tidak dibayarkan pada tanggal tersebut; tidak dikenakan potongan alpha.");
         if(comp?.pay_type==="MONTHLY")issues.push("Gaji bulanan belum dihitung otomatis: versi kebijakan perlu diterapkan ke mesin kalkulasi dan divalidasi.");
         if(attendanceRows.length===0&&workAccidentDays===0)issues.push("Tidak ada absensi terverifikasi/terkunci dalam periode.");
         if(workAccidentDays>0)issues.push("Hari kecelakaan kerja dibayar sebagai hari kerja untuk gaji; tunjangan transport dan makan harian dikecualikan pada tanggal kecelakaan kerja, serta tidak dikenakan potongan alpha.");
