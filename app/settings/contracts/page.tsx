@@ -405,8 +405,17 @@ export default function ContractDocumentSettingsPage() {
     </section>
     <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="mb-4 flex items-start gap-3"><span className="rounded-xl bg-emerald-50 p-3 text-emerald-700"><FileText size={20}/></span><div><h2 className="font-semibold text-slate-900">Editor template kontrak kerja</h2><p className="mt-1 text-xs leading-5 text-slate-500">Buat dan ubah naskah kontrak langsung di sistem. Sisipkan placeholder agar data karyawan dan masa kontrak dapat diisi otomatis saat dokumen dibuat.</p></div></div>
-      <div className="mb-3 flex flex-wrap gap-2">
-        {["{{nomor_kontrak}}","{{nama_karyawan}}","{{tempat_lahir}}","{{tanggal_lahir}}","{{nik}}","{{alamat}}","{{kelurahan}}","{{kecamatan}}","{{kabupaten_kota}}","{{provinsi}}","{{jenis_kontrak}}","{{jangka_waktu}}","{{mulai_tanggal}}","{{berakhir_tanggal}}","{{project}}"].map(token=><button key={token} type="button" onClick={()=>insertTemplateToken(token)} className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-700 hover:bg-emerald-50">{token}</button>)}
+      <div className="mb-3 rounded-xl border border-slate-200 bg-[#f8f9fb] p-2">
+        <div className="mb-2 flex flex-wrap items-center gap-1 border-b border-slate-200 pb-2">
+          <span className="px-2 text-[10px] font-bold uppercase tracking-wide text-slate-500">Sisipkan bidang otomatis</span>
+          {["{{nomor_kontrak}}","{{nama_karyawan}}","{{tempat_lahir}}","{{tanggal_lahir}}","{{nik}}","{{alamat}}","{{kelurahan}}","{{kecamatan}}","{{kabupaten_kota}}","{{provinsi}}","{{jenis_kontrak}}","{{jangka_waktu}}","{{mulai_tanggal}}","{{berakhir_tanggal}}","{{project}}"].map(token=><button key={token} type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>insertTemplateToken(token)} className="rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-[10px] text-slate-700 hover:border-emerald-300 hover:bg-emerald-50">{token}</button>)}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("insertParagraph")} className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700">Paragraf baru</button>
+          <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("insertHorizontalRule")} className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700">Garis</button>
+          <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("insertUnorderedList")} className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700">Bullet</button>
+          <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("insertOrderedList")} className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700">Penomoran</button>
+        </div>
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-3">
         <span className="mr-1 text-xs font-semibold text-emerald-900">Sisipkan gambar:</span>
@@ -415,7 +424,11 @@ export default function ContractDocumentSettingsPage() {
         <span className="text-xs text-slate-500">Klik untuk menempatkan gambar pada naskah.</span>
       </div>
       <div className="overflow-hidden rounded-xl border border-slate-300 bg-white shadow-sm">
-        <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-slate-50 p-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2">
+          <div className="flex items-center gap-2"><span className="rounded-md bg-blue-50 p-2 text-blue-700"><FileText size={17}/></span><div><p className="text-xs font-semibold text-slate-800">Dokumen tanpa judul</p><p className="text-[10px] text-slate-500">Disimpan sebagai template kontrak perusahaan</p></div></div>
+          <div className="flex items-center gap-1"><button type="button" onClick={()=>execEditor("undo")} title="Urungkan" className="rounded-md border border-slate-200 p-2 hover:bg-slate-50"><Undo2 size={15}/></button><button type="button" onClick={()=>execEditor("redo")} title="Ulangi" className="rounded-md border border-slate-200 p-2 hover:bg-slate-50"><Redo2 size={15}/></button></div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-[#f3f5f8] p-2">
           <div className="flex items-center gap-1 border-r border-slate-200 pr-2">
             <button type="button" title="Undo" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("undo")} className="rounded p-2 hover:bg-slate-200"><Undo2 size={16}/></button>
             <button type="button" title="Redo" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("redo")} className="rounded p-2 hover:bg-slate-200"><Redo2 size={16}/></button>
@@ -448,17 +461,19 @@ export default function ContractDocumentSettingsPage() {
           <button type="button" title="Kurangi indentasi" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("outdent")} className="rounded p-2 hover:bg-slate-200"><Outdent size={16}/></button>
         </div>
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-3 py-2">
-          <label className="flex items-center gap-2 text-xs text-slate-600">Ukuran kertas<select value={pageOrientation} onChange={e=>setPageOrientation(e.target.value as "portrait"|"landscape")} className="h-8 rounded-md border border-slate-200 px-2"><option value="portrait">A4 Potret</option><option value="landscape">A4 Lanskap</option></select></label>
-          <label className="flex items-center gap-2 text-xs text-slate-600">Margin<select value={pageMargin} onChange={e=>setPageMargin(e.target.value)} className="h-8 rounded-md border border-slate-200 px-2"><option value="normal">Normal</option><option value="narrow">Sempit</option></select></label>
-          <div className="ml-auto flex items-center gap-2 text-xs text-slate-500"><span>{editorMode==="edit"?"Mode pengeditan":"Mode baca"}</span><button type="button" onClick={()=>setEditorMode(v=>v==="edit"?"preview":"edit")} className="rounded-lg border border-slate-200 px-3 py-1.5 font-medium text-slate-700">{editorMode==="edit"?"Baca dokumen":"Kembali mengedit"}</button></div>
+          <label className="flex items-center gap-2 text-xs text-slate-600">Ukuran kertas<select value={pageOrientation} onChange={e=>setPageOrientation(e.target.value as "portrait"|"landscape")} className="h-8 rounded-md border border-slate-200 bg-white px-2"><option value="portrait">A4 Potret</option><option value="landscape">A4 Lanskap</option></select></label>
+          <label className="flex items-center gap-2 text-xs text-slate-600">Margin<select value={pageMargin} onChange={e=>setPageMargin(e.target.value)} className="h-8 rounded-md border border-slate-200 bg-white px-2"><option value="normal">Normal</option><option value="narrow">Sempit</option></select></label>
+          <label className="flex items-center gap-2 text-xs text-slate-600">Tampilan<select defaultValue="print" className="h-8 rounded-md border border-slate-200 bg-white px-2"><option value="print">Tata letak cetak</option></select></label>
+          <div className="ml-auto flex items-center gap-2 text-xs text-slate-500"><span>{editorMode==="edit"?"Mode pengeditan":"Mode baca"}</span><button type="button" onClick={()=>setEditorMode(v=>v==="edit"?"preview":"edit")} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700">{editorMode==="edit"?"Baca dokumen":"Kembali mengedit"}</button></div>
         </div>
-        <div className="max-h-[900px] overflow-auto bg-slate-200 p-3 sm:p-6">
-          <div className={"contract-page mx-auto min-h-[1123px] w-full bg-white shadow-lg "+(pageOrientation==="portrait"?"max-w-[794px]":"max-w-[1123px]")} style={{padding:pageMargin==="narrow"?"45px":"80px 94px"}}>
+        <div className="max-h-[1000px] overflow-auto bg-[#e4e7ec] px-3 py-7 sm:px-8 sm:py-10">
+          <div className="mb-3 flex items-center justify-center gap-2 text-[10px] text-slate-500"><span className="rounded-full bg-white px-3 py-1 shadow-sm">Halaman kerja</span><span>•</span><span>A4 {pageOrientation==="portrait"?"Potret":"Lanskap"}</span><span>•</span><span>100%</span></div>
+          <div className={"contract-page mx-auto min-h-[1123px] w-full bg-white shadow-[0_4px_22px_rgba(15,23,42,.16)] ring-1 ring-slate-300 "+(pageOrientation==="portrait"?"max-w-[794px]":"max-w-[1123px]")} style={{padding:pageMargin==="narrow"?"45px":"80px 94px"}}>
             {letterheadImageUrl&&<div className="mb-3"><img src={letterheadImageUrl} alt="Kepala surat" className="mx-auto max-h-[112px] w-full object-contain"/></div>}
             {brandImageUrl&&<div className="mb-3 flex items-center justify-center"><img src={brandImageUrl} alt="Logo perusahaan" className="max-h-[76px] max-w-[170px] object-contain"/></div>}
             <div className="mb-6 border-b border-slate-700 pb-3 text-center"><p className="text-sm font-bold uppercase tracking-wide text-slate-900">PT ABDI PUTRA PRATAMA</p><p className="mt-1 text-[9px] text-slate-500">DOKUMEN PERJANJIAN KERJA</p></div>
             {editorMode==="edit"?
-              <div ref={templateEditorRef} contentEditable suppressContentEditableWarning spellCheck onInput={syncTemplateEditor} onKeyUp={rememberEditorSelection} onMouseUp={rememberEditorSelection} onBlur={rememberEditorSelection} onPaste={()=>{setTemplateSaved(false);}} className="contract-content contract-template-editor min-h-[760px] whitespace-normal break-words text-[11pt] leading-[1.45] text-slate-900 outline-none focus:ring-0" style={{fontFamily:editorFont}} dangerouslySetInnerHTML={{__html:templateBody||"<p>Mulai ketik naskah di sini, atau tempelkan naskah dari Microsoft Word.</p>"}}/>
+              <div ref={templateEditorRef} contentEditable suppressContentEditableWarning spellCheck onInput={syncTemplateEditor} onKeyUp={rememberEditorSelection} onMouseUp={rememberEditorSelection} onBlur={rememberEditorSelection} onPaste={()=>{setTemplateSaved(false);}} className="contract-content contract-template-editor min-h-[900px] whitespace-normal break-words text-[11pt] leading-[1.45] text-slate-900 outline-none focus:ring-0 selection:bg-blue-100" style={{fontFamily:editorFont}} dangerouslySetInnerHTML={{__html:templateBody||"<p>Mulai ketik naskah di sini, atau tempelkan naskah dari Microsoft Word.</p>"}}/>
               :
               <div className="contract-content whitespace-normal break-words text-[11pt] leading-[1.45] text-slate-900" style={{fontFamily:editorFont}} dangerouslySetInnerHTML={{__html:renderTemplateHtml(templateBody)}}/>
             }
