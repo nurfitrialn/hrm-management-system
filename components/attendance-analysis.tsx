@@ -170,13 +170,18 @@ export function AttendanceAnalysis(){
    if(sicknessMap.has(k))return sicknessMap.get(k)!;
    if(leaveMap.has(k))return leaveMap.get(k)!;
    if(a){
+    const isVerified=a.verification_status==="VERIFIED"||a.verification_status==="LOCKED";
+    const hasFingerprintTime=Boolean(a.check_in||a.check_out);
+    // HRD may verify an incomplete scan after confirming/correcting attendance.
+    // Once verified, do not keep showing the old MISSING_IN/MISSING_OUT placeholder.
+    if(isVerified&&hasFingerprintTime&&["PENDING","PRESENT","LATE","MISSING_IN","MISSING_OUT"].includes(a.status))return "HADIR";
     const m:Record<string,string>={
      PRESENT:"HADIR",LATE:"HADIR",PENDING:a.check_in&&a.check_out?"HADIR":a.check_in?"TIDAK SCAN PULANG":"TIDAK SCAN MASUK",
      ABSENT:"ALFA",SICK:"SAKIT-TANPA-SKD",WORK_ACCIDENT:"SAKIT-KK",LEAVE:"CUTI",PERMISSION:"IZIN",
      MISSING_IN:"TIDAK SCAN MASUK",MISSING_OUT:"TIDAK SCAN PULANG",HOLIDAY:"LIBUR"
     };
     const resolved=m[a.status]||a.status;
-    if(resolved==="HADIR"&&a.verification_status!=="VERIFIED"&&a.verification_status!=="LOCKED")return "PERLU VERIFIKASI";
+    if(resolved==="HADIR"&&!isVerified)return "PERLU VERIFIKASI";
     return resolved;
    }
    if(sch?.schedule_status==="DAY_OFF")return "OFF";
