@@ -62,6 +62,12 @@ export function PayrollManagement() {
   const [policyLeaveTransportDeduction,setPolicyLeaveTransportDeduction]=useState(true);
   const [policyTransportLeave,setPolicyTransportLeave]=useState(true);
   const [policyTransportMonthly,setPolicyTransportMonthly]=useState(true);
+  const [transportMonthlyEmployeeType,setTransportMonthlyEmployeeType]=useState<"SELECTED_EMPLOYEES"|"ALL_MONTHLY">("SELECTED_EMPLOYEES");
+  const [transportDailyPolicy,setTransportDailyPolicy]=useState(true);
+  const [transportDistanceMethod,setTransportDistanceMethod]=useState<"ONE_WAY"|"ROUND_TRIP">("ONE_WAY");
+  const [transportNoAttendanceDeduction,setTransportNoAttendanceDeduction]=useState(true);
+  const [transportHolidayWorkPaid,setTransportHolidayWorkPaid]=useState(true);
+
   const [policyPphMode,setPolicyPphMode]=useState<"EXCLUDED"|"EXTERNAL_INPUT">("EXCLUDED");
 
   const [loading,setLoading]=useState(true);
@@ -266,7 +272,7 @@ export function PayrollManagement() {
       if(!user)throw new Error("Sesi login berakhir.");
       const version=policyVersions.reduce((n,v)=>Math.max(n,Number(v.version||0)),0)+1;
       const absenceSnapshot=policySection==="absence"?policyAbsence:policySection==="leave"?{leave_rules:policyLeaveRules,transport_deduction_pkwtt:policyLeaveTransportDeduction}:{};
-      const transportSnapshot=policySection==="transport"?{monthly_prorata:policyTransportMonthly,distance_tiers:[{max_km:9.9999,daily_amount:10000},{max_km:20,daily_amount:15000},{max_km:null,daily_amount:20000}]}:{monthly_prorata:true,distance_tiers:[{max_km:9.9999,daily_amount:10000},{max_km:20,daily_amount:15000},{max_km:null,daily_amount:20000}]};
+      const transportSnapshot=policySection==="transport"?{monthly_enabled:policyTransportMonthly,monthly_employee_scope:transportMonthlyEmployeeType,monthly_prorata_basis:"EMPLOYEE_FIXED_20_25",daily_distance_enabled:transportDailyPolicy,distance_method:transportDistanceMethod,distance_tiers:[{min_km:0,max_km:9.9999,daily_amount:10000},{min_km:10,max_km:20,daily_amount:15000},{min_km:20.0001,max_km:null,daily_amount:20000}],no_attendance_pay:transportNoAttendanceDeduction,pkwtt_leave_reduces_transport:policyLeaveTransportDeduction,holiday_work_transport_paid:transportHolidayWorkPaid}:{monthly_prorata:true,distance_tiers:[{max_km:9.9999,daily_amount:10000},{max_km:20,daily_amount:15000},{max_km:null,daily_amount:20000}]};
       const salarySnapshot={pay_basis:salaryPolicyBasis,period_start_day:29,period_end_day:28,payment_day:5,monthly_prorata:salaryPolicyProrata};
       const notes=[policySection.toUpperCase(),policyNotes].filter(Boolean).join(" — ");
       const {error:e}=await db.from("payroll_calculation_policy_versions").insert({
@@ -722,7 +728,28 @@ export function PayrollManagement() {
         </div>
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3"><b className="text-sm">Perlakuan cuti PKWTT</b><p className="mt-1 text-xs text-slate-600">Gaji pokok tetap dibayar untuk cuti berbayar. Tunjangan transport tidak dibayar pada hari tidak hadir sesuai aturan transport.</p><label className="mt-2 flex items-center gap-2 text-xs"><input type="checkbox" checked={policyLeaveTransportDeduction} onChange={e=>setPolicyLeaveTransportDeduction(e.target.checked)}/> Tidak membayar tunjangan transport pada hari cuti PKWTT</label></div>
       </div>}
-      {policySection==="transport"&&<div className="space-y-3"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={policyTransportMonthly} onChange={e=>setPolicyTransportMonthly(e.target.checked)}/> Transport bulanan diprorata dengan dasar 20/25 hari</label><div className="rounded-xl border border-slate-200 p-3 text-sm"><b>Tarif transport berdasarkan jarak per hari</b><p className="mt-2">Kurang dari 10 km: Rp10.000</p><p>10–20 km: Rp15.000</p><p>Lebih dari 20 km: Rp20.000</p></div></div>}
+      {policySection==="transport"&&<div className="space-y-3">
+        <div className="rounded-xl border border-slate-200 p-3"><b className="text-sm">A. Jenis tunjangan transport</b><p className="mt-1 text-xs text-slate-500">Transport dapat ditetapkan per karyawan sebagai bulanan tetap atau harian berdasarkan jarak. Kedua skema tidak boleh aktif bersamaan untuk karyawan yang sama.</p>
+          <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" checked={transportDailyPolicy} onChange={e=>setTransportDailyPolicy(e.target.checked)}/> Aktifkan transport harian berdasarkan jarak</label>
+          <label className="mt-2 flex items-start gap-2 text-sm"><input type="checkbox" checked={policyTransportMonthly} onChange={e=>setPolicyTransportMonthly(e.target.checked)}/> Aktifkan transport bulanan tetap untuk karyawan tertentu</label>
+        </div>
+        <div className="rounded-xl border border-slate-200 p-3 space-y-2"><b className="text-sm">B. Transport bulanan</b>
+          <label className={fieldLabel}>Penerima transport bulanan<select className={input} value={transportMonthlyEmployeeType} onChange={e=>setTransportMonthlyEmployeeType(e.target.value as any)}><option value="SELECTED_EMPLOYEES">Hanya karyawan yang ditetapkan HRD</option><option value="ALL_MONTHLY">Seluruh karyawan bulanan</option></select></label>
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={true} readOnly/> Prorata mengikuti dasar kompensasi karyawan: 20 atau 25 hari</label>
+          <p className="text-xs text-slate-500">Contoh: Rp500.000 ÷ 20 hari = Rp25.000 per hari. Nilai transport dibayar sesuai hari yang memenuhi syarat.</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 p-3 space-y-2"><b className="text-sm">C. Transport harian berdasarkan jarak</b>
+          <label className={fieldLabel}>Dasar pengukuran jarak<select className={input} value={transportDistanceMethod} onChange={e=>setTransportDistanceMethod(e.target.value as any)}><option value="ONE_WAY">Jarak satu arah (rumah ke tempat kerja)</option><option value="ROUND_TRIP">Jarak pulang-pergi</option></select></label>
+          <div className="grid grid-cols-1 gap-2 text-sm"><div className="rounded-lg bg-slate-50 p-2">Kurang dari 10 km: <b>Rp10.000/hari</b></div><div className="rounded-lg bg-slate-50 p-2">10–20 km: <b>Rp15.000/hari</b></div><div className="rounded-lg bg-slate-50 p-2">Lebih dari 20 km: <b>Rp20.000/hari</b></div></div>
+          <p className="text-xs text-slate-500">Jarak dan skema setiap karyawan harus tercatat pada data kompensasi/penempatan. HRD perlu mengonfirmasi apakah jarak yang digunakan satu arah atau pulang-pergi.</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 p-3 space-y-2"><b className="text-sm">D. Kondisi pembayaran transport</b>
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={transportNoAttendanceDeduction} onChange={e=>setTransportNoAttendanceDeduction(e.target.checked)}/> Transport tidak dibayar pada hari tidak hadir, sakit, izin, cuti, atau OFF reguler</label>
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={policyLeaveTransportDeduction} onChange={e=>setPolicyLeaveTransportDeduction(e.target.checked)}/> Transport tidak dibayar saat cuti PKWTT</label>
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={transportHolidayWorkPaid} onChange={e=>setTransportHolidayWorkPaid(e.target.checked)}/> Transport dibayar jika karyawan benar-benar bekerja pada hari OFF/libur dan kehadirannya disetujui</label>
+        </div>
+        <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">Catatan: Transport adalah komponen terpisah dari upah lembur. Kehadiran pada hari libur tidak otomatis menggantikan kewajiban pembayaran upah lembur. Jangan menerapkan potongan ganda untuk satu hari yang sama.</div>
+      </div>}
       {policySection==="overtime"&&<div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Tarif per jam dan faktor pengali hari kerja/libur belum disahkan. Form ini belum mengaktifkan perhitungan lembur otomatis.</div>}
       {policySection==="bpjs"&&<div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Atur BPJS per karyawan pada tab Potongan BPJS. Dasar upah, tarif, dan kepesertaan perlu diverifikasi sebelum kalkulasi otomatis diaktifkan.</div>}
       {policySection==="tax"&&<div className="rounded-xl border border-slate-200 p-3"><b>PPh 21: ditunda</b><p className="mt-1 text-xs text-slate-500">Sesuai keputusan perusahaan, pajak belum dihitung otomatis pada tahap ini.</p></div>}
