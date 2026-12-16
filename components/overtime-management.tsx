@@ -62,11 +62,15 @@ export function OvertimeManagement() {
       if (employeeResult.error) throw employeeResult.error;
       setRows((overtime.data || []) as unknown as Overtime[]);
       setEmployees((employeeResult.data || []) as Employee[]);
-      const {data:attendanceData,error:attendanceError}=await db.from("attendance_records").select("id,employee_id,attendance_date,check_in,check_out,verification_status,status,employee:employees(npk,full_name),schedule:work_schedules(shifts:shifts(shift_code,start_time,end_time,is_overnight))").eq("verification_status","VERIFIED").not("check_out","is",null).order("attendance_date",{ascending:false}).limit(1500);
-      if(attendanceError)throw attendanceError;
       const savedSourceIds=new Set(((overtime.data||[]) as any[]).map(x=>x.source_attendance_id).filter(Boolean));
-      const eligible=((attendanceData||[]) as any[]).filter(row=>row.status==="PRESENT"||row.status==="LATE").filter(row=>row.check_in&&row.check_out).filter(row=>!savedSourceIds.has(row.id)).map(row=>({...row,employee:Array.isArray(row.employee)?row.employee[0]||null:row.employee||null,schedule:Array.isArray(row.schedule)?row.schedule[0]||null:row.schedule||null,shift:(()=>{const sc=Array.isArray(row.schedule)?row.schedule[0]:row.schedule;const sh=sc?.shifts;return Array.isArray(sh)?sh[0]||null:sh||null;})()}));
-      setCandidates(eligible.map(row=>({...row,shift:row.shift||null})));
+      const [{data:attendanceData,error:attendanceError},{data:scheduleData,error:scheduleError}]=await Promise.all([
+        db.from("attendance_records").select("id,employee_id,attendance_date,check_in,check_out,verification_status,status,employee:employees(npk,full_name)").eq("verification_status","VERIFIED").not("check_out","is",null).order("attendance_date",{ascending:false}).limit(1500),
+        db.from("work_schedules").select("employee_id,work_date,shifts:shifts(shift_code,start_time,end_time,is_overnight)").gte("work_date","2000-01-01")
+      ]);
+      if(attendanceError)throw attendanceError;if(scheduleError)throw scheduleError;
+      const shiftByEmployeeDate=new Map((scheduleData||[]).map((row:any)=>{const sh=Array.isArray(row.shifts)?row.shifts[0]||null:row.shifts||null;return [row.employee_id+"|"+row.work_date,sh];}));
+      const eligible=((attendanceData||[]) as any[]).filter(row=>row.status==="PRESENT"||row.status==="LATE").filter(row=>row.check_in&&row.check_out).filter(row=>!savedSourceIds.has(row.id)).map(row=>({...row,employee:Array.isArray(row.employee)?row.employee[0]||null:row.employee||null,shift:shiftByEmployeeDate.get(row.employee_id+"|"+row.attendance_date)||null})).filter(row=>row.shift?.end_time);
+      setCandidates(eligible);
     } catch (e) { setError(errText(e)); setRows([]); }
     finally { setLoading(false); }
   }
@@ -87,19 +91,22 @@ export function OvertimeManagement() {
 
   const candidateDuration=(row:AttendanceCandidate)=>{
     if(!row.check_out||!row.shift?.end_time)return 0;
-    const end=new Date(row.check_out).getTime();
+    const actualEnd=new Date(row.check_out);
     const [hh,mm]=String(row.shift.end_time).slice(0,5).split(":").map(Number);
-    const scheduled=new Date(row.attendance_date+"T00:00:00");
-    scheduled.setHours(hh,mm,0,0);
-    if(row.shift.is_overnight&&hh===0)scheduled.setDate(scheduled.getDate()+1);
-    return Math.max(0,Math.floor((end-scheduled.getTime())/60000));
+    const scheduledEnd=new Date(row.attendance_date+"T00:00:00");
+    scheduledEnd.setHours(hh,mm,0,0);
+    if(row.shift.is_overnight&&hh===0)scheduledEnd.setDate(scheduledEnd.getDate()+1);
+    return Math.max(0,Math.floor((actualEnd.getTime()-scheduledEnd.getTime())/60000));
   };
   async function submitCandidate(row:AttendanceCandidate){
     const suggested=candidateDuration(row);
     const minutesValue=Number(candidateMinutes[row.id]??String(suggested));
     if(!Number.isInteger(minutesValue)||minutesValue<=0){setError("Durasi lembur yang diajukan harus lebih dari 0 menit.");return;}
-    const start=row.shift?.end_time?new Date(row.attendance_date+"T"+row.shift.end_time.slice(0,5)+":00"):new Date(row.check_in!);
-    const startAt=new Date(start);
+    const [endHour,endMinute]=String(row.shift!.end_time).slice(0,5).split(":").map(Number);
+    const scheduledStart=new Date(row.attendance_date+"T00:00:00");
+    scheduledStart.setHours(endHour,endMinute,0,0);
+    if(row.shift!.is_overnight&&endHour===0)scheduledStart.setDate(scheduledStart.getDate()+1);
+    const startAt=scheduledStart;
     const endAt=new Date(row.check_out!);
     if(endAt<=startAt){setError("Jam pulang aktual tidak melewati jam akhir jadwal.");return;}
     setBusy(row.id);setError("");setNotice("");
