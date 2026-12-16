@@ -137,6 +137,24 @@ export function PayrollManagement() {
   const [bpjsHealthMethod,setBpjsHealthMethod]=useState<"FIXED"|"PERCENTAGE">("FIXED");
   const [bpjsEmploymentMethod,setBpjsEmploymentMethod]=useState<"FIXED"|"PERCENTAGE">("FIXED");
   const [bpjsEffectiveFrom,setBpjsEffectiveFrom]=useState(today());
+  const [bpjsHealthEmployerRate,setBpjsHealthEmployerRate]=useState("4");
+  const [bpjsHealthEmployeeRate,setBpjsHealthEmployeeRate]=useState("1");
+  const [bpjsHealthWageBase,setBpjsHealthWageBase]=useState<"BASIC_PLUS_FIXED"|"BASIC_ONLY">("BASIC_PLUS_FIXED");
+  const [bpjsHealthWageCap,setBpjsHealthWageCap]=useState("12000000");
+  const [bpjsJhtEmployerRate,setBpjsJhtEmployerRate]=useState("3.7");
+  const [bpjsJhtEmployeeRate,setBpjsJhtEmployeeRate]=useState("2");
+  const [bpjsJpEmployerRate,setBpjsJpEmployerRate]=useState("2");
+  const [bpjsJpEmployeeRate,setBpjsJpEmployeeRate]=useState("1");
+  const [bpjsJkkEmployerRate,setBpjsJkkEmployerRate]=useState("0.24");
+  const [bpjsJkmEmployerRate,setBpjsJkmEmployerRate]=useState("0.3");
+  const [bpjsJpWageCap,setBpjsJpWageCap]=useState("10547400");
+  const [bpjsJkkRiskClass,setBpjsJkkRiskClass]=useState<"I"|"II"|"III"|"IV"|"V">("I");
+  const [bpjsJhtEnabled,setBpjsJhtEnabled]=useState(true);
+  const [bpjsJpEnabled,setBpjsJpEnabled]=useState(true);
+  const [bpjsJkkEnabled,setBpjsJkkEnabled]=useState(true);
+  const [bpjsJkmEnabled,setBpjsJkmEnabled]=useState(true);
+  const [bpjsHealthEnabledCompany,setBpjsHealthEnabledCompany]=useState(true);
+
   const [previewOpen,setPreviewOpen]=useState(false);
   const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{name:string;type:string;method:string;amount:number;note:string}>;offDays:number;paidSkdDays:number;workAccidentDays:number;unpaidSkdDays:number;basePay:number|null;fixedEarnings:number;fixedDeductions:number;grossKnown:number|null;deductionKnown:number;netKnown:number|null;issues:string[]}>>([]);
   const [previewLoading,setPreviewLoading]=useState(false);
@@ -288,6 +306,7 @@ export function PayrollManagement() {
       const version=policyVersions.reduce((n,v)=>Math.max(n,Number(v.version||0)),0)+1;
       const absenceSnapshot=policySection==="absence"?policyAbsence:policySection==="leave"?{leave_rules:policyLeaveRules,transport_deduction_pkwtt:policyLeaveTransportDeduction}:{};
       const transportSnapshot=policySection==="transport"?{monthly_enabled:policyTransportMonthly,monthly_employee_scope:transportMonthlyEmployeeType,monthly_prorata_basis:"EMPLOYEE_FIXED_20_25",daily_distance_enabled:transportDailyPolicy,distance_method:transportDistanceMethod,distance_tiers:[{min_km:0,max_km:9.9999,daily_amount:10000},{min_km:10,max_km:20,daily_amount:15000},{min_km:20.0001,max_km:null,daily_amount:20000}],no_attendance_pay:transportNoAttendanceDeduction,pkwtt_leave_reduces_transport:policyLeaveTransportDeduction,holiday_work_transport_paid:transportHolidayWorkPaid}:{monthly_prorata:true,distance_tiers:[{max_km:9.9999,daily_amount:10000},{max_km:20,daily_amount:15000},{max_km:null,daily_amount:20000}]};
+      const bpjsSnapshot=policySection==="bpjs"?{health:{enabled:bpjsHealthEnabledCompany,wage_base:bpjsHealthWageBase,employer_rate:Number(bpjsHealthEmployerRate),employee_rate:Number(bpjsHealthEmployeeRate),monthly_wage_cap:Number(bpjsHealthWageCap)},employment:{jht:{enabled:bpjsJhtEnabled,employer_rate:Number(bpjsJhtEmployerRate),employee_rate:Number(bpjsJhtEmployeeRate)},jp:{enabled:bpjsJpEnabled,employer_rate:Number(bpjsJpEmployerRate),employee_rate:Number(bpjsJpEmployeeRate),monthly_wage_cap:Number(bpjsJpWageCap)},jkk:{enabled:bpjsJkkEnabled,risk_class:bpjsJkkRiskClass,employer_rate:Number(bpjsJkkEmployerRate)},jkm:{enabled:bpjsJkmEnabled,employer_rate:Number(bpjsJkmEmployerRate)}}}:{status:"NOT_CONFIGURED"};
       const salarySnapshot={pay_basis:salaryPolicyBasis,period_start_day:29,period_end_day:28,payment_day:5,monthly_prorata:salaryPolicyProrata};
       const notes=[policySection.toUpperCase(),policyNotes].filter(Boolean).join(" — ");
       const {error:e}=await db.from("payroll_calculation_policy_versions").insert({
@@ -303,6 +322,7 @@ export function PayrollManagement() {
         pph21_mode:"EXCLUDED",
         policy_section:policySection,
         salary_settings:salarySnapshot,
+        bpjs_settings:bpjsSnapshot,
         status:"DRAFT",
         version,
         notes:notes||null,
@@ -805,7 +825,17 @@ export function PayrollManagement() {
           <b>Catatan kepatuhan:</b> Rumus 1,2 kali di atas adalah rumus internal yang Anda berikan. Ketentuan lembur di Indonesia membedakan pengali jam pertama, jam berikutnya, hari kerja, dan hari istirahat/libur. Karena itu, rumus 1,2 belum boleh dipakai sebagai satu-satunya rumus pembayaran lembur sebelum diverifikasi dan aturan faktor legal per hari/jam ditetapkan.
         </div>
       </div>}
-      {policySection==="bpjs"&&<div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Atur BPJS per karyawan pada tab Potongan BPJS. Dasar upah, tarif, dan kepesertaan perlu diverifikasi sebelum kalkulasi otomatis diaktifkan.</div>}
+      {policySection==="bpjs"&&<div className="space-y-3">
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900"><b>Draft kebijakan BPJS.</b> Tarif dan batas upah merupakan konfigurasi awal; validasi dengan ketentuan resmi dan data kepesertaan sebelum disetujui. Peserta aktual tetap ditetapkan per karyawan pada tab Potongan BPJS.</div>
+        <div className="rounded-xl border border-slate-200 p-3 space-y-2"><b className="text-sm">1. BPJS Kesehatan</b><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={bpjsHealthEnabledCompany} onChange={e=>setBpjsHealthEnabledCompany(e.target.checked)}/> Program aktif</label><label className={fieldLabel}>Dasar upah<select className={input} value={bpjsHealthWageBase} onChange={e=>setBpjsHealthWageBase(e.target.value as any)}><option value="BASIC_PLUS_FIXED">Gaji pokok + tunjangan tetap</option><option value="BASIC_ONLY">Gaji pokok saja</option></select></label><div className="grid gap-2 sm:grid-cols-2"><label className={fieldLabel}>Porsi perusahaan (%)<input type="number" min="0" max="100" step="0.01" className={input} value={bpjsHealthEmployerRate} onChange={e=>setBpjsHealthEmployerRate(e.target.value)}/></label><label className={fieldLabel}>Porsi karyawan (%)<input type="number" min="0" max="100" step="0.01" className={input} value={bpjsHealthEmployeeRate} onChange={e=>setBpjsHealthEmployeeRate(e.target.value)}/></label></div><label className={fieldLabel}>Batas upah bulanan (Rp)<input type="number" min="0" className={input} value={bpjsHealthWageCap} onChange={e=>setBpjsHealthWageCap(e.target.value)}/></label></div>
+        <div className="rounded-xl border border-slate-200 p-3 space-y-3"><b className="text-sm">2. BPJS Ketenagakerjaan</b>
+          <div className="rounded-lg bg-slate-50 p-3 space-y-2"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={bpjsJhtEnabled} onChange={e=>setBpjsJhtEnabled(e.target.checked)}/> JHT</label><div className="grid gap-2 sm:grid-cols-2"><label className={fieldLabel}>Perusahaan (%)<input type="number" min="0" max="100" step="0.01" className={input} value={bpjsJhtEmployerRate} onChange={e=>setBpjsJhtEmployerRate(e.target.value)}/></label><label className={fieldLabel}>Karyawan (%)<input type="number" min="0" max="100" step="0.01" className={input} value={bpjsJhtEmployeeRate} onChange={e=>setBpjsJhtEmployeeRate(e.target.value)}/></label></div></div>
+          <div className="rounded-lg bg-slate-50 p-3 space-y-2"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={bpjsJpEnabled} onChange={e=>setBpjsJpEnabled(e.target.checked)}/> JP</label><div className="grid gap-2 sm:grid-cols-2"><label className={fieldLabel}>Perusahaan (%)<input type="number" min="0" max="100" step="0.01" className={input} value={bpjsJpEmployerRate} onChange={e=>setBpjsJpEmployerRate(e.target.value)}/></label><label className={fieldLabel}>Karyawan (%)<input type="number" min="0" max="100" step="0.01" className={input} value={bpjsJpEmployeeRate} onChange={e=>setBpjsJpEmployeeRate(e.target.value)}/></label></div><label className={fieldLabel}>Batas upah JP (Rp/bulan)<input type="number" min="0" className={input} value={bpjsJpWageCap} onChange={e=>setBpjsJpWageCap(e.target.value)}/></label></div>
+          <div className="rounded-lg bg-slate-50 p-3 space-y-2"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={bpjsJkkEnabled} onChange={e=>setBpjsJkkEnabled(e.target.checked)}/> JKK</label><label className={fieldLabel}>Kelas risiko<select className={input} value={bpjsJkkRiskClass} onChange={e=>setBpjsJkkRiskClass(e.target.value as any)}><option value="I">I – Sangat rendah</option><option value="II">II – Rendah</option><option value="III">III – Sedang</option><option value="IV">IV – Tinggi</option><option value="V">V – Sangat tinggi</option></select></label><label className={fieldLabel}>Tarif perusahaan (%)<input type="number" min="0" max="100" step="0.01" className={input} value={bpjsJkkEmployerRate} onChange={e=>setBpjsJkkEmployerRate(e.target.value)}/></label></div>
+          <div className="rounded-lg bg-slate-50 p-3 space-y-2"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={bpjsJkmEnabled} onChange={e=>setBpjsJkmEnabled(e.target.checked)}/> JKM</label><label className={fieldLabel}>Tarif perusahaan (%)<input type="number" min="0" max="100" step="0.01" className={input} value={bpjsJkmEmployerRate} onChange={e=>setBpjsJkmEmployerRate(e.target.value)}/></label></div>
+        </div>
+        <div className="rounded-xl border border-slate-200 p-3"><b className="text-sm">3. Penerapan peserta</b><p className="mt-1 text-xs text-slate-500">Potongan aktual ditetapkan per karyawan. Porsi perusahaan dicatat sebagai beban perusahaan, bukan potongan gaji bersih.</p></div>
+      </div>}
       {policySection==="tax"&&<div className="rounded-xl border border-slate-200 p-3"><b>PPh 21: ditunda</b><p className="mt-1 text-xs text-slate-500">Sesuai keputusan perusahaan, pajak belum dihitung otomatis pada tahap ini.</p></div>}
       <label className={fieldLabel}>Catatan perubahan<textarea className={input} rows={2} value={policyNotes} onChange={e=>setPolicyNotes(e.target.value)} placeholder="Alasan perubahan atau nomor keputusan"/></label>
       <div className="flex justify-end gap-2"><button type="button" onClick={()=>setPolicyEditOpen(false)} className="h-9 rounded-lg border px-3 text-xs">Batal</button><button type="button" onClick={()=>void savePolicyDraft()} disabled={saving} className="h-9 rounded-lg bg-[#176044] px-3 text-xs font-semibold text-white disabled:opacity-40">{saving?"Menyimpan...":"Simpan Draft Kategori"}</button></div>
