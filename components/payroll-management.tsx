@@ -801,7 +801,6 @@ export function PayrollManagement() {
           </div>)}</div>
           <button type="button" className="rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800" onClick={()=>setOvertimeExcludedPeople(list=>[...list,{name:"",position:""}])}>+ Tambah</button>
         </div>
-        </div>
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
           <b>Catatan kepatuhan:</b> Rumus 1,2 kali di atas adalah rumus internal yang Anda berikan. Ketentuan lembur di Indonesia membedakan pengali jam pertama, jam berikutnya, hari kerja, dan hari istirahat/libur. Karena itu, rumus 1,2 belum boleh dipakai sebagai satu-satunya rumus pembayaran lembur sebelum diverifikasi dan aturan faktor legal per hari/jam ditetapkan.
         </div>
