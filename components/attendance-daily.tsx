@@ -96,7 +96,7 @@ export function AttendanceDaily(){
   const count=(s:AttendanceStatus)=>rows.filter(r=>r.status===s).length;
   const verified=rows.filter(r=>r.verification_status==="VERIFIED"||r.verification_status==="LOCKED").length;
   const plantDecisionMap=useMemo(()=>new Map(decisionRows.map(x=>[x.employee_id+"|"+x.work_date,x])),[decisionRows]);
-  const plantOneEmployees=employees.filter(e=>String(e.placement||"").trim().toLowerCase().replace(/\\s+/g," ").includes("plant 1"));
+  const plantOneEmployees=employees.filter(e=>String(e.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1"));
   const isPlantOneEmployee=(e:Employee|undefined)=>Boolean(e&&String(e.placement||"").trim().toLowerCase().replace(/\\s+/g," ").includes("plant 1"));
   const plantOneMissing=useMemo(()=>{
     const days:string[]=[];const d=new Date(dateFrom+"T00:00:00");const end=new Date(dateTo+"T00:00:00");
@@ -194,7 +194,7 @@ export function AttendanceDaily(){
         if(offset+pageSize>=100000)throw new Error("Lebih dari 100.000 log ditemukan. Pecah rentang tanggal menjadi beberapa proses.");
       }
       const {data:empData,error:empError}=await db.from("employees")
-        .select("id,npk,full_name,position_id").eq("employment_status","ACTIVE");
+        .select("id,npk,full_name,position_id,placement").eq("employment_status","ACTIVE");
       if(empError)throw empError;
       const [{data:posData,error:posError},{data:groupRuleData,error:groupRuleError}]=await Promise.all([
         db.from("positions").select("id,workdays_per_week,effective_minutes_per_day,saturday_effective_minutes,break_minutes,short_break_minutes,default_employment_type,employee_group"),
@@ -204,7 +204,7 @@ export function AttendanceDaily(){
       if(groupRuleError)throw new Error("Aturan kerja kelompok belum tersedia. Detail: "+groupRuleError.message);
       const groupRules=new Map((groupRuleData||[]).map((rule:{employee_group:string;workdays_per_week:number;effective_minutes_per_day:number;saturday_effective_minutes:number;break_minutes:number;short_break_minutes:number})=>[rule.employee_group,rule]));
       const positionsMap=new Map((posData||[]).map((p:{id:string;employee_group:string;workdays_per_week:number;saturday_effective_minutes:number;effective_minutes_per_day:number;break_minutes:number;short_break_minutes:number})=>[p.id,p]));
-      const empMap=new Map((empData||[]).map((e:{id:string;npk:string;full_name:string;position_id:string|null})=>{
+      const empMap=new Map((empData||[]).filter((e:any)=>!String(e.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1")).map((e:{id:string;npk:string;full_name:string;position_id:string|null;placement?:string|null})=>{
         const position=e.position_id?positionsMap.get(e.position_id):undefined;
         const groupRule=position?groupRules.get(position.employee_group):undefined;
         const fallback=position?.employee_group==="OPERATOR"||position?.employee_group==="LEADER";
