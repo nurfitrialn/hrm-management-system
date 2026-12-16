@@ -33,11 +33,12 @@ export function PayrollAnalysis(){
    if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Akses laporan payroll hanya untuk Super Admin dan HRD.");
    const [p,r]=await Promise.all([
     db.from("payroll_periods").select("id,period_code,period_label,start_date,end_date,payment_date,status").order("start_date",{ascending:false}).limit(200),
-    db.from("payroll_runs").select("id,payroll_period_id,run_number,status,processed_at,approved_at").order("run_number",{ascending:false}).limit(500)
+    db.from("payroll_runs").select("id,payroll_period_id,run_number,status,processed_at,approved_at").order("run_number",{ascending:false}).limit(500),
+    db.from("overtime_records").select("employee_id,work_date,approved_minutes,status").in("status",["APPROVED","PAID"]).order("work_date",{ascending:false}).limit(30000)
    ]);
-   if(p.error)throw new Error("Tidak dapat membaca payroll_periods: "+p.error.message);if(r.error)throw new Error("Tidak dapat membaca payroll_runs: "+r.error.message);
+   if(p.error)throw new Error("Tidak dapat membaca payroll_periods: "+p.error.message);if(r.error)throw new Error("Tidak dapat membaca payroll_runs: "+r.error.message);if(ot.error)throw new Error("Tidak dapat membaca data lembur: "+ot.error.message);
    const periodRows=(p.data||[]) as Period[],runRows=(r.data||[]) as Run[];
-   setPeriods(periodRows);setRuns(runRows);
+   setPeriods(periodRows);setRuns(runRows);setOvertimeRows((ot.data||[]) as OvertimeSummary[]);
    const runIds=runRows.map(x=>x.id);
    if(runIds.length){
     const [d,li]=await Promise.all([
@@ -48,7 +49,7 @@ export function PayrollAnalysis(){
     setDetails((d.data||[]) as unknown as Detail[]);setLineItems((li.data||[]) as LineItem[]);
    }else{setDetails([]);setLineItems([]);}
    if(selectedPeriod!=="ALL"&&!periodRows.some(x=>x.id===selectedPeriod))setSelectedPeriod("ALL");
-  }catch(e){setError(e instanceof Error?e.message:"Laporan payroll gagal dimuat.");setPeriods([]);setRuns([]);setDetails([]);setLineItems([]);}
+  }catch(e){setError(e instanceof Error?e.message:"Laporan payroll gagal dimuat.");setPeriods([]);setRuns([]);setDetails([]);setLineItems([]);setOvertimeRows([]);}
   finally{setLoading(false);}
  }
  useEffect(()=>{void load();},[]);
@@ -64,12 +65,13 @@ export function PayrollAnalysis(){
  const totalNet=filtered.reduce((s,d)=>s+Number(d.net_pay||0),0);
  const totalOvertime=filtered.reduce((s,d)=>s+Number(d.overtime_amount||0),0);
  const periodRows=periods.filter(p=>selectedPeriod==="ALL"||p.id===selectedPeriod);
+ const approvedOvertimeMinutes=overtimeRows.filter(o=>filtered.some(d=>d.employee_id===o.employee_id)&&periodRows.some(p=>o.work_date>=p.start_date&&o.work_date<=p.end_date)).reduce((sum,o)=>sum+Number(o.approved_minutes||0),0);
  const noCalculated=filtered.length===0;
  function exportCsv(){
-  const head=["Kode Periode","Tanggal Mulai","Tanggal Akhir","Tanggal Pembayaran","Status Periode","NPK","Nama","Departemen","Jabatan","Jenis Gaji","Hari Dibayar","Cuti Dibayar","Sakit Dibayar","Nominal Lembur","Total Penghasilan","Total Potongan","Gaji Bersih","Status Run"];
+  const head=["Kode Periode","Tanggal Mulai","Tanggal Akhir","Tanggal Pembayaran","Status Periode","NPK","Nama","Departemen","Jabatan","Jenis Gaji","Hari Dibayar","Cuti Dibayar","Sakit Dibayar","Nominal Lembur","Total Penghasilan","Total Potongan","Gaji Bersih","Status Run","Durasi Lembur Disetujui (menit)"];
   const runMap=new Map(runs.map(r=>[r.id,r]));
   const periodMap=new Map(periods.map(p=>[p.id,p]));
-  const body=filtered.map(d=>{const run=runMap.get(d.payroll_run_id)!;const p=periodMap.get(run.payroll_period_id);return [p?.period_code||"",p?.start_date||"",p?.end_date||"",p?.payment_date||"",statusLabel[p?.status||""]||p?.status||"",d.employee?.npk||"",d.employee?.full_name||"",d.employee?.departments?.name||"",d.employee?.positions?.name||"",d.pay_type_snapshot,d.payable_days,d.approved_paid_leave_days,d.sick_paid_days,d.overtime_amount,d.total_earnings,d.total_deductions,d.net_pay,statusLabel[run.status]||run.status];});
+  const body=filtered.map(d=>{const run=runMap.get(d.payroll_run_id)!;const p=periodMap.get(run.payroll_period_id);return [p?.period_code||"",p?.start_date||"",p?.end_date||"",p?.payment_date||"",statusLabel[p?.status||""]||p?.status||"",d.employee?.npk||"",d.employee?.full_name||"",d.employee?.departments?.name||"",d.employee?.positions?.name||"",d.pay_type_snapshot,d.payable_days,d.approved_paid_leave_days,d.sick_paid_days,d.overtime_amount,d.total_earnings,d.total_deductions,d.net_pay,statusLabel[run.status]||run.status,overtimeRows.filter(o=>o.employee_id===d.employee_id&&!!p&&o.work_date>=p.start_date&&o.work_date<=p.end_date).reduce((sum,o)=>sum+Number(o.approved_minutes||0),0)];});
   const csv="\uFEFF"+[head,...body].map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
   const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="laporan-payroll.csv";a.click();URL.revokeObjectURL(url);
  }
