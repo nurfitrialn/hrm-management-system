@@ -292,27 +292,33 @@ export function PayrollManagement() {
     try{
       const XLSX=require("xlsx");const wb=XLSX.read(await file.arrayBuffer(),{type:"array"});
       const data=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""}) as Record<string,unknown>[];
+      const latestByEmployee=new Map<string,{date:string;amount:number;payType:"DAILY"|"MONTHLY"}>();
+      employees.forEach(employee=>{
+        const latest=compensations.filter(c=>c.employee_id===employee.id).sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0];
+        if(latest)latestByEmployee.set(employee.id,{date:latest.effective_from,amount:Number(latest.pay_type==="DAILY"?latest.daily_rate:latest.monthly_salary||0),payType:latest.pay_type});
+      });
       const seen=new Set<string>();
       const preview=data.map(row=>{
         const npk=String(row.NPK||row.npk||"").trim();
         const employee=employees.find(e=>e.npk.toLowerCase()===npk.toLowerCase())||null;
         const typeRaw=String(row.JENIS_GAJI||row.jenis_gaji||"MONTHLY").trim().toUpperCase();
         const payTypeValue=typeRaw==="DAILY"||typeRaw==="HARIAN"?"DAILY":"MONTHLY";
-        const amount=Number(row.NOMINAL_BARU||row.nominal_baru||0);
+        const amount=Number(String(row.NOMINAL_BARU||row.nominal_baru||"").replace(/[^0-9.-]/g,""));
         const rawDate=row.BERLAKU_MULAI||row.berlaku_mulai||"";
         const effectiveDate=typeof rawDate==="number"?new Date(Date.UTC(1899,11,30)+rawDate*86400000).toISOString().slice(0,10):String(rawDate).slice(0,10);
         const key=npk.toLowerCase()+"|"+effectiveDate;
         let rowError="";
+        const latest=employee?latestByEmployee.get(employee.id):undefined;
         if(!npk)rowError="NPK kosong";
         else if(!employee)rowError="NPK tidak ditemukan";
         else if(seen.has(key))rowError="NPK dan tanggal efektif duplikat";
         else if(!Number.isFinite(amount)||amount<=0)rowError="Nominal tidak valid";
         else if(!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate))rowError="Tanggal wajib YYYY-MM-DD";
-        else if(employee&&!compensations.some(c=>c.employee_id===employee.id&&!c.effective_to))rowError="Belum memiliki gaji awal";
-        else if(employee&&compensations.some(c=>c.employee_id===employee.id&&c.pay_type!==payTypeValue&&!c.effective_to))rowError="Jenis gaji berbeda dari data aktif";
-        else if(employee&&compensations.some(c=>c.employee_id===employee.id&&c.effective_from===effectiveDate))rowError="Tanggal efektif sudah digunakan";
-        else if(employee){const active=compensations.find(c=>c.employee_id===employee.id&&!c.effective_to);const old=Number(active?.pay_type==="DAILY"?active.daily_rate:active?.monthly_salary||0);if(amount<=old)rowError="Nominal baru tidak lebih tinggi";}
-        if(!rowError)seen.add(key);
+        else if(!latest)rowError="Belum memiliki gaji awal";
+        else if(payTypeValue!==latest.payType)rowError="Jenis gaji berbeda dari data terakhir";
+        else if(effectiveDate<=latest.date)rowError="Tanggal efektif harus setelah riwayat gaji terakhir";
+        else if(amount<=latest.amount)rowError="Nominal baru tidak lebih tinggi";
+        if(!rowError&&employee){seen.add(key);latestByEmployee.set(employee.id,{date:effectiveDate,amount,payType:payTypeValue});}
         return {npk,employeeId:employee?.id||null,payType:payTypeValue,amount,effectiveFrom:effectiveDate,reason:String(row.ALASAN||row.alasan||"").trim(),error:rowError};
       });
       setRaisePreview(preview);setRaiseImportOpen(true);setError("");
