@@ -148,40 +148,25 @@ export function FingerprintImport(){
   const seen=new Set<string>();
   return rows.map(r=>{
    const timestamp=parseJam(r.jam,workDate);
-   const day=(timestamp||new Date().toISOString()).slice(0,10);
-   const mapped=machineMappings.filter(m=>m.device_user_id.trim()===r.deviceId.trim()&&m.effective_from<=day&&(!m.effective_to||m.effective_to>=day));
-   const mappedEmployee=mapped.length===1?employees.find(e=>e.id===mapped[0].employee_id):undefined;
    const sourceName=exactName(r.name);
-   const fullCandidates=employees.filter(e=>exactName(e.full_name)===sourceName);
-   const deptCandidates=fullCandidates.filter(e=>norm(e.departments?.name||"")===norm(r.department));
-   let person:Employee|undefined;let status:RowStatus="UNMATCHED";
-   let reason="Nama dari file tidak sama persis dengan Master Data dan No.ID mesin belum dipetakan. HRD perlu memeriksa manual.";
-   if(mapped.length>1){status="REVIEW";reason="No.ID mesin memiliki lebih dari satu pemetaan yang berlaku pada tanggal scan.";}
-   else if(mapped.length===1&&!mappedEmployee){status="REVIEW";reason="Pemetaan No.ID mesin menunjuk ke karyawan yang tidak tersedia/aktif.";}
-   else if(mappedEmployee){
-    const nameMatches=exactName(mappedEmployee.full_name)===sourceName;
-    const departmentMatches=norm(mappedEmployee.departments?.name||"")===norm(r.department);
-    if(nameMatches&&departmentMatches){person=mappedEmployee;status="MATCHED";reason="Nama dan departemen sama persis dengan Master Data serta No.ID sesuai pemetaan HRD ("+mappedEmployee.npk+").";}
-    else {status="REVIEW";reason=!nameMatches?"Nama dari file berbeda dari karyawan pada pemetaan No.ID mesin ("+mappedEmployee.full_name+"). Konfirmasi HRD sebelum disimpan.":"Nama sama, tetapi departemen file berbeda dari departemen karyawan hasil pemetaan. Periksa manual.";}
-   }else if(fullCandidates.length===1&&deptCandidates.length===1){
-    status="REVIEW";reason="Nama dan departemen sama, tetapi No.ID mesin belum dipetakan. Konfirmasi manual atau buat Pemetaan ID Mesin.";
-   }else if(fullCandidates.length>1){
-    status="REVIEW";reason="Nama sama ditemukan pada lebih dari satu karyawan. Pilih karyawan yang benar.";
-   }else if(fullCandidates.length===1){
-    status="REVIEW";reason="Nama sama, tetapi departemen pada file berbeda dari Master Data. Periksa penempatan karyawan.";
-   }else{
-    const possible=employees.filter(e=>{
-     const a=sourceName.split(" ").filter(Boolean),b=exactName(e.full_name).split(" ").filter(Boolean);
-     return a.length>0&&b.length>0&&(a.every(t=>b.includes(t))||b.every(t=>a.includes(t)));
-    });
-    if(possible.length){status="REVIEW";reason="Nama hanya mirip, bukan cocok persis. Kandidat: "+possible.slice(0,3).map(e=>e.full_name).join(", ")+". Wajib diperiksa manual.";}
+   const candidates=employees.filter(e=>exactName(e.full_name)===sourceName);
+   let person:Employee|undefined;
+   let status:RowStatus="UNMATCHED";
+   let reason="Nama dari file tidak ditemukan sama persis pada Master Data Karyawan.";
+   if(candidates.length===1){
+    person=candidates[0];
+    status="MATCHED";
+    reason="Nama sama persis dengan Master Data Karyawan.";
+   }else if(candidates.length>1){
+    status="REVIEW";
+    reason="Nama sama ditemukan pada lebih dari satu karyawan. HRD harus memilih karyawan yang benar.";
    }
    if(!timestamp){status="REVIEW";reason="Format Tgl/Waktu tidak valid.";}
    else if(r.direction==="UNKNOWN"){status="REVIEW";reason="Status scan tidak dikenali. Validasi kode Masuk/Keluar terlebih dahulu.";}
-   const key=(person?.npk||"")+"|"+(timestamp||"");
+   const key=(person?.id||"")+"|"+(timestamp||"");
    const duplicate=!!person&&seen.has(key);
    if(person&&key)seen.add(key);
-   if(duplicate){status="REVIEW";reason="Duplikat pada file yang sedang diunggah.";}
+   if(duplicate){status="REVIEW";reason="Duplikat scan untuk karyawan dan waktu yang sama pada file ini.";}
    return {...r,signature:r.department+"|"+r.name+"|"+r.deviceId+"|"+r.jam+"|"+r.statusText,scanAt:timestamp,employeeId:person?.id||null,npk:person?.npk||null,employeeName:person?.full_name||null,status,reason,duplicate};
   });
  }
@@ -220,14 +205,9 @@ export function FingerprintImport(){
    if(r.sourceLine!==line)return r;
    if(!emp)return {...r,employeeId:null,npk:null,employeeName:null,status:"UNMATCHED",reason:"Belum dicocokkan.",duplicate:false};
    const exact=exactName(emp.full_name)===exactName(r.name);
-   const deptSame=norm(emp.departments?.name||"")===norm(r.department);
-   const scanDay=(r.scanAt||new Date().toISOString()).slice(0,10);
-   const mappings=machineMappings.filter(m=>m.device_user_id.trim()===r.deviceId.trim()&&m.effective_from<=scanDay&&(!m.effective_to||m.effective_to>=scanDay));
-   const mappedToOther=mappings.length===1&&mappings[0].employee_id!==emp.id;
    const duplicate=old.some(other=>other.sourceLine!==line&&other.employeeId===emp.id&&other.scanAt===r.scanAt);
-   // Manual selection must never bypass source name/department identity checks.
-   const canMatch=exact&&deptSame&&!mappedToOther&&mappings.length<=1&&!!r.scanAt&&r.direction!=="UNKNOWN"&&!duplicate;
-   const reason=canMatch?"Dikonfirmasi manual HRD: nama dan departemen sama persis serta No.ID tidak bertentangan dengan pemetaan.":!exact?"Nama dari file ("+r.name+") berbeda dari nama karyawan pilihan ("+emp.full_name+"). Tidak dapat ditandai Cocok.":!deptSame?"Departemen file berbeda dari departemen karyawan pilihan. Periksa penempatan.":mappedToOther?"No.ID mesin sudah dipetakan ke karyawan lain. Periksa Pemetaan ID Mesin.":mappings.length>1?"No.ID mesin memiliki lebih dari satu pemetaan aktif.":duplicate?"Kandidat memiliki log scan duplikat pada waktu yang sama.":!r.scanAt?"Waktu scan tidak valid.":r.direction==="UNKNOWN"?"Status scan tidak dikenali.":"Data memerlukan pemeriksaan.";
+   const canMatch=exact&&!!r.scanAt&&r.direction!=="UNKNOWN"&&!duplicate;
+   const reason=canMatch?"Nama sama persis dengan Master Data Karyawan dan dikonfirmasi manual HRD.":!exact?"Nama dari file ("+r.name+") berbeda dari nama karyawan pilihan ("+emp.full_name+"). Tidak dapat ditandai Cocok.":duplicate?"Duplikat scan untuk karyawan dan waktu yang sama.":!r.scanAt?"Waktu scan tidak valid.":"Status scan tidak dikenali.";
    return {...r,employeeId:emp.id,npk:emp.npk,employeeName:emp.full_name,status:canMatch?"MATCHED":"REVIEW",reason,duplicate};
   }));
  }
