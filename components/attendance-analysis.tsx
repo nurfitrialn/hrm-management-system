@@ -168,7 +168,6 @@ export function AttendanceAnalysis(){
    const k=key(emp.id,date);const a=attendanceMap.get(k);const sch=scheduleMap.get(k);
    if(a){const m:Record<string,string>={PRESENT:"HADIR",LATE:"HADIR",PENDING:a.check_in&&a.check_out?"HADIR":a.check_in?"TIDAK SCAN PULANG":"TIDAK SCAN MASUK",ABSENT:"ALFA",SICK:"SKD",WORK_ACCIDENT:"SAKIT-KK",LEAVE:"CUTI",PERMISSION:"IZIN",MISSING_IN:"TIDAK SCAN MASUK",MISSING_OUT:"TIDAK SCAN PULANG",HOLIDAY:"LIBUR"};const resolved=m[a.status]||a.status;if(resolved==="HADIR"&&a.verification_status!=="VERIFIED"&&a.verification_status!=="LOCKED")return "PERLU VERIFIKASI";return resolved;}
    if(sicknessMap.has(k))return sicknessMap.get(k)!;
-   if(a?.status==="SICK")return "SAKIT-TANPA-SKD";
    if(leaveMap.has(k))return leaveMap.get(k)!;
    if(overtimeMap.has(k))return "LEMBUR";
    if(sch?.schedule_status==="DAY_OFF")return "OFF";
