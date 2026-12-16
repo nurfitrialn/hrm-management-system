@@ -187,13 +187,12 @@ export function PayrollManagement() {
       if(pError)throw pError;
       if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role)){setAuthorized(false);throw new Error("Akun belum mendapat persetujuan akses HRM. Hubungi Super Admin.");}
       setAuthorized(true);
-      const [pp,ee,cc,ss,es,sh,od]=await Promise.all([
+      const [pp,ee,cc,ss,es,sh]=await Promise.all([
         db.from("payroll_periods").select("id,period_code,period_label,start_date,end_date,payment_date,status,created_at").order("start_date",{ascending:false}).limit(100),
         db.from("employees").select("id,npk,full_name,employment_type").eq("employment_status","ACTIVE").order("full_name"),
         db.from("employee_compensation").select("id,employee_id,pay_type,daily_rate,monthly_salary,monthly_prorata_days,effective_from,effective_to").order("effective_from",{ascending:false}),
         db.from("salary_components").select("id,code,name,component_type,calculation_method,is_taxable,is_active").order("name"),
         db.from("employee_salary_components").select("id,employee_id,salary_component_id,amount,effective_from,effective_to").order("effective_from",{ascending:false}),
-        db.from("employee_salary_components").select("id,employee_id,salary_component_id,amount,effective_from,effective_to,created_at").order("effective_from",{ascending:false}),
         db.from("employee_salary_history").select("id,employee_id,pay_type,old_amount,new_amount,effective_from,reason,source,created_at").order("effective_from",{ascending:false}).limit(2000)
       ]);
       if(pp.error)throw pp.error;if(ee.error)throw ee.error;if(cc.error)throw cc.error;if(ss.error)throw ss.error;
@@ -209,7 +208,7 @@ export function PayrollManagement() {
       if(activeVersion){const activeAbsence=latestApprovedBySection.get("absence")?.absence_policy||{};setPolicyAbsence(activeAbsence);setSicknessPaidSkdLimit(String(activeAbsence.SICK_PAID_DAYS_PER_MONTH||1));setSicknessSkdLinkToTimeManagement(activeAbsence.SICK_LINK_TIME_MANAGEMENT!==false);setPolicyRounding(latestApprovedBySection.get("salary")?.rounding_policy?.method||activeVersion.rounding_policy?.method||"NONE");setPolicyTransportLeave(!!(latestApprovedBySection.get("transport")||latestApprovedBySection.get("leave"))?.pkwtt_leave_reduces_transport);setPolicyTransportMonthly(latestApprovedBySection.get("transport")?.transport_rules?.monthly_prorata!==false);setPolicyPphMode("EXCLUDED");}
       if(policyResult.error){setPolicy(null);setPolicyNotice("Kebijakan payroll belum tersedia di database. Jalankan migration 025_company_payroll_policy_baseline.sql dan 026_confirm_hourly_overtime_method.sql.");}
       else {setPolicy((policyResult.data||null) as PayrollPolicy|null);setPolicyNotice(policyResult.data?"":"Kebijakan payroll DEFAULT belum dibuat.");}
-      setPeriods((pp.data||[]) as Period[]);setEmployees((ee.data||[]) as Employee[]);setCompensations((cc.data||[]) as Compensation[]);setComponents((ss.data||[]) as Component[]);setEmployeeComponents((es.data||[]) as EmployeeComponent[]);setOtherDeductions(((od.data||[]) as any[]).filter(x=>["POT_ABSEN","POT_KASBON","POT_DENDA","POT_LAINNYA"].includes(components.find(c=>c.id===x.salary_component_id)?.code||"")) as OtherDeduction[]);setSalaryHistory(sh.data||[]);
+      setPeriods((pp.data||[]) as Period[]);setEmployees((ee.data||[]) as Employee[]);setCompensations((cc.data||[]) as Compensation[]);setComponents((ss.data||[]) as Component[]);setEmployeeComponents((es.data||[]) as EmployeeComponent[]);setOtherDeductions(((es.data||[]) as any[]).filter(x=>["POT_ABSEN","POT_KASBON","POT_DENDA","POT_LAINNYA"].includes((ss.data||[]).find((c:any)=>c.id===x.salary_component_id)?.code||"")) as OtherDeduction[]);setSalaryHistory(sh.data||[]);
       if(!selectedPeriod&&pp.data?.[0])setSelectedPeriod(pp.data[0].id);
     }catch(e){setError(errorText(e));}
     finally{setLoading(false);}
@@ -263,9 +262,10 @@ export function PayrollManagement() {
           return {name:component?.name||"Komponen tidak dikenal",type:component?.component_type||"UNKNOWN",method:component?.calculation_method||"FIXED",amount:Number(x.amount||0),note:component?.calculation_method==="PERCENTAGE"?"Persentase belum dihitung":"Nominal tersimpan"};
         });
         const fixedEarnings=items.filter(x=>x.type==="EARNING"&&x.method==="FIXED"&&!x.name.toLowerCase().includes("tunjangan jabatan")).reduce((sum,x)=>sum+x.amount,0);
+        // Manual deductions are already included in employee_salary_components above.
+        // Do not add them again to avoid double counting in payroll preview.
         const manualDeductionRows=otherDeductions.filter(x=>x.employee_id===employee.id&&x.effective_from<=currentPeriod.end_date&&(!x.effective_to||x.effective_to>=currentPeriod.start_date));
-         const manualDeductionTotal=manualDeductionRows.reduce((sum,x)=>sum+Number(x.amount||0),0);
-         const fixedDeductions=items.filter(x=>x.type==="DEDUCTION"&&x.method==="FIXED").reduce((sum,x)=>sum+x.amount,0)+manualDeductionTotal;
+        const fixedDeductions=items.filter(x=>x.type==="DEDUCTION"&&x.method==="FIXED").reduce((sum,x)=>sum+x.amount,0);
         const attendanceRows=(attendanceResult.data||[]).filter(x=>x.employee_id===employee.id);
         const dayOffRows=(dayOffResult.data||[]).filter(x=>x.employee_id===employee.id);
         const offDates=new Set(dayOffRows.map(x=>x.work_date));
@@ -329,6 +329,7 @@ export function PayrollManagement() {
         const basePay=monthlyTotal===null?null:Math.max(0,monthlyTotal-roleAllowance);
         const grossKnown=monthlyTotal===null?null:monthlyTotal+fixedEarnings;
         const netKnown=grossKnown===null||items.some(x=>x.method==="PERCENTAGE")?null:grossKnown-fixedDeductions;
+        if(manualDeductionRows.length)issues.push(manualDeductionRows.length+" catatan potongan manual termasuk dalam komponen potongan tetap.");
         return {employee,compensation:comp,items,offDays,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay,fixedEarnings,fixedDeductions,grossKnown,deductionKnown:fixedDeductions,netKnown,issues};
       });
       setPreviewEmployees(rows);setPreviewOpen(true);setPreviewPolicySet(effectivePolicySet);
