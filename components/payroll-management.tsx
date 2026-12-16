@@ -269,11 +269,6 @@ export function PayrollManagement() {
         const workAccidentDates=new Set(monthlySicknessRows.filter(x=>x.sick_category==="WORK_ACCIDENT"&&x.payroll_treatment==="PAID").map(x=>x.sick_date));
         const accidentAttendanceRows=attendanceRows.filter(x=>workAccidentDates.has(x.attendance_date));
         const excludedAllowanceDates=new Set([...accidentAttendanceRows.map(x=>x.attendance_date),...workAccidentDates]);
-        const workAccidentDates=new Set(monthlySicknessRows.filter(x=>x.sick_category==="WORK_ACCIDENT"&&x.payroll_treatment==="PAID").map(x=>x.sick_date));
-        const accidentAttendanceRows=attendanceRows.filter(x=>workAccidentDates.has(x.attendance_date));
-        const excludedAllowanceDays=new Set([...accidentAttendanceRows.map(x=>x.attendance_date),...workAccidentDates]);
-        const regularAttendanceRows=attendanceRows.filter(x=>!excludedAllowanceDays.has(x.attendance_date));
-        const allowanceAttendanceRows=attendanceRows.filter(x=>!excludedAllowanceDays.has(x.attendance_date));
         const overtimeRows=(overtimeResult.data||[]).filter(x=>x.employee_id===employee.id);
         const approvedLeave=(leaveResult.data||[]).filter(x=>x.employee_id===employee.id&&x.is_paid);
         const issues:string[]=[];
