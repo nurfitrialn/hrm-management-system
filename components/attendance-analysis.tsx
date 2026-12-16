@@ -13,7 +13,7 @@ type AttendanceRow = {
 };
 type ScheduleOffRow={id:string;employee_id:string;work_date:string;notes:string|null;employees?:{npk:string;full_name:string;department_id:string|null;position_id:string|null;departments?:{name:string}|null;positions?:{name:string}|null}|null};
 type SicknessRow={id:string;employee_id:string;sick_date:string;sick_category:"SKD"|"WORK_ACCIDENT";days:number;payment_status:string;is_approved:boolean;diagnosis_note:string|null;incident_note:string|null;employees?:{npk:string;full_name:string;department_id:string|null;position_id:string|null;departments?:{name:string}|null;positions?:{name:string}|null}|null};
-type UnifiedRow=AttendanceRow&{record_type:"ATTENDANCE"|"DAY_OFF"|"SICKNESS"};
+type UnifiedRow=AttendanceRow&{record_type:"ATTENDANCE"|"DAY_OFF"|"SICKNESS"|"OVERTIME"|"LEAVE"};
 const labelStatus:Record<string,string>={PENDING:"Menunggu Verifikasi",PRESENT:"Hadir",LATE:"Terlambat",ABSENT:"Tidak Hadir",SICK:"Sakit (SKD)",WORK_ACCIDENT:"Kecelakaan Kerja",DAY_OFF:"OFF / DAY OFF",LEAVE:"Cuti",PERMISSION:"Izin",MISSING_IN:"Tidak Scan Masuk",MISSING_OUT:"Tidak Scan Pulang",HOLIDAY:"Libur"};
 const dateInput=(d:Date)=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
 const monthStart=()=>{const d=new Date();return dateInput(new Date(d.getFullYear(),d.getMonth(),1));};
@@ -25,6 +25,7 @@ export function AttendanceAnalysis(){
  const [employees,setEmployees]=useState<Array<{id:string;npk:string;full_name:string;department_id:string|null;position_id:string|null;employment_status:string;departments?:{name:string}|null;positions?:{name:string}|null}>>([]);
  const [schedules,setSchedules]=useState<Array<{id:string;employee_id:string;work_date:string;schedule_status:string;shift_id:string|null;notes:string|null;shifts?:{shift_code:string;start_time:string;end_time:string}|null}>>([]);
  const [leaves,setLeaves]=useState<Array<{id:string;employee_id:string;start_date:string;end_date:string;status:string;is_paid:boolean;leave_type?:{name:string;code:string}|null}>>([]);
+ const [overtimeRows,setOvertimeRows]=useState<Array<{id:string;employee_id:string;work_date:string;status:string;approved_minutes:number}>>([]);
 
  const [departments,setDepartments]=useState<string[]>([]);
  const [positions,setPositions]=useState<string[]>([]);
@@ -45,7 +46,7 @@ export function AttendanceAnalysis(){
    const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(pError)throw pError;
    if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role)){throw new Error("Akses laporan absensi hanya untuk Super Admin dan HRD.");}
    setAuthenticated(true);
-   const [attendanceResult,offResult,sicknessResult,employeeResult,scheduleResult,leaveResult]=await Promise.all([
+   const [attendanceResult,offResult,sicknessResult,employeeResult,scheduleResult,leaveResult,overtimeResult]=await Promise.all([
     db.from("attendance_records")
      .select("id,employee_id,attendance_date,status,check_in,check_out,late_minutes,effective_work_minutes,verification_status,notes,employee:employees(npk,full_name,department_id,position_id,departments(name),positions(name))")
      .gte("attendance_date",from).lte("attendance_date",to).order("attendance_date",{ascending:false}).limit(10000),
@@ -57,7 +58,8 @@ export function AttendanceAnalysis(){
      .gte("sick_date",from).lte("sick_date",to).eq("is_approved",true).limit(10000),
     db.from("employees").select("id,npk,full_name,department_id,position_id,employment_status,departments(name),positions(name)").eq("employment_status","ACTIVE").order("full_name").limit(10000),
     db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shift_id,notes,shifts:shifts(shift_code,start_time,end_time)").gte("work_date",from).lte("work_date",to).limit(20000),
-    db.from("leave_requests").select("id,employee_id,start_date,end_date,status,is_paid,leave_type:leave_types(name,code)").lte("start_date",to).gte("end_date",from).in("status",["APPROVED","SUBMITTED"]).limit(10000)
+    db.from("leave_requests").select("id,employee_id,start_date,end_date,status,is_paid,leave_type:leave_types(name,code)").lte("start_date",to).gte("end_date",from).in("status",["APPROVED"]).limit(10000),
+    db.from("overtime_records").select("id,employee_id,work_date,status,approved_minutes").gte("work_date",from).lte("work_date",to).in("status",["APPROVED","PAID"]).limit(10000)
    ]);
    if(attendanceResult.error)throw attendanceResult.error;
    if(offResult.error)throw new Error("Jadwal OFF gagal dibaca: "+offResult.error.message);
@@ -65,9 +67,11 @@ export function AttendanceAnalysis(){
    if(employeeResult.error)throw new Error("Data karyawan gagal dibaca: "+employeeResult.error.message);
    if(scheduleResult.error)throw new Error("Jadwal kerja gagal dibaca: "+scheduleResult.error.message);
    if(leaveResult.error)throw new Error("Data cuti/izin gagal dibaca: "+leaveResult.error.message);
+   if(overtimeResult.error)throw new Error("Data lembur gagal dibaca: "+overtimeResult.error.message);
    setEmployees((employeeResult.data||[]) as any[]);
    setSchedules(((scheduleResult.data||[]) as any[]).map(x=>({...x,shifts:Array.isArray(x.shifts)?x.shifts[0]||null:x.shifts||null})));
    setLeaves(((leaveResult.data||[]) as any[]).map(x=>({...x,leave_type:Array.isArray(x.leave_type)?x.leave_type[0]||null:x.leave_type||null})));
+   setOvertimeRows((overtimeResult.data||[]) as any[]);
 
    const attendanceRows=(attendanceResult.data||[]).map((r:any)=>({...r,record_type:"ATTENDANCE" as const}));
    const offRows=(offResult.data||[]).map((r:any)=>({
@@ -151,18 +155,21 @@ export function AttendanceAnalysis(){
   const scheduleMap=new Map(schedules.map(r=>[key(r.employee_id,r.work_date),r]));
   const offCodes=new Map<string,string>();
   const sicknessMap=new Map<string,string>();
-  for(const r of rows.filter(x=>x.record_type==="SICKNESS"))sicknessMap.set(key(r.employee_id,r.attendance_date),r.status==="WORK_ACCIDENT"?"KK":"SKD");
+  for(const r of rows.filter(x=>x.record_type==="SICKNESS"))sicknessMap.set(key(r.employee_id,r.attendance_date),r.status==="WORK_ACCIDENT"?"SAKIT-KK":"SKD");
+  const overtimeMap=new Map<string,number>();
+  for(const ot of overtimeRows)overtimeMap.set(key(ot.employee_id,ot.work_date),(overtimeMap.get(key(ot.employee_id,ot.work_date))||0)+Number(ot.approved_minutes||0));
   const leaveMap=new Map<string,string>();
   for(const leave of leaves){
    const start=leave.start_date<from?from:leave.start_date;const finish=leave.end_date>to?to:leave.end_date;
    const day=new Date(start+"T00:00:00");const last=new Date(finish+"T00:00:00");
-   while(day<=last){const dateKey=[day.getFullYear(),String(day.getMonth()+1).padStart(2,"0"),String(day.getDate()).padStart(2,"0")].join("-");leaveMap.set(key(leave.employee_id,dateKey),leave.status==="APPROVED"?(leave.is_paid?"CUTI":"CUTI-TK"):"IZIN");day.setDate(day.getDate()+1);}
+   while(day<=last){const dateKey=[day.getFullYear(),String(day.getMonth()+1).padStart(2,"0"),String(day.getDate()).padStart(2,"0")].join("-");const typeCode=String(leave.leave_type?.code||"").toUpperCase();const typeName=String(leave.leave_type?.name||"").toLowerCase();const special=["MARRIAGE","PARENT_DEATH","WIFE_DELIVERY","SPECIAL","KHUSUS"].some(v=>typeCode.includes(v))||typeName.includes("khusus")||typeName.includes("menikah")||typeName.includes("melahirkan")||typeName.includes("meninggal");leaveMap.set(key(leave.employee_id,dateKey),special?"CUTI-K": "CUTI");day.setDate(day.getDate()+1);}
   }
   const codeFor=(emp:any,date:string)=>{
    const k=key(emp.id,date);const a=attendanceMap.get(k);const sch=scheduleMap.get(k);
-   if(a){const m:Record<string,string>={PRESENT:"H",LATE:"T",ABSENT:"A",SICK:"SKD",WORK_ACCIDENT:"KK",LEAVE:"C",PERMISSION:"I",MISSING_IN:"MI",MISSING_OUT:"MP",HOLIDAY:"L"};return m[a.status]||a.status;}
+   if(a){const m:Record<string,string>={PRESENT:"HADIR",LATE:"HADIR",PENDING:a.check_in&&a.check_out?"HADIR":a.check_in?"TIDAK SCAN PULANG":"TIDAK SCAN MASUK",ABSENT:"ALFA",SICK:"SKD",WORK_ACCIDENT:"SAKIT-KK",LEAVE:"CUTI",PERMISSION:"IZIN",MISSING_IN:"TIDAK SCAN MASUK",MISSING_OUT:"TIDAK SCAN PULANG",HOLIDAY:"LIBUR"};const resolved=m[a.status]||a.status;if(resolved==="HADIR"&&a.verification_status!=="VERIFIED"&&a.verification_status!=="LOCKED")return "PERLU VERIFIKASI";return resolved;}
    if(sicknessMap.has(k))return sicknessMap.get(k)!;
    if(leaveMap.has(k))return leaveMap.get(k)!;
+   if(overtimeMap.has(k))return "LEMBUR";
    if(sch?.schedule_status==="DAY_OFF")return "OFF";
    if(sch?.schedule_status==="HOLIDAY")return "L";
    if(sch?.schedule_status==="SCHEDULED")return "·";
@@ -176,12 +183,12 @@ export function AttendanceAnalysis(){
   };
   const months=Array.from(new Set(days.map(x=>x.slice(0,7))));
   const monthLabel=(m:string)=>new Date(m+"-01T00:00:00").toLocaleDateString("id-ID",{month:"long",year:"numeric"});
-  const codes=[["H","Hadir"],["T","Terlambat"],["A","Alpha/Tidak hadir"],["OFF","Hari OFF"],["L","Libur"],["SKD","Sakit"],["KK","Kecelakaan kerja"],["C","Cuti"],["I","Izin"],["MI","Tidak scan masuk"],["MP","Tidak scan pulang"],["·","Terjadwal, belum ada absensi"],["—","Belum ada jadwal"]];
+  const codes=[["HADIR","Hadir"],["PERLU VERIFIKASI","Hadir, menunggu verifikasi HRD"],["SKD","Sakit (SKD)"],["SAKIT-KK","Sakit akibat kecelakaan kerja"],["SAKIT-TANPA-SKD","Sakit tanpa SKD (catatan manual)"],["CUTI","Cuti"],["CUTI-K","Cuti khusus"],["ALFA","Alfa"],["IZIN","Izin"],["LEMBUR","Lembur disetujui/dibayar"],["OFF","Hari OFF"],["LIBUR","Hari libur"],["TIDAK SCAN MASUK","Scan pulang saja"],["TIDAK SCAN PULANG","Scan masuk saja"],["·","Terjadwal, belum ada absensi"],["—","Belum ada jadwal"]];
   return <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">{reportTab==="overall"?"Laporan Absensi Keseluruhan":"Rekap Kalender Absensi Bulanan"}</h2><p className="mt-1 text-xs text-slate-500">{staff.length} karyawan · {days.length} hari · {monthLabel(from.slice(0,7))}{months.length>1?" sampai "+monthLabel(to.slice(0,7)):""}</p></div><button onClick={download} className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#176044] px-3 text-xs font-semibold text-white"><Download size={14}/> Ekspor Matriks CSV</button></div>
    <div className="border-b border-slate-100 px-4 py-3"><div className="flex flex-wrap gap-2 text-[11px]">{codes.map(([code,label])=><span key={code} className="rounded-md border border-slate-200 px-2 py-1"><b>{code}</b> {label}</span>)}</div></div>
-   <div className="overflow-auto"><table className="w-full min-w-max border-collapse text-[11px]"><thead className="sticky top-0 z-20 bg-slate-50"><tr><th rowSpan={2} className="sticky left-0 z-30 border border-slate-200 bg-slate-50 px-2 py-2">No</th><th rowSpan={2} className="sticky left-8 z-30 min-w-[190px] border border-slate-200 bg-slate-50 px-2 py-2 text-left">Nama Karyawan</th><th rowSpan={2} className="border border-slate-200 px-2 py-2">NPK</th><th rowSpan={2} className="border border-slate-200 px-2 py-2">Departemen</th><th rowSpan={2} className="border border-slate-200 px-2 py-2">Jabatan</th>{months.map(m=><th key={m} colSpan={days.filter(x=>x.startsWith(m)).length} className="border border-slate-200 bg-slate-100 px-2 py-2 text-center">{monthLabel(m)}</th>)}</tr><tr>{days.map(date=><th key={date} className="min-w-[30px] border border-slate-200 px-1 py-1 text-center">{new Date(date+"T00:00:00").getDate()}</th>)}</tr></thead><tbody>{staff.map((emp,i)=><tr key={emp.id} className="hover:bg-slate-50"><td className="sticky left-0 z-10 border border-slate-200 bg-white px-2 py-2 text-center">{i+1}</td><td className="sticky left-8 z-10 border border-slate-200 bg-white px-2 py-2 font-medium">{emp.full_name}</td><td className="border border-slate-200 px-2 py-2">{emp.npk}</td><td className="border border-slate-200 px-2 py-2">{emp.departments?.name||"—"}</td><td className="border border-slate-200 px-2 py-2">{emp.positions?.name||"—"}</td>{days.map(date=>{const code=codeFor(emp,date);const bg=code==="H"?"bg-emerald-100":code==="T"?"bg-amber-100":code==="A"?"bg-rose-100":code==="OFF"?"bg-slate-100":code==="SKD"?"bg-sky-100":code==="KK"?"bg-violet-100":code==="C"||code==="I"?"bg-pink-100":code==="L"?"bg-indigo-100":"";return <td key={date} title={emp.full_name+" · "+date+" · "+code} className={"border border-slate-200 px-1 py-2 text-center font-semibold "+bg}>{code}</td>})}</tr>)}</tbody></table></div>
-   <p className="border-t border-slate-100 px-4 py-3 text-[11px] text-slate-500">Legenda: H Hadir · T Terlambat · A Tidak hadir · OFF Hari libur mingguan · L Libur · SKD Sakit · KK Kecelakaan kerja · C Cuti · I Izin · MI/MP Scan tidak lengkap. Tanda · berarti jadwal kerja tersedia tetapi belum ada absensi yang dibentuk. Tanda — berarti jadwal belum ditemukan pada sumber jadwal.</p>
+   <div className="overflow-auto"><table className="w-full min-w-max border-collapse text-[11px]"><thead className="sticky top-0 z-20 bg-slate-50"><tr><th rowSpan={2} className="sticky left-0 z-30 border border-slate-200 bg-slate-50 px-2 py-2">No</th><th rowSpan={2} className="sticky left-8 z-30 min-w-[190px] border border-slate-200 bg-slate-50 px-2 py-2 text-left">Nama Karyawan</th><th rowSpan={2} className="border border-slate-200 px-2 py-2">NPK</th><th rowSpan={2} className="border border-slate-200 px-2 py-2">Departemen</th><th rowSpan={2} className="border border-slate-200 px-2 py-2">Jabatan</th>{months.map(m=><th key={m} colSpan={days.filter(x=>x.startsWith(m)).length} className="border border-slate-200 bg-slate-100 px-2 py-2 text-center">{monthLabel(m)}</th>)}</tr><tr>{days.map(date=><th key={date} className="min-w-[30px] border border-slate-200 px-1 py-1 text-center">{new Date(date+"T00:00:00").getDate()}</th>)}</tr></thead><tbody>{staff.map((emp,i)=><tr key={emp.id} className="hover:bg-slate-50"><td className="sticky left-0 z-10 border border-slate-200 bg-white px-2 py-2 text-center">{i+1}</td><td className="sticky left-8 z-10 border border-slate-200 bg-white px-2 py-2 font-medium">{emp.full_name}</td><td className="border border-slate-200 px-2 py-2">{emp.npk}</td><td className="border border-slate-200 px-2 py-2">{emp.departments?.name||"—"}</td><td className="border border-slate-200 px-2 py-2">{emp.positions?.name||"—"}</td>{days.map(date=>{const code=codeFor(emp,date);const bg=code==="HADIR"?"bg-emerald-100":code==="PERLU VERIFIKASI"?"bg-amber-100":code==="ALFA"?"bg-rose-100":code==="OFF"?"bg-slate-100":code==="SKD"?"bg-sky-100":code==="SAKIT-KK"?"bg-violet-100":code==="CUTI"||code==="CUTI-K"||code==="IZIN"?"bg-pink-100":code==="LIBUR"?"bg-indigo-100":code==="LEMBUR"?"bg-orange-100":"";return <td key={date} title={emp.full_name+" · "+date+" · "+code} className={"border border-slate-200 px-1 py-2 text-center font-semibold "+bg}>{code}</td>})}</tr>)}</tbody></table></div>
+   <p className="border-t border-slate-100 px-4 py-3 text-[11px] text-slate-500">Legenda: HADIR, PERLU VERIFIKASI, SKD, SAKIT-KK, SAKIT-TANPA-SKD, CUTI, CUTI-K (cuti khusus), ALFA, IZIN, LEMBUR, OFF, LIBUR, dan status scan tidak lengkap. Tanda · berarti jadwal kerja tersedia tetapi belum ada absensi yang dibentuk. Tanda — berarti jadwal belum ditemukan pada sumber jadwal. Lembur ditampilkan bila disetujui atau sudah dibayar.</p>
   </section>;
  })()}
  <p className="text-xs leading-5 text-slate-500">Catatan: laporan menggabungkan attendance_records, jadwal DAY_OFF pada work_schedules, dan sickness_records yang disetujui. Data sakit yang sudah tercermin pada absensi dengan status yang sama tidak ditampilkan dua kali. Kode harian Excel tidak otomatis diubah menjadi catatan sumber.</p>
