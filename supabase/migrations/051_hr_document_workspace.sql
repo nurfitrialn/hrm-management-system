@@ -64,30 +64,17 @@ on storage.objects for insert to authenticated
 with check (
   bucket_id = 'hr-documents'
   and public.is_hr_admin()
-  and (storage.foldername(name))[1] = auth.uid()::text
 );
 
 drop policy if exists hr_documents_storage_update on storage.objects;
 create policy hr_documents_storage_update
 on storage.objects for update to authenticated
-using (
-  bucket_id = 'hr-documents'
-  and public.is_hr_admin()
-  and (storage.foldername(name))[1] = auth.uid()::text
-)
-with check (
-  bucket_id = 'hr-documents'
-  and public.is_hr_admin()
-  and (storage.foldername(name))[1] = auth.uid()::text
-);
+using (bucket_id = 'hr-documents' and public.is_hr_admin())
+with check (bucket_id = 'hr-documents' and public.is_hr_admin());
 
 drop policy if exists hr_documents_storage_delete on storage.objects;
 create policy hr_documents_storage_delete
 on storage.objects for delete to authenticated
-using (
-  bucket_id = 'hr-documents'
-  and public.is_hr_admin()
-  and (storage.foldername(name))[1] = auth.uid()::text
-);
+using (bucket_id = 'hr-documents' and public.is_hr_admin());
 
 grant select, insert, update, delete on public.hr_documents to authenticated;
