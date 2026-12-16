@@ -30,6 +30,7 @@ export function ShiftSchedule(){
  const [departments,setDepartments]=useState<Array<{id:string;name:string}>>([]);
  const [scheduleRows,setScheduleRows]=useState<any[]>([]);
  const [scheduleDepartment,setScheduleDepartment]=useState("ALL");
+ const [schedulePlacement,setSchedulePlacement]=useState<"ALL"|"Plant 1"|"Plant 2">("ALL");
  const [scheduleMode,setScheduleMode]=useState<"NS6"|"NS5"|"PLANT1">("NS6");
  const [scheduleShift,setScheduleShift]=useState("");
  const [scheduleLoading,setScheduleLoading]=useState(false);
@@ -59,7 +60,7 @@ export function ShiftSchedule(){
  useEffect(()=>{void loadScheduleData();},[]);
  const scheduleDayKeys=(()=>{const keys:string[]=[];if(!scheduleFrom||!scheduleTo||scheduleTo<scheduleFrom)return keys;const d=new Date(scheduleFrom+"T00:00:00");const end=new Date(scheduleTo+"T00:00:00");while(d<=end&&keys.length<62){keys.push([d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-"));d.setDate(d.getDate()+1);}return keys;})();
  const isPlantOne=(e:any)=>String(e.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1");
- const visibleEmployees=scheduleEmployees.filter(e=>(scheduleDepartment==="ALL"||e.department_id===scheduleDepartment)&&(scheduleMode==="PLANT1"?isPlantOne(e):!isPlantOne(e)));
+ const visibleEmployees=scheduleEmployees.filter(e=>(scheduleDepartment==="ALL"||e.department_id===scheduleDepartment)&&(scheduleMode==="PLANT1"?isPlantOne(e):!isPlantOne(e))&&(schedulePlacement==="ALL"||(schedulePlacement==="Plant 1"?isPlantOne(e):String(e.placement||"").trim().toLowerCase().replace(/\\s+/g," ").includes("plant 2"))));
  function defaultDayStatus(e:any,date:string){
   const dow=new Date(date+"T00:00:00").getDay();const group=e.position?.employee_group;
   const fixedFiveDay=e.position?.workdays_per_week===5||group==="MANAGEMENT";
@@ -199,10 +200,10 @@ export function ShiftSchedule(){
    <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold text-slate-900">Penjadwalan Kerja Karyawan</h2><p className="text-xs text-slate-500">Bentuk jadwal aktual per karyawan dan tanggal untuk digunakan pada Absensi Harian.</p></div><button onClick={()=>void loadScheduleData()} className="rounded-lg border border-slate-200 px-3 py-2 text-xs">Muat Jadwal</button></div>
    {scheduleError&&<p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{scheduleError}</p>}
    {scheduleNotice&&<p role="status" className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{scheduleNotice}</p>}
-   <div className="mt-4 grid gap-3 md:grid-cols-4">
+   <div className="mt-4 grid gap-3 md:grid-cols-5">
     <label className="text-xs text-slate-600">Tanggal awal<input type="date" value={scheduleFrom} onChange={e=>setScheduleFrom(e.target.value)} className={field}/></label>
     <label className="text-xs text-slate-600">Tanggal akhir<input type="date" value={scheduleTo} onChange={e=>setScheduleTo(e.target.value)} className={field}/></label>
-    <label className="text-xs text-slate-600">Departemen<select value={scheduleDepartment} onChange={e=>setScheduleDepartment(e.target.value)} className={field}><option value="ALL">Semua Departemen</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+    <label className="text-xs text-slate-600">Departemen<select value={scheduleDepartment} onChange={e=>setScheduleDepartment(e.target.value)} className={field}><option value="ALL">Semua Departemen</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label><label className="text-xs text-slate-600">Lokasi (Penempatan)<select value={schedulePlacement} onChange={e=>setSchedulePlacement(e.target.value as "ALL"|"Plant 1"|"Plant 2")} className={field}><option value="ALL">Semua Lokasi</option><option value="Plant 1">Plant 1</option><option value="Plant 2">Plant 2</option></select></label>
     <label className="text-xs text-slate-600">Default Shift<select value={scheduleShift} onChange={e=>setScheduleShift(e.target.value)} className={field}><option value="">Pilih shift</option>{shifts.filter(s=>s.is_active).map(s=><option key={s.id} value={s.id}>{s.shift_code} · {short(s.start_time)}–{short(s.end_time)}</option>)}</select></label>
    </div>
    <div className="mt-3 flex flex-wrap items-center gap-2"><button onClick={()=>void loadScheduleData()} disabled={scheduleLoading||scheduleSaving} className="rounded-lg border border-slate-200 px-3 py-2 text-xs">Tampilkan Periode</button><button onClick={()=>void generateSchedule()} disabled={scheduleSaving||scheduleLoading||!visibleEmployees.length} className="rounded-lg bg-[#176044] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{scheduleSaving?"Memproses...":"Bentuk Jadwal Otomatis"}</button><label className="text-xs text-slate-600">Pola Non Shift<select value={scheduleMode} onChange={e=>setScheduleMode(e.target.value as "NS6"|"NS5")} className={field}><option value="NS6">NS6 · 08.00–16.00 · 6 hari</option><option value="NS5">NS5 · 08.00–17.00 · 5 hari</option><option value="PLANT1">Plant 1 · 08.00–17.00 · 6 hari</option></select></label><button onClick={()=>void applyNonShiftSchedule()} disabled={scheduleSaving||scheduleLoading||!visibleEmployees.length||!shifts.some(s=>s.shift_code===scheduleMode&&s.is_active)} className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 disabled:opacity-50">Terapkan {scheduleMode} Tetap</button><button onClick={()=>void saveScheduleChanges()} disabled={scheduleSaving||scheduleLoading||!scheduleRows.length} className="rounded-lg border border-emerald-200 px-3 py-2 text-xs text-emerald-800">Simpan Perubahan</button><span className="text-xs text-slate-500">{visibleEmployees.length} karyawan · {scheduleDayKeys.length} hari</span></div>
