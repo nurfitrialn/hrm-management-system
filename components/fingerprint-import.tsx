@@ -225,15 +225,25 @@ export function FingerprintImport(){
    const mappings=machineMappings.filter(m=>m.device_user_id.trim()===r.deviceId.trim()&&m.effective_from<=scanDay&&(!m.effective_to||m.effective_to>=scanDay));
    const mappedToOther=mappings.length===1&&mappings[0].employee_id!==emp.id;
    const duplicate=old.some(other=>other.sourceLine!==line&&other.employeeId===emp.id&&other.scanAt===r.scanAt);
+   // Manual selection must never bypass source name/department identity checks.
    const canMatch=exact&&deptSame&&!mappedToOther&&mappings.length<=1&&!!r.scanAt&&r.direction!=="UNKNOWN"&&!duplicate;
-   const reason=canMatch?"Dikonfirmasi manual HRD: nama dan departemen sama persis serta No.ID tidak bertentangan dengan pemetaan.":!exact?"Nama dari file berbeda dari nama karyawan pilihan ("+emp.full_name+"). Tidak dapat ditandai Cocok.":!deptSame?"Departemen file berbeda dari departemen karyawan pilihan. Periksa penempatan.":mappedToOther?"No.ID mesin sudah dipetakan ke karyawan lain. Periksa Pemetaan ID Mesin.":mappings.length>1?"No.ID mesin memiliki lebih dari satu pemetaan aktif.":duplicate?"Kandidat memiliki log scan duplikat pada waktu yang sama.":!r.scanAt?"Waktu scan tidak valid.":r.direction==="UNKNOWN"?"Status scan tidak dikenali.":"Data memerlukan pemeriksaan.";
+   const reason=canMatch?"Dikonfirmasi manual HRD: nama dan departemen sama persis serta No.ID tidak bertentangan dengan pemetaan.":!exact?"Nama dari file ("+r.name+") berbeda dari nama karyawan pilihan ("+emp.full_name+"). Tidak dapat ditandai Cocok.":!deptSame?"Departemen file berbeda dari departemen karyawan pilihan. Periksa penempatan.":mappedToOther?"No.ID mesin sudah dipetakan ke karyawan lain. Periksa Pemetaan ID Mesin.":mappings.length>1?"No.ID mesin memiliki lebih dari satu pemetaan aktif.":duplicate?"Kandidat memiliki log scan duplikat pada waktu yang sama.":!r.scanAt?"Waktu scan tidak valid.":r.direction==="UNKNOWN"?"Status scan tidak dikenali.":"Data memerlukan pemeriksaan.";
    return {...r,employeeId:emp.id,npk:emp.npk,employeeName:emp.full_name,status:canMatch?"MATCHED":"REVIEW",reason,duplicate};
   }));
  }
  const ready=preview.filter(r=>r.status==="MATCHED"&&r.employeeId&&r.scanAt&&!r.duplicate);
  const filtered=useMemo(()=>preview.filter(r=>filter==="ALL"||r.status===filter),[preview,filter]);
  async function save(){
-  if(!file||!ready.length)return;setBusy(true);setError("");setNotice("");
+  if(!file||!ready.length)return;
+  const invalidReady=ready.filter(r=>{
+   const employee=employees.find(e=>e.id===r.employeeId);
+   if(!employee||exactName(employee.full_name)!==exactName(r.name)||norm(employee.departments?.name||"")!==norm(r.department)||!r.scanAt||r.direction==="UNKNOWN"||r.duplicate)return true;
+   const day=r.scanAt.slice(0,10);
+   const mappings=machineMappings.filter(m=>m.device_user_id.trim()===r.deviceId.trim()&&m.effective_from<=day&&(!m.effective_to||m.effective_to>=day));
+   return mappings.length>1||(mappings.length===1&&mappings[0].employee_id!==employee.id);
+  });
+  if(invalidReady.length){setError(invalidReady.length+" baris berstatus Cocok tetapi tidak lolos validasi akhir (nama, departemen, waktu, duplikasi, atau pemetaan No.ID). Semua baris tersebut ditahan.");return;}
+  setBusy(true);setError("");setNotice("");
   try{
    const db=createClient();const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
    const hash=await digest(file);const {data:existing,error:dupeErr}=await db.from("attendance_imports").select("id").eq("file_hash",hash).maybeSingle();if(dupeErr)throw dupeErr;if(existing)throw new Error("File ini sudah pernah diimpor. Sistem mencegah import file yang sama.");
