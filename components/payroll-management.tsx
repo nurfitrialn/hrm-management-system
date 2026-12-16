@@ -303,7 +303,7 @@ export function PayrollManagement() {
         const overtimeRows=(overtimeResult.data||[]).filter(x=>x.employee_id===employee.id);
         const approvedLeaveRows=(leaveResult.data||[]).filter(x=>x.employee_id===employee.id);
          const approvedLeave=approvedLeaveRows.filter(x=>x.is_paid);
-         const overlappingLeaveDays=approvedLeaveRows.filter(x=>x.start_date<currentPeriod.start_date||x.end_date>currentPeriod.end_date).length;
+
         const issues:string[]=[];
         const absencePolicy=absenceVersion.absence_policy||{};
         const approvedPaidLeaveDays=approvedLeave.reduce((n,x)=>n+Number(x.requested_days||0),0);
