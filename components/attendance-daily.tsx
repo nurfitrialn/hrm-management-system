@@ -278,10 +278,16 @@ export function AttendanceDaily(){
           const scheduledStart=String(scheduleShift.start_time).slice(0,5).split(":").map(Number);
           const expectedStart=localStamp(workDate,scheduledStart[0],scheduledStart[1]);
           const scheduledEnd=String(scheduleShift.end_time).slice(0,5).split(":").map(Number);
-          const scheduledWindowEnd=shift2?shift2End:localStamp(workDate,scheduledEnd[0],scheduledEnd[1]);
-          // Fingerprint exits are commonly recorded a few minutes after the scheduled end.
-          // Keep a two-hour exit grace window for fixed morning schedules (NS5/NS6).
-          const windowEnd=fixedMorning?new Date(scheduledWindowEnd.getTime()+120*60000):scheduledWindowEnd;
+          const workdayForShift=new Date(workDate+"T00:00:00");
+          const isSaturday=workdayForShift.getDay()===6;
+          const saturdayShortShift=isSaturday&&["S1","NS6"].includes(shift);
+          const saturdayShift2=isSaturday&&shift==="S2";
+          const saturdayEnd=(saturdayShortShift?localStamp(workDate,13,0):saturdayShift2?localStamp(workDate,21,0):null);
+          const scheduledWindowEnd=saturdayEnd||(shift2?shift2End:localStamp(workDate,scheduledEnd[0],scheduledEnd[1]));
+          // Saturday S1/NS6 ends at 13:00 and S2 ends at 21:00.
+          // Allow later checkout scans to be paired so overtime can be detected.
+          const saturdayOvertimeShift=isSaturday&&["S1","S2","NS6"].includes(shift);
+          const windowEnd=new Date(scheduledWindowEnd.getTime()+((fixedMorning||saturdayOvertimeShift)?240*60000:0));
           if((shift2&&entry<localStamp(workDate,14,0))||(!shift2&&!fixedMorning&&entry>=localStamp(workDate,14,0))){
             issues.push(emp.full_name+" ("+workDate+"): waktu scan tidak sesuai shift "+shift+" pada jadwal; periksa HRD.");
             continue;
@@ -298,9 +304,11 @@ export function AttendanceDaily(){
             continue;
           }
           const late=Math.max(0,Math.round((entry.getTime()-expectedStart.getTime())/60000));
-          const cap=dow===6?rule.saturday:rule.weekday;
+          const saturdayShiftCode=dow===6&&["S1","S2","NS6"].includes(shift);
+          const breakMinutes=scheduleShift.break_minutes??rule.breakMinutes;
+          const cap=dow===6?(saturdayShiftCode?Math.max(0,300-breakMinutes):rule.saturday):rule.weekday;
           const elapsed=exit?Math.max(0,Math.round((exit.getTime()-entry.getTime())/60000)):0;
-          const effective=exit?Math.max(0,Math.min(cap,elapsed-(scheduleShift.break_minutes??rule.breakMinutes))):0;
+          const effective=exit?Math.max(0,Math.min(cap,elapsed-breakMinutes)):0;
           const needsReview=!exit||scanCount<2||inWindowScans.length>1||outScans.length>1||unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd);
           const notes=[
             "Draft dari fingerprint Solution ("+shift+").",
@@ -312,7 +320,8 @@ export function AttendanceDaily(){
             inWindowScans.length>1?"Terdapat scan masuk berulang, misalnya setelah istirahat; periksa pasangan scan HRD.":null,
             unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd)?"Terdapat scan dengan keterangan tidak dikenali dalam jendela kerja.":null,
             !exit?"Scan pulang belum dapat ditentukan otomatis.":null,
-            "Istirahat "+rule.breakMinutes+" menit dikurangkan dari durasi.",
+            "Istirahat "+breakMinutes+" menit dikurangkan satu kali dari jam efektif.",
+            saturdayShiftCode?"Aturan Sabtu: "+(shift==="S2"?"Shift 2 16.00–21.00":"Shift 08.00–13.00")+"; batas akhir tersebut menjadi awal penghitungan lembur.":null,
             "Wajib diverifikasi HRD."
           ].filter(Boolean).join(" ");
           preview.push({
