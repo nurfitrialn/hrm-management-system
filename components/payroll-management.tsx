@@ -167,7 +167,7 @@ export function PayrollManagement() {
   const [bpjsHealthEnabledCompany,setBpjsHealthEnabledCompany]=useState(true);
 
   const [previewOpen,setPreviewOpen]=useState(false);
-  const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{name:string;type:string;method:string;amount:number;note:string}>;offDays:number;paidSkdDays:number;workAccidentDays:number;unpaidSkdDays:number;basePay:number|null;fixedEarnings:number;fixedDeductions:number;grossKnown:number|null;deductionKnown:number;netKnown:number|null;issues:string[]}>>([]);
+  const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{name:string;type:string;method:string;amount:number;note:string}>;offDays:number;scheduledDays:number;unpaidAbsenceDays:number;presentDays:number;payableDays:number;paidSkdDays:number;workAccidentDays:number;unpaidSkdDays:number;basePay:number|null;fixedEarnings:number;fixedDeductions:number;grossKnown:number|null;deductionKnown:number;netKnown:number|null;issues:string[]}>>([]);
   const [previewPolicySet,setPreviewPolicySet]=useState<EffectivePolicySet|null>(null);
   const [previewAudit,setPreviewAudit]=useState<Array<{employee:Employee;category:string;component:string;amount:number|null;status:"KNOWN"|"PENDING"|"EXCLUDED";detail:string}>>([]);
   const [previewLoading,setPreviewLoading]=useState(false);
@@ -303,6 +303,7 @@ export function PayrollManagement() {
         const overtimeRows=(overtimeResult.data||[]).filter(x=>x.employee_id===employee.id);
         const approvedLeaveRows=(leaveResult.data||[]).filter(x=>x.employee_id===employee.id);
          const approvedLeave=approvedLeaveRows.filter(x=>x.is_paid);
+         const overlappingLeaveDays=approvedLeaveRows.filter(x=>x.start_date<currentPeriod.start_date||x.end_date>currentPeriod.end_date).length;
         const issues:string[]=[];
         const absencePolicy=absenceVersion.absence_policy||{};
         const approvedPaidLeaveDays=approvedLeave.reduce((n,x)=>n+Number(x.requested_days||0),0);
@@ -349,7 +350,7 @@ export function PayrollManagement() {
         if(comp?.pay_type==="DAILY"&&unpaidAbsenceDays>scheduledDays)issues.push("Jumlah hari tidak dibayar melebihi hari kerja terjadwal; periksa data absensi dan cuti.");
         const monthlySalary=comp?.pay_type==="MONTHLY"?Number(comp.monthly_salary||0):null;
         const prorataDays=comp?.pay_type==="MONTHLY"?Number(comp.monthly_prorata_days||0):0;
-        const effectiveStart=comp?.effective_from>currentPeriod.start_date?comp.effective_from:currentPeriod.start_date;
+        const effectiveStart=comp&&comp.effective_from>currentPeriod.start_date?comp.effective_from:currentPeriod.start_date;
         const effectiveEnd=comp?.effective_to&&comp.effective_to<currentPeriod.end_date?comp.effective_to:currentPeriod.end_date;
         const periodStartDate=new Date(currentPeriod.start_date+"T00:00:00");
         const periodEndDate=new Date(currentPeriod.end_date+"T00:00:00");
