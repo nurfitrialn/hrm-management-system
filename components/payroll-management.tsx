@@ -66,6 +66,14 @@ export function PayrollManagement() {
   const [overtimeDailyBase,setOvertimeDailyBase]=useState<"BASIC_X_25"|"BASIC_X_26">("BASIC_X_25");
   const [overtimeLegalValidation,setOvertimeLegalValidation]=useState(false);
   const [overtimePaidApprovedOnly,setOvertimePaidApprovedOnly]=useState(true);
+  const [overtimeExcludedPeople,setOvertimeExcludedPeople]=useState([
+    {name:"Dede",position:"Kepala Produksi"},
+    {name:"Ahmad Rosadi",position:"SPV Delivery"},
+    {name:"Dedy Mulyadi",position:"SPV Maintenance"},
+    {name:"Suroto",position:"Factory Manager"},
+    {name:"Aulia Ningrum",position:"Finance Manager"}
+  ]);
+
 
   const [policyTransportLeave,setPolicyTransportLeave]=useState(true);
   const [policyTransportMonthly,setPolicyTransportMonthly]=useState(true);
@@ -289,7 +297,7 @@ export function PayrollManagement() {
         pkwtt_paid_leave:true,
         pkwtt_leave_reduces_transport:policySection==="leave"?policyLeaveTransportDeduction:policyTransportLeave,
         transport_rules:transportSnapshot,
-        overtime_policy:policySection==="overtime"?{method:"HOURLY",formula_version:"APP_INTERNAL_1_2",daily:{base:overtimeDailyBase,divisor:173,factor:Number(overtimeDailyFactor),formula:"((basic_pay * 25) / 173) * 1.2"},monthly:{base:overtimeMonthlyBase,divisor:173,factor:Number(overtimeMonthlyFactor),formula:"(basic_pay / 173) * 1.2"},approved_only:overtimePaidApprovedOnly,legal_validation_confirmed:overtimeLegalValidation,status:overtimeLegalValidation?"PENDING_FULL_LEGAL_RULES":"NEEDS_LEGAL_VALIDATION"}:{method:"HOURLY",status:"NEEDS_APPROVAL"},
+        overtime_policy:policySection==="overtime"?{method:"HOURLY",formula_version:"APP_INTERNAL_1_2",daily:{base:overtimeDailyBase,divisor:173,factor:Number(overtimeDailyFactor),formula:"((basic_pay * 25) / 173) * 1.2"},monthly:{base:overtimeMonthlyBase,divisor:173,factor:Number(overtimeMonthlyFactor),formula:"(basic_pay / 173) * 1.2"},excluded_positions:overtimeExcludedPeople,approved_only:overtimePaidApprovedOnly,legal_validation_confirmed:overtimeLegalValidation,status:"PENDING_LEGAL_REVIEW",legal_reference:"PP 35/2021 Pasal 27 dan 31-33; rumus internal tidak mengesampingkan ketentuan hukum"}:{method:"HOURLY",status:"NEEDS_APPROVAL"},
         rounding_policy:{method:policyRounding,unit:policyRounding==="NEAREST_1000"?1000:policyRounding==="NEAREST_100"||policyRounding==="UP_100"||policyRounding==="DOWN_100"?100:1},
         taxable_components:[],
         pph21_mode:"EXCLUDED",
@@ -782,6 +790,17 @@ export function PayrollManagement() {
           <b className="text-sm">D. Persetujuan dan batas penerapan</b>
           <label className="flex gap-2 text-xs"><input type="checkbox" checked={overtimePaidApprovedOnly} onChange={e=>setOvertimePaidApprovedOnly(e.target.checked)}/> Hanya lembur yang tercatat dan disetujui atasan/HRD yang dapat dihitung.</label>
           <label className="flex gap-2 text-xs"><input type="checkbox" checked={overtimeLegalValidation} onChange={e=>setOvertimeLegalValidation(e.target.checked)}/> Saya menyatakan faktor pengali dan penerapan rumus telah diverifikasi terhadap ketentuan lembur yang berlaku.</label>
+        </div>
+        <div className="rounded-xl border border-slate-200 p-3 space-y-3">
+          <b className="text-sm">E. Kandidat jabatan yang dikecualikan dari pembayaran lembur</b>
+          <p className="text-xs text-slate-500">Daftar ini belum otomatis mengecualikan hak lembur. Pengecualian hanya dapat diterapkan apabila tugas nyata memenuhi kriteria golongan jabatan tertentu serta diatur dalam Perjanjian Kerja, Peraturan Perusahaan, atau PKB.</p>
+          <div className="space-y-2">{overtimeExcludedPeople.map((person,index)=><div key={index} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+            <input className={input} aria-label="Nama kandidat pengecualian lembur" value={person.name} onChange={e=>setOvertimeExcludedPeople(list=>list.map((p,i)=>i===index?{...p,name:e.target.value}:p))}/>
+            <input className={input} aria-label="Jabatan kandidat pengecualian lembur" value={person.position} onChange={e=>setOvertimeExcludedPeople(list=>list.map((p,i)=>i===index?{...p,position:e.target.value}:p))}/>
+            <button type="button" className="rounded-lg border border-rose-200 px-2 text-xs text-rose-700" onClick={()=>setOvertimeExcludedPeople(list=>list.filter((_,i)=>i!==index))}>Hapus</button>
+          </div>)}</div>
+          <button type="button" className="rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800" onClick={()=>setOvertimeExcludedPeople(list=>[...list,{name:"",position:""}])}>+ Tambah</button>
+        </div>
         </div>
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
           <b>Catatan kepatuhan:</b> Rumus 1,2 kali di atas adalah rumus internal yang Anda berikan. Ketentuan lembur di Indonesia membedakan pengali jam pertama, jam berikutnya, hari kerja, dan hari istirahat/libur. Karena itu, rumus 1,2 belum boleh dipakai sebagai satu-satunya rumus pembayaran lembur sebelum diverifikasi dan aturan faktor legal per hari/jam ditetapkan.
