@@ -302,6 +302,7 @@ export function PayrollManagement() {
         const excludedAllowanceDates=new Set([...accidentAttendanceRows.map(x=>x.attendance_date),...workAccidentDates]);
         const overtimeRows=(overtimeResult.data||[]).filter(x=>x.employee_id===employee.id);
         const approvedLeaveRows=(leaveResult.data||[]).filter(x=>x.employee_id===employee.id);
+        const overlappingLeaveDays=approvedLeaveRows.filter(x=>x.start_date<currentPeriod.start_date||x.end_date>currentPeriod.end_date).length;
          const approvedLeave=approvedLeaveRows.filter(x=>x.is_paid);
 
         const issues:string[]=[];
@@ -343,7 +344,7 @@ export function PayrollManagement() {
         const unpaidLeaveDays=unpaidLeaveRows.reduce((n,x)=>n+Number(x.requested_days||0),0);
         const unpaidAbsenceDays=unpaidAlphaDates.size+unpaidPermissionDates.size+unpaidSkdDays+unpaidLeaveDays;
         const approvedLeaveDays=approvedLeaveRows.reduce((n,x)=>n+Number(x.requested_days||0),0);
-        const overlappingLeaveDays=approvedLeaveRows.filter(x=>x.start_date<currentPeriod.start_date||x.end_date>currentPeriod.end_date).length;
+        
         const payableDays=comp?.pay_type==="DAILY"?Math.max(0,scheduledDays-unpaidAbsenceDays):0;
         const basePay=comp?.pay_type==="DAILY"&&scheduledDays>0?Number(comp.daily_rate||0)*payableDays:null;
         if(comp?.pay_type==="DAILY"&&scheduledDays===0)issues.push("Jadwal kerja SCHEDULED tidak ditemukan untuk periode ini; gaji harian ditahan sampai jadwal kerja dilengkapi.");
