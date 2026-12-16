@@ -122,7 +122,7 @@ export function AttendanceAnalysis(){
    // Kehadiran combines present and late records; pending records count only when both scans exist.
    if(["PRESENT","LATE"].includes(r.status)||(r.status==="PENDING"&&Boolean(r.check_in)&&Boolean(r.check_out)))g.kehadiran++;
    else if(r.status==="DAY_OFF")g.off++;
-   else if(r.status==="LEAVE")g.cuti++;
+   else if(["LEAVE","PERMISSION"].includes(r.status))g.cuti++;
    else if(["SICK","WORK_ACCIDENT"].includes(r.status))g.sakit++;
    groups.set(month,g);
   }
