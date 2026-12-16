@@ -237,12 +237,19 @@ export function PayrollManagement() {
 
   async function applySalaryChange(employee:Employee,payTypeValue:"DAILY"|"MONTHLY",amount:number,effectiveDate:string,reason:string,source:"MANUAL"|"IMPORT"){
     const db=createClient();
-    const current=[...compensations].filter(c=>c.employee_id===employee.id&&c.effective_from<=effectiveDate&&(!c.effective_to||c.effective_to>=effectiveDate)).sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0];
-    if(current&&current.pay_type!==payTypeValue)throw new Error(employee.npk+": jenis gaji berbeda dengan kompensasi aktif.");
+    const eligible=[...compensations].filter(c=>c.employee_id===employee.id&&c.effective_from<=effectiveDate&&(!c.effective_to||c.effective_to>=effectiveDate)).sort((a,b)=>b.effective_from.localeCompare(a.effective_from));
+    const current=eligible[0];
+    if(eligible.length>1)throw new Error(employee.npk+": terdapat rentang kompensasi tumpang tindih. Periksa riwayat sebelum mengubah.");
+    if(current&&current.pay_type!==payTypeValue)throw new Error(employee.npk+": jenis gaji berbeda dengan kompensasi yang berlaku.");
     if(current&&current.effective_from===effectiveDate)throw new Error(employee.npk+": sudah memiliki kompensasi pada tanggal efektif tersebut.");
     const oldAmount=current?Number(current.pay_type==="DAILY"?current.daily_rate:current.monthly_salary||0):0;
-    if(!current)throw new Error(employee.npk+": belum memiliki gaji awal.");
+    if(!current)throw new Error(employee.npk+": belum memiliki gaji awal untuk tanggal efektif tersebut.");
     if(amount<=oldAmount)throw new Error(employee.npk+": nominal baru harus lebih besar dari gaji sebelumnya.");
+    const nextRecords=compensations.filter(c=>c.employee_id===employee.id&&c.effective_from>effectiveDate).sort((a,b)=>a.effective_from.localeCompare(b.effective_from));
+    const next=nextRecords[0];
+    if(nextRecords.length>1&&nextRecords.some((c,i)=>i>0&&(!c.effective_to||c.effective_to>=nextRecords[i-1].effective_from)))throw new Error(employee.npk+": rentang kompensasi berikutnya bertabrakan.");
+    const endBeforeNext=next?(()=>{const d=new Date(next.effective_from+"T00:00:00");d.setDate(d.getDate()-1);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");})():null;
+    if(current.effective_from>=effectiveDate)throw new Error(employee.npk+": tanggal efektif harus setelah tanggal mulai kompensasi yang berlaku.");
     const {data:{user}}=await db.auth.getUser();
     if(!user)throw new Error("Sesi login berakhir.");
     const {data:history,error:historyError}=await db.from("employee_salary_history").insert({
@@ -252,11 +259,11 @@ export function PayrollManagement() {
     if(historyError)throw historyError;
     const {error:insertError}=await db.from("employee_compensation").insert({
       employee_id:employee.id,pay_type:payTypeValue,daily_rate:payTypeValue==="DAILY"?amount:null,
-      monthly_salary:payTypeValue==="MONTHLY"?amount:null,effective_from:effectiveDate,
-      effective_to:current.effective_to
+      monthly_salary:payTypeValue==="MONTHLY"?amount:null,effective_from:effectiveDate,effective_to:endBeforeNext
     });
     if(insertError){await db.from("employee_salary_history").delete().eq("id",history.id);throw insertError;}
-    const {error:updateError}=await db.from("employee_compensation").update({effective_to:(()=>{const d=new Date(effectiveDate+"T00:00:00");d.setDate(d.getDate()-1);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");})()}).eq("id",current.id);
+    const oldEnd=(()=>{const d=new Date(effectiveDate+"T00:00:00");d.setDate(d.getDate()-1);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");})();
+    const {error:updateError}=await db.from("employee_compensation").update({effective_to:oldEnd}).eq("id",current.id);
     if(updateError)throw updateError;
   }
 
