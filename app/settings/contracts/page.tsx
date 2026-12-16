@@ -162,7 +162,6 @@ export default function ContractDocumentSettingsPage() {
     focusTemplateEditor();
     document.execCommand(command,false,value);
     rememberEditorSelection();
-    syncTemplateEditor();
   }
 
   function applyEditorFont(font:string) {
@@ -182,7 +181,6 @@ export default function ContractDocumentSettingsPage() {
       node.replaceWith(span);
     });
     rememberEditorSelection();
-    syncTemplateEditor();
   }
 
   function insertTemplateToken(token:string) {
@@ -211,7 +209,6 @@ export default function ContractDocumentSettingsPage() {
     selection.removeAllRanges();
     selection.addRange(range);
     rememberEditorSelection();
-    syncTemplateEditor();
     setMessage(token+" disisipkan pada posisi kursor.");
   }
 
@@ -336,7 +333,6 @@ export default function ContractDocumentSettingsPage() {
       const {data:profile,error:profileError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();
       if(profileError) throw profileError;
       if(!profile?.is_active || profile.role!=="SUPER_ADMIN") throw new Error("Hanya Super Admin yang dapat mengubah template kontrak.");
-      if(!templateBody.trim()) throw new Error("Naskah template kontrak belum diisi.");
       const {data:existing,error:readError}=await db.from("company_settings").select("settings").eq("id","default").maybeSingle();
       if(readError) throw readError;
       const editorHtml=templateEditorRef.current?.innerHTML||templateBody;
@@ -448,7 +444,7 @@ export default function ContractDocumentSettingsPage() {
           <button type="button" title="Miring" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("italic")} className="rounded p-2 hover:bg-slate-200"><Italic size={16}/></button>
           <button type="button" title="Garis bawah" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("underline")} className="rounded p-2 hover:bg-slate-200"><Underline size={16}/></button>
           <label title="Warna teks" className="flex h-9 cursor-pointer items-center gap-1 rounded px-2 text-xs hover:bg-slate-200"><Type size={15}/><input aria-label="Warna teks" type="color" value={editorTextColor} onChange={e=>{setEditorTextColor(e.target.value);execEditor("foreColor",e.target.value);}} className="h-5 w-5 cursor-pointer border-0 bg-transparent p-0"/></label>
-          <label title="Warna sorotan" className="flex h-9 cursor-pointer items-center gap-1 rounded px-2 text-xs hover:bg-slate-200"><Highlighter size={15}/><input aria-label="Warna sorotan" type="color" value={editorHighlight} onChange={e=>{setEditorHighlight(e.target.value);focusTemplateEditor();document.execCommand("hiliteColor",false,e.target.value);syncTemplateEditor();}} className="h-5 w-5 cursor-pointer border-0 bg-transparent p-0"/></label>
+          <label title="Warna sorotan" className="flex h-9 cursor-pointer items-center gap-1 rounded px-2 text-xs hover:bg-slate-200"><Highlighter size={15}/><input aria-label="Warna sorotan" type="color" value={editorHighlight} onChange={e=>{setEditorHighlight(e.target.value);focusTemplateEditor();document.execCommand("hiliteColor",false,e.target.value);rememberEditorSelection();}} className="h-5 w-5 cursor-pointer border-0 bg-transparent p-0"/></label>
           <span className="mx-1 h-6 border-l border-slate-200"/>
           <button type="button" title="Rata kiri" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("justifyLeft")} className="rounded p-2 hover:bg-slate-200"><AlignLeft size={16}/></button>
           <button type="button" title="Rata tengah" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("justifyCenter")} className="rounded p-2 hover:bg-slate-200"><AlignCenter size={16}/></button>
@@ -473,7 +469,7 @@ export default function ContractDocumentSettingsPage() {
             {brandImageUrl&&<div className="mb-3 flex items-center justify-center"><img src={brandImageUrl} alt="Logo perusahaan" className="max-h-[76px] max-w-[170px] object-contain"/></div>}
             <div className="mb-6 border-b border-slate-700 pb-3 text-center"><p className="text-sm font-bold uppercase tracking-wide text-slate-900">PT ABDI PUTRA PRATAMA</p><p className="mt-1 text-[9px] text-slate-500">DOKUMEN PERJANJIAN KERJA</p></div>
             {editorMode==="edit"?
-              <div ref={templateEditorRef} contentEditable suppressContentEditableWarning spellCheck onInput={syncTemplateEditor} onKeyUp={rememberEditorSelection} onMouseUp={rememberEditorSelection} onBlur={rememberEditorSelection} onPaste={()=>{setTemplateSaved(false);}} className="contract-content contract-template-editor min-h-[900px] whitespace-normal break-words text-[11pt] leading-[1.45] text-slate-900 outline-none focus:ring-0 selection:bg-blue-100" style={{fontFamily:editorFont}} dangerouslySetInnerHTML={{__html:templateBody||"<p>Mulai ketik naskah di sini, atau tempelkan naskah dari Microsoft Word.</p>"}}/>
+              <div ref={templateEditorRef} contentEditable suppressContentEditableWarning spellCheck onInput={()=>setTemplateSaved(false)} onKeyUp={rememberEditorSelection} onMouseUp={rememberEditorSelection} onBlur={()=>{rememberEditorSelection();syncTemplateEditor();}} onPaste={()=>{setTemplateSaved(false);}} className="contract-content contract-template-editor min-h-[900px] whitespace-normal break-words text-[11pt] leading-[1.45] text-slate-900 outline-none focus:ring-0 selection:bg-blue-100" style={{fontFamily:editorFont}} dangerouslySetInnerHTML={{__html:templateBody||"<p>Mulai ketik naskah di sini, atau tempelkan naskah dari Microsoft Word.</p>"}}/>
               :
               <div className="contract-content whitespace-normal break-words text-[11pt] leading-[1.45] text-slate-900" style={{fontFamily:editorFont}} dangerouslySetInnerHTML={{__html:renderTemplateHtml(templateBody)}}/>
             }
