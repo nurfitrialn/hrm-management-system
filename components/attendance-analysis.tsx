@@ -11,13 +11,16 @@ type AttendanceRow = {
  late_minutes:number; effective_work_minutes:number; verification_status:string; notes:string|null;
  employee?:{npk:string;full_name:string;department_id:string|null;position_id:string|null;departments?:{name:string}|null;positions?:{name:string}|null}|null;
 };
-const labelStatus:Record<string,string>={PENDING:"Menunggu Verifikasi",PRESENT:"Hadir",LATE:"Terlambat",ABSENT:"Tidak Hadir",SICK:"Sakit",LEAVE:"Cuti",PERMISSION:"Izin",MISSING_IN:"Tidak Scan Masuk",MISSING_OUT:"Tidak Scan Pulang",HOLIDAY:"Libur"};
+type ScheduleOffRow={id:string;employee_id:string;work_date:string;notes:string|null;employees?:{npk:string;full_name:string;department_id:string|null;position_id:string|null;departments?:{name:string}|null;positions?:{name:string}|null}|null};
+type SicknessRow={id:string;employee_id:string;sick_date:string;sick_category:"SKD"|"WORK_ACCIDENT";days:number;payment_status:string;is_approved:boolean;diagnosis_note:string|null;incident_note:string|null;employees?:{npk:string;full_name:string;department_id:string|null;position_id:string|null;departments?:{name:string}|null;positions?:{name:string}|null}|null};
+type UnifiedRow=AttendanceRow&{record_type:"ATTENDANCE"|"DAY_OFF"|"SICKNESS"};
+const labelStatus:Record<string,string>={PENDING:"Menunggu Verifikasi",PRESENT:"Hadir",LATE:"Terlambat",ABSENT:"Tidak Hadir",SICK:"Sakit (SKD)",WORK_ACCIDENT:"Kecelakaan Kerja",DAY_OFF:"OFF / DAY OFF",LEAVE:"Cuti",PERMISSION:"Izin",MISSING_IN:"Tidak Scan Masuk",MISSING_OUT:"Tidak Scan Pulang",HOLIDAY:"Libur"};
 const dateInput=(d:Date)=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
 const monthStart=()=>{const d=new Date();return dateInput(new Date(d.getFullYear(),d.getMonth(),1));};
 const today=()=>dateInput(new Date());
 const minutes=(n:number)=>Math.floor(n/60)+"j "+String(n%60).padStart(2,"0")+"m";
 export function AttendanceAnalysis(){
- const [rows,setRows]=useState<AttendanceRow[]>([]);
+ const [rows,setRows]=useState<UnifiedRow[]>([]);
  const [departments,setDepartments]=useState<string[]>([]);
  const [positions,setPositions]=useState<string[]>([]);
  const [from,setFrom]=useState(monthStart());
@@ -37,11 +40,38 @@ export function AttendanceAnalysis(){
    const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(pError)throw pError;
    if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role)){throw new Error("Akses laporan absensi hanya untuk Super Admin dan HRD.");}
    setAuthenticated(true);
-   const {data,error:queryError}=await db.from("attendance_records")
-    .select("id,employee_id,attendance_date,status,check_in,check_out,late_minutes,effective_work_minutes,verification_status,notes,employee:employees(npk,full_name,department_id,position_id,departments(name),positions(name))")
-    .gte("attendance_date",from).lte("attendance_date",to).order("attendance_date",{ascending:false}).limit(10000);
-   if(queryError)throw queryError;
-   setRows((data||[]) as unknown as AttendanceRow[]);
+   const [attendanceResult,offResult,sicknessResult]=await Promise.all([
+    db.from("attendance_records")
+     .select("id,employee_id,attendance_date,status,check_in,check_out,late_minutes,effective_work_minutes,verification_status,notes,employee:employees(npk,full_name,department_id,position_id,departments(name),positions(name))")
+     .gte("attendance_date",from).lte("attendance_date",to).order("attendance_date",{ascending:false}).limit(10000),
+    db.from("work_schedules")
+     .select("id,employee_id,work_date,notes,employees:employees(npk,full_name,department_id,position_id,departments(name),positions(name))")
+     .eq("schedule_status","DAY_OFF").gte("work_date",from).lte("work_date",to).limit(10000),
+    db.from("sickness_records")
+     .select("id,employee_id,sick_date,sick_category,days,payment_status,is_approved,diagnosis_note,incident_note,employees:employees(npk,full_name,department_id,position_id,departments(name),positions(name))")
+     .gte("sick_date",from).lte("sick_date",to).eq("is_approved",true).limit(10000)
+   ]);
+   if(attendanceResult.error)throw attendanceResult.error;
+   if(offResult.error)throw new Error("Jadwal OFF gagal dibaca: "+offResult.error.message);
+   if(sicknessResult.error)throw new Error("Data sakit gagal dibaca: "+sicknessResult.error.message);
+   const attendanceRows=(attendanceResult.data||[]).map((r:any)=>({...r,record_type:"ATTENDANCE" as const}));
+   const offRows=(offResult.data||[]).map((r:any)=>({
+    id:"OFF-"+r.id,employee_id:r.employee_id,attendance_date:r.work_date,status:"DAY_OFF",
+    check_in:null,check_out:null,late_minutes:0,effective_work_minutes:0,
+    verification_status:"TERJADWAL",notes:r.notes,employee:r.employees,record_type:"DAY_OFF" as const
+   }));
+   const sickRows=(sicknessResult.data||[]).map((r:any)=>({
+    id:"SICK-"+r.id,employee_id:r.employee_id,attendance_date:r.sick_date,
+    status:r.sick_category==="WORK_ACCIDENT"?"WORK_ACCIDENT":"SICK",
+    check_in:null,check_out:null,late_minutes:0,effective_work_minutes:0,
+    verification_status:r.is_approved?"DISETUJUI":"MENUNGGU",
+    notes:r.sick_category==="WORK_ACCIDENT"?(r.incident_note||r.diagnosis_note):(r.diagnosis_note),
+    employee:r.employees,record_type:"SICKNESS" as const
+   }));
+   // Do not double-count a day when an attendance record already has the same date/status.
+   const attendanceKeys=new Set(attendanceRows.map((r:any)=>r.employee_id+"|"+r.attendance_date+"|"+r.status));
+   const unified=[...attendanceRows,...offRows.filter((r:any)=>!attendanceKeys.has(r.employee_id+"|"+r.attendance_date+"|DAY_OFF")),...sickRows.filter((r:any)=>!attendanceKeys.has(r.employee_id+"|"+r.attendance_date+"|"+r.status))] as UnifiedRow[];
+   setRows(unified.sort((a,b)=>b.attendance_date.localeCompare(a.attendance_date)));
   }catch(e){setError(e instanceof Error?e.message:"Laporan absensi gagal dimuat.");setRows([]);}
   finally{setLoading(false);}
  }
@@ -60,17 +90,20 @@ export function AttendanceAnalysis(){
   {label:"Hadir",value:count("PRESENT","LATE"),icon:<Clock3 size={17}/>},
   {label:"Terlambat",value:count("LATE"),icon:<Clock3 size={17}/>},
   {label:"Tidak Hadir",value:count("ABSENT"),icon:<AlertCircle size={17}/>},
+  {label:"OFF / DAY OFF",value:count("DAY_OFF"),icon:<CalendarDays size={17}/>},
+  {label:"Sakit",value:count("SICK"),icon:<AlertCircle size={17}/>},
+  {label:"Kecelakaan Kerja",value:count("WORK_ACCIDENT"),icon:<AlertCircle size={17}/>},
   {label:"Menunggu Verifikasi",value:count("PENDING","MISSING_IN","MISSING_OUT"),icon:<AlertCircle size={17}/>},
  ];
  const chart=useMemo(()=>{
   const groups=new Map<string,{month:string;hadir:number;terlambat:number;tidakHadir:number;cutiSakitIzin:number}>();
   for(const r of filtered){const month=r.attendance_date.slice(0,7);const g=groups.get(month)||{month,hadir:0,terlambat:0,tidakHadir:0,cutiSakitIzin:0};
-   if(r.status==="PRESENT")g.hadir++;else if(r.status==="LATE")g.terlambat++;else if(r.status==="ABSENT")g.tidakHadir++;else if(["SICK","LEAVE","PERMISSION"].includes(r.status))g.cutiSakitIzin++;groups.set(month,g);}
+   if(r.status==="PRESENT")g.hadir++;else if(r.status==="LATE")g.terlambat++;else if(r.status==="ABSENT")g.tidakHadir++;else if(["SICK","WORK_ACCIDENT","LEAVE","PERMISSION"].includes(r.status))g.cutiSakitIzin++;groups.set(month,g);}
   return Array.from(groups.values()).sort((a,b)=>a.month.localeCompare(b.month)).map(g=>({...g,month:new Date(g.month+"-01T00:00:00").toLocaleDateString("id-ID",{month:"short",year:"2-digit"})}));
  },[filtered]);
  function exportCsv(){
-  const head=["Tanggal","NPK","Nama","Departemen","Jabatan","Jam Masuk","Jam Pulang","Terlambat (menit)","Jam Efektif (menit)","Status","Verifikasi","Catatan"];
-  const body=filtered.map(r=>{const e=r.employee;return [r.attendance_date,e?.npk||"",e?.full_name||"",e?.departments?.name||"",e?.positions?.name||"",r.check_in?new Date(r.check_in).toLocaleTimeString("id-ID"):"",r.check_out?new Date(r.check_out).toLocaleTimeString("id-ID"):"",r.late_minutes,r.effective_work_minutes,labelStatus[r.status]||r.status,r.verification_status,r.notes||""];});
+  const head=["Tanggal","NPK","Nama","Departemen","Jabatan","Jam Masuk","Jam Pulang","Terlambat (menit)","Jam Efektif (menit)","Status","Verifikasi","Catatan","Sumber"];
+  const body=filtered.map(r=>{const e=r.employee;return [r.attendance_date,e?.npk||"",e?.full_name||"",e?.departments?.name||"",e?.positions?.name||"",r.check_in?new Date(r.check_in).toLocaleTimeString("id-ID"):"",r.check_out?new Date(r.check_out).toLocaleTimeString("id-ID"):"",r.late_minutes,r.effective_work_minutes,labelStatus[r.status]||r.status,r.verification_status,r.notes||"",r.record_type];});
   const csv="\uFEFF"+[head,...body].map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\r\n");
   const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="laporan-absensi-"+from+"-"+to+".csv";a.click();URL.revokeObjectURL(url);
  }
@@ -86,7 +119,7 @@ export function AttendanceAnalysis(){
  {error&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"><AlertCircle size={16} className="mr-2 inline"/>{error}</div>}
  <section className="grid gap-3 grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">{summary.map(s=><div key={s.label} className="rounded-2xl border border-slate-200 bg-white p-4"><div className="flex items-center gap-2 text-xs text-slate-500">{s.icon}{s.label}</div><p className="mt-2 text-2xl font-semibold tabular-nums text-slate-900">{loading?"—":s.value.toLocaleString("id-ID")}</p></div>)}</section>
  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="font-semibold text-slate-900">Tren Absensi Bulanan</h2><p className="mt-1 text-xs text-slate-500">Jumlah rekaman per status pada rentang tanggal terpilih.</p><div className="mt-4 h-72">{chart.length?<ResponsiveContainer width="100%" height="100%"><BarChart data={chart}><CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="month"/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="hadir" name="Hadir"/><Bar dataKey="terlambat" name="Terlambat"/><Bar dataKey="tidakHadir" name="Tidak Hadir"/><Bar dataKey="cutiSakitIzin" name="Cuti/Sakit/Izin"/></BarChart></ResponsiveContainer>:<div className="grid h-full place-items-center text-sm text-slate-400">Belum ada data untuk rentang tanggal ini.</div>}</div></section>
- <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Rincian Absensi</h2><p className="mt-1 text-xs text-slate-500">Menampilkan {filtered.length.toLocaleString("id-ID")} rekaman.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[1150px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr>{["Tanggal","NPK","Nama Karyawan","Departemen","Jabatan","Jam Masuk","Jam Pulang","Terlambat","Jam Efektif","Status","Verifikasi"].map(v=><th key={v} className="px-3 py-3">{v}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{loading?<tr><td colSpan={11} className="p-10 text-center text-slate-500">Memuat laporan...</td></tr>:filtered.length===0?<tr><td colSpan={11} className="p-10 text-center text-slate-500">Belum ada data absensi. Pastikan data pada menu Absensi Harian sudah terbentuk.</td></tr>:filtered.slice(0,1000).map(r=><tr key={r.id}><td className="whitespace-nowrap px-3 py-3">{new Date(r.attendance_date+"T00:00:00").toLocaleDateString("id-ID")}</td><td className="px-3 py-3 font-medium">{r.employee?.npk||"—"}</td><td className="px-3 py-3">{r.employee?.full_name||"—"}</td><td className="px-3 py-3">{r.employee?.departments?.name||"—"}</td><td className="px-3 py-3">{r.employee?.positions?.name||"—"}</td><td className="px-3 py-3">{r.check_in?new Date(r.check_in).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}):"—"}</td><td className="px-3 py-3">{r.check_out?new Date(r.check_out).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}):"—"}</td><td className="px-3 py-3">{r.late_minutes} mnt</td><td className="px-3 py-3">{minutes(r.effective_work_minutes)}</td><td className="px-3 py-3">{labelStatus[r.status]||r.status}</td><td className="px-3 py-3">{r.verification_status}</td></tr>)}</tbody></table></div>{filtered.length>1000&&<p className="border-t border-slate-100 p-3 text-xs text-slate-500">Tampilan tabel dibatasi 1.000 baris; ekspor CSV menyertakan semua hasil filter.</p>}</section>
- <p className="text-xs leading-5 text-slate-500">Catatan: laporan ini memakai data pada attendance_records. Kode harian Excel seperti H/O/C/C1/S/S1/I/A tidak otomatis dikonversi menjadi data database. Angka di dashboard hanya mewakili rekaman yang tersimpan pada periode dan filter aktif.</p>
+ <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Rincian Absensi</h2><p className="mt-1 text-xs text-slate-500">Menampilkan {filtered.length.toLocaleString("id-ID")} rekaman dari absensi, jadwal OFF, dan catatan sakit yang disetujui.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[1150px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr>{["Tanggal","NPK","Nama Karyawan","Departemen","Jabatan","Jam Masuk","Jam Pulang","Terlambat","Jam Efektif","Status","Verifikasi"].map(v=><th key={v} className="px-3 py-3">{v}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{loading?<tr><td colSpan={11} className="p-10 text-center text-slate-500">Memuat laporan...</td></tr>:filtered.length===0?<tr><td colSpan={11} className="p-10 text-center text-slate-500">Belum ada data absensi. Pastikan data pada menu Absensi Harian sudah terbentuk.</td></tr>:filtered.slice(0,1000).map(r=><tr key={r.id}><td className="whitespace-nowrap px-3 py-3">{new Date(r.attendance_date+"T00:00:00").toLocaleDateString("id-ID")}</td><td className="px-3 py-3 font-medium">{r.employee?.npk||"—"}</td><td className="px-3 py-3">{r.employee?.full_name||"—"}</td><td className="px-3 py-3">{r.employee?.departments?.name||"—"}</td><td className="px-3 py-3">{r.employee?.positions?.name||"—"}</td><td className="px-3 py-3">{r.check_in?new Date(r.check_in).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}):"—"}</td><td className="px-3 py-3">{r.check_out?new Date(r.check_out).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}):"—"}</td><td className="px-3 py-3">{r.late_minutes} mnt</td><td className="px-3 py-3">{minutes(r.effective_work_minutes)}</td><td className="px-3 py-3">{labelStatus[r.status]||r.status}</td><td className="px-3 py-3">{r.verification_status}</td></tr>)}</tbody></table></div>{filtered.length>1000&&<p className="border-t border-slate-100 p-3 text-xs text-slate-500">Tampilan tabel dibatasi 1.000 baris; ekspor CSV menyertakan semua hasil filter.</p>}</section>
+ <p className="text-xs leading-5 text-slate-500">Catatan: laporan menggabungkan attendance_records, jadwal DAY_OFF pada work_schedules, dan sickness_records yang disetujui. Data sakit yang sudah tercermin pada absensi dengan status yang sama tidak ditampilkan dua kali. Kode harian Excel tidak otomatis diubah menjadi catatan sumber.</p>
  </div></main></div>;
 }
