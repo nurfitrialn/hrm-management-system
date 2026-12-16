@@ -59,7 +59,7 @@ export function ShiftSchedule(){
  useEffect(()=>{void loadScheduleData();},[]);
  const scheduleDayKeys=(()=>{const keys:string[]=[];if(!scheduleFrom||!scheduleTo||scheduleTo<scheduleFrom)return keys;const d=new Date(scheduleFrom+"T00:00:00");const end=new Date(scheduleTo+"T00:00:00");while(d<=end&&keys.length<62){keys.push([d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-"));d.setDate(d.getDate()+1);}return keys;})();
  const isPlantOne=(e:any)=>String(e.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1");
- const visibleEmployees=scheduleEmployees.filter(e=>(scheduleDepartment==="ALL"||e.department_id===scheduleDepartment)&&(scheduleMode!=="PLANT1"||isPlantOne(e)));
+ const visibleEmployees=scheduleEmployees.filter(e=>(scheduleDepartment==="ALL"||e.department_id===scheduleDepartment)&&(scheduleMode==="PLANT1"?isPlantOne(e):!isPlantOne(e)));
  function defaultDayStatus(e:any,date:string){
   const dow=new Date(date+"T00:00:00").getDay();const group=e.position?.employee_group;
   const fixedFiveDay=e.position?.workdays_per_week===5||group==="MANAGEMENT";
