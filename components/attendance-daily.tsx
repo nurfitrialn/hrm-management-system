@@ -130,13 +130,13 @@ export function AttendanceDaily(){
         .select("id,npk,full_name,position_id").eq("employment_status","ACTIVE");
       if(empError)throw empError;
       const [{data:posData,error:posError},{data:groupRuleData,error:groupRuleError}]=await Promise.all([
-        db.from("positions").select("id,workdays_per_week,effective_minutes_per_day,saturday_effective_minutes,break_minutes,default_employment_type,employee_group"),
-        db.from("work_rule_settings").select("employee_group,workdays_per_week,effective_minutes_per_day,saturday_effective_minutes,break_minutes")
+        db.from("positions").select("id,workdays_per_week,effective_minutes_per_day,saturday_effective_minutes,break_minutes,short_break_minutes,default_employment_type,employee_group"),
+        db.from("work_rule_settings").select("employee_group,workdays_per_week,effective_minutes_per_day,saturday_effective_minutes,break_minutes,short_break_minutes")
       ]);
       if(posError)throw new Error("Aturan kerja per jabatan belum tersedia. Detail: "+posError.message);
       if(groupRuleError)throw new Error("Aturan kerja kelompok belum tersedia. Detail: "+groupRuleError.message);
-      const groupRules=new Map((groupRuleData||[]).map((rule:{employee_group:string;workdays_per_week:number;effective_minutes_per_day:number;saturday_effective_minutes:number;break_minutes:number})=>[rule.employee_group,rule]));
-      const positionsMap=new Map((posData||[]).map((p:{id:string;employee_group:string;workdays_per_week:number;saturday_effective_minutes:number;effective_minutes_per_day:number;break_minutes:number})=>[p.id,p]));
+      const groupRules=new Map((groupRuleData||[]).map((rule:{employee_group:string;workdays_per_week:number;effective_minutes_per_day:number;saturday_effective_minutes:number;break_minutes:number;short_break_minutes:number})=>[rule.employee_group,rule]));
+      const positionsMap=new Map((posData||[]).map((p:{id:string;employee_group:string;workdays_per_week:number;saturday_effective_minutes:number;effective_minutes_per_day:number;break_minutes:number;short_break_minutes:number})=>[p.id,p]));
       const empMap=new Map((empData||[]).map((e:{id:string;npk:string;full_name:string;position_id:string|null})=>{
         const position=e.position_id?positionsMap.get(e.position_id):undefined;
         const groupRule=position?groupRules.get(position.employee_group):undefined;
@@ -145,6 +145,7 @@ export function AttendanceDaily(){
           weekday:position.effective_minutes_per_day??groupRule?.effective_minutes_per_day??(fallback?430:490),
           saturday:position.saturday_effective_minutes??groupRule?.saturday_effective_minutes??(fallback?300:0),
           breakMinutes:position.break_minutes??groupRule?.break_minutes??50,
+          shortBreakMinutes:position.short_break_minutes??groupRule?.short_break_minutes??10,
           workdays:position.workdays_per_week??groupRule?.workdays_per_week??(fallback?6:5)
         }:null;
         return [e.id,{...e,rule}] as const;
@@ -305,7 +306,7 @@ export function AttendanceDaily(){
           }
           const late=Math.max(0,Math.round((entry.getTime()-expectedStart.getTime())/60000));
           const saturdayShiftCode=dow===6&&["S1","S2","NS6"].includes(shift);
-          const breakMinutes=scheduleShift.break_minutes??rule.breakMinutes;
+          const breakMinutes=(scheduleShift.break_minutes??rule.breakMinutes)+(rule.shortBreakMinutes??10);
           const cap=dow===6?(saturdayShiftCode?Math.max(0,300-breakMinutes):rule.saturday):rule.weekday;
           const elapsed=exit?Math.max(0,Math.round((exit.getTime()-entry.getTime())/60000)):0;
           const effective=exit?Math.max(0,Math.min(cap,elapsed-breakMinutes)):0;
@@ -320,7 +321,7 @@ export function AttendanceDaily(){
             inWindowScans.length>1?"Terdapat scan masuk berulang, misalnya setelah istirahat; periksa pasangan scan HRD.":null,
             unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd)?"Terdapat scan dengan keterangan tidak dikenali dalam jendela kerja.":null,
             !exit?"Scan pulang belum dapat ditentukan otomatis.":null,
-            "Istirahat "+breakMinutes+" menit dikurangkan satu kali dari jam efektif.",
+            "Istirahat utama dan break tambahan total "+breakMinutes+" menit dikurangkan dari jam efektif.",
             saturdayShiftCode?"Aturan Sabtu: "+(shift==="S2"?"Shift 2 16.00–21.00":"Shift 08.00–13.00")+"; batas akhir tersebut menjadi awal penghitungan lembur.":null,
             "Wajib diverifikasi HRD."
           ].filter(Boolean).join(" ");
