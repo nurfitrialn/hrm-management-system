@@ -133,6 +133,16 @@ export default function ContractDocumentSettingsPage() {
     setTemplateSaved(false);
   }
 
+  // Keep the contentEditable DOM uncontrolled while the user is typing.
+  // React must not re-apply dangerouslySetInnerHTML on editor rerenders.
+  useEffect(() => {
+    if(editorMode!=="edit") return;
+    const editor=templateEditorRef.current;
+    if(!editor || document.activeElement===editor) return;
+    const nextHtml=templateBody||"<p>Mulai ketik naskah di sini, atau tempelkan naskah dari Microsoft Word.</p>";
+    if(editor.innerHTML!==nextHtml) editor.innerHTML=nextHtml;
+  }, [templateBody,editorMode]);
+
   function rememberEditorSelection() {
     const selection=window.getSelection();
     if(!selection||!selection.rangeCount)return;
@@ -469,7 +479,7 @@ export default function ContractDocumentSettingsPage() {
             {brandImageUrl&&<div className="mb-3 flex items-center justify-center"><img src={brandImageUrl} alt="Logo perusahaan" className="max-h-[76px] max-w-[170px] object-contain"/></div>}
             <div className="mb-6 border-b border-slate-700 pb-3 text-center"><p className="text-sm font-bold uppercase tracking-wide text-slate-900">PT ABDI PUTRA PRATAMA</p><p className="mt-1 text-[9px] text-slate-500">DOKUMEN PERJANJIAN KERJA</p></div>
             {editorMode==="edit"?
-              <div ref={templateEditorRef} contentEditable suppressContentEditableWarning spellCheck onInput={()=>setTemplateSaved(false)} onKeyUp={rememberEditorSelection} onMouseUp={rememberEditorSelection} onBlur={()=>{rememberEditorSelection();syncTemplateEditor();}} onPaste={()=>{setTemplateSaved(false);}} className="contract-content contract-template-editor min-h-[900px] whitespace-normal break-words text-[11pt] leading-[1.45] text-slate-900 outline-none focus:ring-0 selection:bg-blue-100" style={{fontFamily:editorFont}} dangerouslySetInnerHTML={{__html:templateBody||"<p>Mulai ketik naskah di sini, atau tempelkan naskah dari Microsoft Word.</p>"}}/>
+              <div ref={templateEditorRef} contentEditable suppressContentEditableWarning spellCheck onInput={()=>{setTemplateSaved(false);rememberEditorSelection();}} onKeyUp={rememberEditorSelection} onMouseUp={rememberEditorSelection} onBlur={()=>{rememberEditorSelection();syncTemplateEditor();}} onPaste={()=>{setTemplateSaved(false);}} className="contract-content contract-template-editor min-h-[900px] whitespace-normal break-words text-[11pt] leading-[1.45] text-slate-900 outline-none focus:ring-0 selection:bg-blue-100" style={{fontFamily:editorFont}}/>
               :
               <div className="contract-content whitespace-normal break-words text-[11pt] leading-[1.45] text-slate-900" style={{fontFamily:editorFont}} dangerouslySetInnerHTML={{__html:renderTemplateHtml(templateBody)}}/>
             }
