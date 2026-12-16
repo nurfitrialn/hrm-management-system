@@ -33,7 +33,7 @@ drop policy if exists hr_documents_update_hr on public.hr_documents;
 create policy hr_documents_update_hr
 on public.hr_documents for update to authenticated
 using (public.is_hr_admin())
-with check (public.is_hr_admin() and created_by = auth.uid());
+with check (public.is_hr_admin());
 
 drop policy if exists hr_documents_delete_hr on public.hr_documents;
 create policy hr_documents_delete_hr
