@@ -8,10 +8,11 @@ type Status = "SUBMITTED" | "APPROVED" | "REJECTED" | "PAID";
 type Employee = { id: string; npk: string; full_name: string };
 type Overtime = {
   id: string; employee_id: string; work_date: string; start_at: string; end_at: string;
-  approved_minutes: number; status: Status; approved_by: string | null; approved_at: string | null; notes: string | null;
+  approved_minutes: number; status: Status; approved_by: string | null; approved_at: string | null; notes: string | null; source_attendance_id?: string | null;
   employee?: { npk: string; full_name: string } | null;
 };
 type Filter = "ALL" | Status;
+type AttendanceCandidate = {id:string;employee_id:string;attendance_date:string;check_in:string|null;check_out:string|null;verification_status:string;status:string;employee?:{npk:string;full_name:string}|null;shift?:{shift_code:string;start_time:string;end_time:string;is_overnight:boolean}|null};
 const labels: Record<Status, string> = { SUBMITTED: "Menunggu Persetujuan", APPROVED: "Disetujui", REJECTED: "Ditolak", PAID: "Dibayar" };
 const dayLabel = (v: string) => new Date(v + "T00:00:00").toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" });
 const timeLabel = (v: string) => new Date(v).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
@@ -20,6 +21,9 @@ const errText = (e: unknown) => e && typeof e === "object" && "message" in e ? S
 
 export function OvertimeManagement() {
   const [rows, setRows] = useState<Overtime[]>([]);
+  const [candidates,setCandidates]=useState<AttendanceCandidate[]>([]);
+  const [activeTab,setActiveTab]=useState<"records"|"candidates">("records");
+  const [candidateMinutes,setCandidateMinutes]=useState<Record<string,string>>({});
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [filter, setFilter] = useState<Filter>("SUBMITTED");
   const [search, setSearch] = useState("");
@@ -51,13 +55,18 @@ export function OvertimeManagement() {
       if (profileError) throw profileError;
       if (!profile?.is_active || !["SUPER_ADMIN", "HRD"].includes(profile.role)) throw new Error("Akses modul Lembur hanya untuk Super Admin dan HRD.");
       const [overtime, employeeResult] = await Promise.all([
-        db.from("overtime_records").select("id,employee_id,work_date,start_at,end_at,approved_minutes,status,approved_by,approved_at,notes,employee:employees(npk,full_name)").order("work_date", { ascending: false }).limit(500),
+        db.from("overtime_records").select("id,employee_id,work_date,start_at,end_at,approved_minutes,status,approved_by,approved_at,notes,source_attendance_id,employee:employees(npk,full_name)").order("work_date", { ascending: false }).limit(500),
         db.from("employees").select("id,npk,full_name").eq("employment_status", "ACTIVE").order("full_name")
       ]);
       if (overtime.error) throw overtime.error;
       if (employeeResult.error) throw employeeResult.error;
       setRows((overtime.data || []) as unknown as Overtime[]);
       setEmployees((employeeResult.data || []) as Employee[]);
+      const {data:attendanceData,error:attendanceError}=await db.from("attendance_records").select("id,employee_id,attendance_date,check_in,check_out,verification_status,status,employee:employees(npk,full_name),schedule:work_schedules(shifts:shifts(shift_code,start_time,end_time,is_overnight))").eq("verification_status","VERIFIED").not("check_out","is",null).order("attendance_date",{ascending:false}).limit(1500);
+      if(attendanceError)throw attendanceError;
+      const savedSourceIds=new Set(((overtime.data||[]) as any[]).map(x=>x.source_attendance_id).filter(Boolean));
+      const eligible=((attendanceData||[]) as any[]).filter(row=>row.status==="PRESENT"||row.status==="LATE").filter(row=>row.check_in&&row.check_out).filter(row=>!savedSourceIds.has(row.id)).map(row=>({...row,employee:Array.isArray(row.employee)?row.employee[0]||null:row.employee||null,schedule:Array.isArray(row.schedule)?row.schedule[0]||null:row.schedule||null,shift:(()=>{const sc=Array.isArray(row.schedule)?row.schedule[0]:row.schedule;const sh=sc?.shifts;return Array.isArray(sh)?sh[0]||null:sh||null;})()}));
+      setCandidates(eligible.map(row=>({...row,shift:row.shift||null})));
     } catch (e) { setError(errText(e)); setRows([]); }
     finally { setLoading(false); }
   }
@@ -76,6 +85,31 @@ export function OvertimeManagement() {
     return matchesText && (filter === "ALL" || r.status === filter);
   }), [rows, search, filter]);
 
+  const candidateDuration=(row:AttendanceCandidate)=>{
+    if(!row.check_out||!row.shift?.end_time)return 0;
+    const end=new Date(row.check_out).getTime();
+    const [hh,mm]=String(row.shift.end_time).slice(0,5).split(":").map(Number);
+    const scheduled=new Date(row.attendance_date+"T00:00:00");
+    scheduled.setHours(hh,mm,0,0);
+    if(row.shift.is_overnight&&hh===0)scheduled.setDate(scheduled.getDate()+1);
+    return Math.max(0,Math.floor((end-scheduled.getTime())/60000));
+  };
+  async function submitCandidate(row:AttendanceCandidate){
+    const suggested=candidateDuration(row);
+    const minutesValue=Number(candidateMinutes[row.id]??String(suggested));
+    if(!Number.isInteger(minutesValue)||minutesValue<=0){setError("Durasi lembur yang diajukan harus lebih dari 0 menit.");return;}
+    const start=row.shift?.end_time?new Date(row.attendance_date+"T"+row.shift.end_time.slice(0,5)+":00"):new Date(row.check_in!);
+    const startAt=new Date(start);
+    const endAt=new Date(row.check_out!);
+    if(endAt<=startAt){setError("Jam pulang aktual tidak melewati jam akhir jadwal.");return;}
+    setBusy(row.id);setError("");setNotice("");
+    try{
+      const db=createClient();const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
+      const {error}=await db.from("overtime_records").insert({employee_id:row.employee_id,work_date:row.attendance_date,start_at:startAt.toISOString(),end_at:endAt.toISOString(),approved_minutes:0,status:"SUBMITTED",approved_by:null,approved_at:null,source_attendance_id:row.id,notes:"Kandidat lembur dari fingerprint. Absensi telah diverifikasi HRD. Estimasi selisih pulang: "+suggested+" menit. Menunggu pemeriksaan dan persetujuan HRD."});
+      if(error){if(error.code==="23505")throw new Error("Kandidat ini sudah pernah dikirim ke menu Lembur.");throw error;}
+      setNotice("Kandidat lembur berhasil dikirim ke antrean persetujuan HRD.");await load();
+    }catch(e){setError(errText(e));}finally{setBusy("");}
+  }
   function resetForm() {
     setEmployeeSearch(""); setEmployeeId(""); setWorkDate(today()); setStartTime("16:00"); setEndTime("17:00");
     setMinutes("60"); setStatus("SUBMITTED"); setNotes("");
@@ -161,13 +195,15 @@ export function OvertimeManagement() {
   return <div className="space-y-6">
     <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
       <div><p className="text-xs font-semibold tracking-[.18em] text-emerald-700">TIME MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold text-slate-900">Lembur</h1><p className="mt-2 text-sm text-slate-500">Pencatatan lembur berdasarkan formulir manual dan proses persetujuan HRD.</p></div>
-      <div className="flex gap-2"><button onClick={() => void load()} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600"><RefreshCw size={15}/> Muat Ulang</button><button onClick={() => { setError(""); setNotice(""); setFormOpen(true); }} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white"><Plus size={16}/> Input Lembur</button></div>
+      <div className="flex gap-2"><button onClick={() => void load()} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600"><RefreshCw size={15}/> Muat Ulang</button><button onClick={() => { setError(""); setNotice(""); setFormOpen(true); }} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white"><Plus size={16}/> Input Lembur Manual</button></div>
     </header>
     {error && <div role="alert" className="flex gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"><AlertCircle size={17}/>{error}</div>}
     {notice && <div role="status" className="flex gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 size={17}/>{notice}</div>}
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <Stat label="Total Catatan" value={counts.all}/><Stat label="Menunggu Persetujuan" value={counts.submitted}/><Stat label="Disetujui" value={counts.approved}/><Stat label="Sudah Dibayar" value={counts.paid}/>
     </section>
+    <nav className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2"><button type="button" onClick={()=>setActiveTab("records")} className={activeTab==="records"?"rounded-lg bg-[#176044] px-4 py-2.5 text-sm font-semibold text-white":"rounded-lg px-4 py-2.5 text-sm text-slate-600"}>Daftar Lembur</button><button type="button" onClick={()=>{setActiveTab("candidates");void load();}} className={activeTab==="candidates"?"rounded-lg bg-[#176044] px-4 py-2.5 text-sm font-semibold text-white":"rounded-lg px-4 py-2.5 text-sm text-slate-600"}>Deteksi Potensi Lembur dari Fingerprint ({candidates.length})</button></nav>
+    {activeTab==="records"&&<>
     <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="flex flex-col gap-3 md:flex-row"><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari NPK, nama karyawan, atau catatan..." className={input + " min-w-0 flex-1"}/><select value={filter} onChange={e => setFilter(e.target.value as Filter)} className={input}><option value="SUBMITTED">Menunggu Persetujuan</option><option value="APPROVED">Disetujui</option><option value="REJECTED">Ditolak</option><option value="PAID">Dibayar</option><option value="ALL">Semua Status</option></select></div>
     </section>
@@ -177,7 +213,9 @@ export function OvertimeManagement() {
         {loading ? <tr><td colSpan={6} className="px-4 py-12 text-center text-slate-500">Memuat data...</td></tr> : filtered.length === 0 ? <tr><td colSpan={6} className="px-4 py-12 text-center text-slate-500">Belum ada catatan lembur. Gunakan Input Lembur untuk mencatat formulir manual.</td></tr> : filtered.map(row => <tr key={row.id}><td className="px-4 py-3"><p className="font-medium text-slate-800">{row.employee?.full_name || "Karyawan"}</p><p className="text-xs text-slate-400">{row.employee?.npk || "—"}</p></td><td className="px-4 py-3">{dayLabel(row.work_date)}</td><td className="px-4 py-3">{timeLabel(row.start_at)} – {timeLabel(row.end_at)}</td><td className="px-4 py-3">{row.approved_minutes ? row.approved_minutes + " menit" : "—"}</td><td className="px-4 py-3"><span className={"rounded-full px-2.5 py-1 text-xs " + (row.status === "APPROVED" ? "bg-emerald-50 text-emerald-700" : row.status === "REJECTED" ? "bg-rose-50 text-rose-700" : row.status === "PAID" ? "bg-sky-50 text-sky-700" : "bg-amber-50 text-amber-700")}>{labels[row.status]}</span></td><td className="px-4 py-3 text-right"><button onClick={() => { setSelected(row); setDecisionNote(""); }} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs">Detail</button>{row.status === "APPROVED" && <button onClick={() => void markPaid(row)} disabled={!!busy} className="ml-2 rounded-lg border border-sky-200 px-3 py-1.5 text-xs text-sky-700">{busy === row.id ? "..." : "Tandai Dibayar"}</button>}<button onClick={() => void deleteOvertime(row)} disabled={!!busy||row.status==="PAID"} title="Hapus catatan lembur" className="ml-2 inline-flex items-center rounded-lg border border-rose-200 p-1.5 text-rose-700 disabled:opacity-30"><Trash2 size={14}/></button></td></tr>)}
       </tbody></table></div>
     </section>
-    {formOpen && <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><form onSubmit={createRecord} className="my-6 w-full max-w-xl rounded-2xl bg-white shadow-2xl">
+    </>}
+    {activeTab==="candidates"&&<section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Deteksi Potensi Lembur dari Fingerprint</h2><p className="mt-1 text-xs text-slate-500">Hanya absensi terverifikasi dengan jam pulang setelah jam akhir shift yang ditampilkan. Durasi merupakan estimasi dan harus diperiksa HRD.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[1000px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">Karyawan</th><th className="px-4 py-3">Tanggal</th><th className="px-4 py-3">Shift</th><th className="px-4 py-3">Jadwal Pulang</th><th className="px-4 py-3">Fingerprint Pulang</th><th className="px-4 py-3">Estimasi Selisih</th><th className="px-4 py-3">Durasi Diajukan (menit)</th><th className="px-4 py-3">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">{loading?<tr><td colSpan={8} className="px-4 py-10 text-center text-slate-500">Memuat data...</td></tr>:candidates.length===0?<tr><td colSpan={8} className="px-4 py-10 text-center text-slate-500">Tidak ditemukan kandidat dari absensi terverifikasi. Pastikan jadwal shift tersedia dan jam pulang melewati jadwal.</td></tr>:candidates.map(row=>{const mins=candidateDuration(row);return <tr key={row.id}><td className="px-4 py-3"><p className="font-medium">{row.employee?.full_name||"Karyawan"}</p><p className="text-xs text-slate-400">{row.employee?.npk||"—"}</p></td><td className="px-4 py-3">{dayLabel(row.attendance_date)}</td><td className="px-4 py-3">{row.shift?.shift_code||"—"}</td><td className="px-4 py-3">{row.shift?.end_time?.slice(0,5)||"—"}</td><td className="px-4 py-3">{row.check_out?timeLabel(row.check_out):"—"}</td><td className="px-4 py-3">{mins} menit</td><td className="px-4 py-3"><input aria-label={"Durasi lembur "+(row.employee?.full_name||"")} type="number" min="1" max={mins} value={candidateMinutes[row.id]??String(mins)} onChange={e=>setCandidateMinutes(old=>({...old,[row.id]:e.target.value}))} className="h-9 w-28 rounded-lg border border-slate-200 px-2"/></td><td className="px-4 py-3"><button onClick={()=>void submitCandidate(row)} disabled={!!busy||mins<=0} className="rounded-lg bg-[#176044] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{busy===row.id?"Mengirim...":"Kirim ke HRD"}</button></td></tr>})}</tbody></table></div></section>}
+    {formOpen && <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"> z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><form onSubmit={createRecord} className="my-6 w-full max-w-xl rounded-2xl bg-white shadow-2xl">
       <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold">Input Formulir Lembur Manual</h2><p className="mt-1 text-xs text-slate-500">Catat berdasarkan formulir lembur yang diterima HRD.</p></div><button type="button" onClick={() => setFormOpen(false)} className="text-sm text-slate-500">Tutup</button></div>
       <div className="grid gap-4 p-5 sm:grid-cols-2">
         <div className="sm:col-span-2"><label className="text-xs font-medium text-slate-600">Cari Karyawan (NPK atau Nama)<input value={employeeSearch} onChange={e => { setEmployeeSearch(e.target.value); setEmployeeId(""); }} required={!employee} placeholder="Ketik NPK atau nama..." className={input}/></label>{employeeSearch && !employee && <div className="mt-1 max-h-40 overflow-auto rounded-xl border border-slate-200">{matches.length ? matches.map(e => <button type="button" key={e.id} onClick={() => { setEmployeeId(e.id); setEmployeeSearch(e.npk + " — " + e.full_name); }} className="flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-emerald-50"><span>{e.full_name}</span><span className="text-slate-500">{e.npk}</span></button>) : <p className="p-3 text-xs text-slate-500">Tidak ditemukan.</p>}</div>}{employee && <div className="mt-2 grid grid-cols-2 gap-2"><Info label="NPK" value={employee.npk}/><Info label="Nama" value={employee.full_name}/></div>}</div>
