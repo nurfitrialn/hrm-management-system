@@ -184,7 +184,7 @@ export function AttendanceAnalysis(){
     if(resolved==="HADIR"&&!isVerified)return "PERLU VERIFIKASI";
     return resolved;
    }
-   if(sch?.schedule_status==="DAY_OFF")return String(sch.notes||"").toLowerCase().includes("piket")?"PIKET":"OFF";
+   if(sch?.schedule_status==="DAY_OFF")return "OFF";
    if(sch?.schedule_status==="HOLIDAY")return "LIBUR";
    if(overtimeMap.has(k))return "LEMBUR";
    if(sch?.schedule_status==="SCHEDULED")return "·";
