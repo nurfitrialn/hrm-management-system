@@ -6,7 +6,7 @@ import { Wallet, RefreshCw, Plus, AlertCircle, CheckCircle2, CalendarDays, Setti
 
 type PeriodStatus = "OPEN" | "PROCESSING" | "REVIEWED" | "APPROVED" | "PAID" | "CLOSED";
 type Period = { id: string; period_code: string; period_label: string; start_date: string; end_date: string; payment_date: string; status: PeriodStatus; created_at: string };
-type Employee = { id: string; npk: string; full_name: string; employment_type: string | null };
+type Employee = { id: string; npk: string; full_name: string; placement?: string|null; employment_type: string | null };
 type Compensation = { id: string; employee_id: string; pay_type: "DAILY" | "MONTHLY"; daily_rate: number | null; monthly_salary: number | null; monthly_prorata_days: 20 | 25 | null; effective_from: string; effective_to: string | null };
 type Component = { id: string; code: string; name: string; component_type: "EARNING" | "DEDUCTION"; calculation_method: string; is_taxable: boolean; is_active: boolean };
 type EmployeeComponent = { id: string; employee_id: string; salary_component_id: string; amount: number; effective_from: string; effective_to: string | null };
@@ -189,7 +189,7 @@ export function PayrollManagement() {
       setAuthorized(true);
       const [pp,ee,cc,ss,es,sh]=await Promise.all([
         db.from("payroll_periods").select("id,period_code,period_label,start_date,end_date,payment_date,status,created_at").order("start_date",{ascending:false}).limit(100),
-        db.from("employees").select("id,npk,full_name,employment_type").eq("employment_status","ACTIVE").order("full_name"),
+        db.from("employees").select("id,npk,full_name,placement,employment_type").eq("employment_status","ACTIVE").order("full_name"),
         db.from("employee_compensation").select("id,employee_id,pay_type,daily_rate,monthly_salary,monthly_prorata_days,effective_from,effective_to").order("effective_from",{ascending:false}),
         db.from("salary_components").select("id,code,name,component_type,calculation_method,is_taxable,is_active").order("name"),
         db.from("employee_salary_components").select("id,employee_id,salary_component_id,amount,effective_from,effective_to").order("effective_from",{ascending:false}),
@@ -273,6 +273,8 @@ export function PayrollManagement() {
         const scheduledRows=(scheduledResult.data||[]).filter(x=>x.employee_id===employee.id);
         const scheduledDates=new Set(scheduledRows.map(x=>x.work_date));
         const scheduledDays=scheduledDates.size;
+        const plantOneEmployee=String(employee.placement||"").trim().toLowerCase().replace(/\\s+/g," ").includes("plant 1");
+        const plantOnePendingDates=plantOneEmployee?Array.from(scheduledDates).filter(date=>!attendanceRows.some(row=>row.employee_id===employee.id&&row.attendance_date===date)):[];
         const offDates=new Set(dayOffRows.map(x=>x.work_date));
         const attendanceDates=new Set(attendanceRows.map(x=>x.attendance_date));
         // DAY_OFF is a schedule exclusion, never a payable attendance day.
@@ -346,7 +348,9 @@ export function PayrollManagement() {
         const approvedLeaveDays=approvedLeaveRows.reduce((n,x)=>n+Number(x.requested_days||0),0);
         
         const payableDays=comp?.pay_type==="DAILY"?Math.max(0,scheduledDays-unpaidAbsenceDays):0;
-        const basePay=comp?.pay_type==="DAILY"&&scheduledDays>0?Number(comp.daily_rate||0)*payableDays:null;
+        if(plantOnePendingDates.length)issues.push(plantOnePendingDates.length+" hari kerja Plant 1 belum memiliki absensi; menunggu keputusan manual HRD. Payroll ditahan untuk karyawan ini.");
+        const payrollHold=plantOnePendingDates.length>0;
+        const basePay=comp?.pay_type==="DAILY"&&scheduledDays>0&&!payrollHold?Number(comp.daily_rate||0)*payableDays:null;
         if(comp?.pay_type==="DAILY"&&scheduledDays===0)issues.push("Jadwal kerja SCHEDULED tidak ditemukan untuk periode ini; gaji harian ditahan sampai jadwal kerja dilengkapi.");
         if(comp?.pay_type==="DAILY"&&unpaidAbsenceDays>scheduledDays)issues.push("Jumlah hari tidak dibayar melebihi hari kerja terjadwal; periksa data absensi dan cuti.");
         const monthlySalary=comp?.pay_type==="MONTHLY"?Number(comp.monthly_salary||0):null;
@@ -360,13 +364,13 @@ export function PayrollManagement() {
         const activeCalendarDays=Math.max(0,Math.round((activeEndDate.getTime()-activeStartDate.getTime())/86400000)+1);
         const periodCalendarDays=Math.max(1,Math.round((periodEndDate.getTime()-periodStartDate.getTime())/86400000)+1);
         const monthlyPartial=!!comp&&comp.pay_type==="MONTHLY"&&(effectiveStart>currentPeriod.start_date||!!comp.effective_to&&comp.effective_to<currentPeriod.end_date);
-        const monthlyPay=monthlySalary===null?null:monthlyPartial&&prorataDays>0?monthlySalary/ prorataDays * Math.min(prorataDays,activeCalendarDays):monthlyPartial?null:monthlySalary;
+        const monthlyPay=payrollHold?null:monthlySalary===null?null:monthlyPartial&&prorataDays>0?monthlySalary/ prorataDays * Math.min(prorataDays,activeCalendarDays):monthlyPartial?null:monthlySalary;
         if(monthlyPartial&&prorataDays<=0)issues.push("Kompensasi bulanan berubah di tengah periode, tetapi dasar prorata 20/25 hari tidak tersedia.");
         if(monthlyPartial&&activeCalendarDays>prorataDays)issues.push("Hari kalender efektif melebihi basis prorata 20/25; prorata bulanan perlu pemeriksaan HRD.");
         const grossKnown=basePay===null&&monthlyPay===null?null:(basePay??monthlyPay??0)+fixedEarnings+roleAllowance;
         const netKnown=grossKnown===null||items.some(x=>x.method==="PERCENTAGE")?null:grossKnown-fixedDeductions;
         if(manualDeductionRows.length)issues.push(manualDeductionRows.length+" catatan potongan manual termasuk dalam komponen potongan tetap.");
-        return {employee,compensation:comp,items,offDays,scheduledDays,unpaidAbsenceDays,presentDays,payableDays,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay:basePay??monthlyPay,fixedEarnings,fixedDeductions,grossKnown,deductionKnown:fixedDeductions,netKnown,issues};
+        return {employee,compensation:comp,items,offDays,scheduledDays,unpaidAbsenceDays,presentDays,payableDays,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay:payrollHold?null:(basePay??monthlyPay),fixedEarnings:payrollHold?0:fixedEarnings,fixedDeductions,grossKnown:payrollHold?null:grossKnown,deductionKnown:fixedDeductions,netKnown:payrollHold?null:netKnown,issues};
       });
       setPreviewEmployees(rows);setPreviewOpen(true);setPreviewPolicySet(effectivePolicySet);
       const auditRows=rows.flatMap(row=>[
