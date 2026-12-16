@@ -301,7 +301,8 @@ export function PayrollManagement() {
         const accidentAttendanceRows=attendanceRows.filter(x=>workAccidentDates.has(x.attendance_date));
         const excludedAllowanceDates=new Set([...accidentAttendanceRows.map(x=>x.attendance_date),...workAccidentDates]);
         const overtimeRows=(overtimeResult.data||[]).filter(x=>x.employee_id===employee.id);
-        const approvedLeave=(leaveResult.data||[]).filter(x=>x.employee_id===employee.id&&x.is_paid);
+        const approvedLeaveRows=(leaveResult.data||[]).filter(x=>x.employee_id===employee.id);
+         const approvedLeave=approvedLeaveRows.filter(x=>x.is_paid);
         const issues:string[]=[];
         const absencePolicy=absenceVersion.absence_policy||{};
         const approvedPaidLeaveDays=approvedLeave.reduce((n,x)=>n+Number(x.requested_days||0),0);
@@ -336,7 +337,7 @@ export function PayrollManagement() {
         const presentDays=attendanceRows.filter(x=>["PRESENT","LATE"].includes(String(x.status).toUpperCase())).length;
         const unpaidAlphaDates=new Set(attendanceRows.filter(x=>scheduledDates.has(x.attendance_date)&&String(x.status).toUpperCase()==="ABSENT"&&absencePolicy.ALPHA==="UNPAID").map(x=>x.attendance_date));
         const unpaidPermissionDates=new Set(attendanceRows.filter(x=>scheduledDates.has(x.attendance_date)&&String(x.status).toUpperCase()==="PERMISSION"&&absencePolicy.PERMISSION==="UNPAID").map(x=>x.attendance_date));
-        const unpaidLeaveDays=approvedLeave.filter(x=>!x.is_paid).reduce((n,x)=>n+Number(x.requested_days||0),0);
+        const unpaidLeaveDays=approvedLeaveRows.filter(x=>!x.is_paid).reduce((n,x)=>n+Number(x.requested_days||0),0);
         const unpaidAbsenceDays=unpaidAlphaDates.size+unpaidPermissionDates.size+unpaidSkdDays+unpaidLeaveDays;
         const payableDays=comp?.pay_type==="DAILY"?Math.max(0,scheduledDays-unpaidAbsenceDays):0;
         const basePay=comp?.pay_type==="DAILY"&&scheduledDays>0?Number(comp.daily_rate||0)*payableDays:null;
