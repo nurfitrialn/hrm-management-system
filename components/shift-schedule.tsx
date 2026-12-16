@@ -101,8 +101,10 @@ export function ShiftSchedule(){
     payload.push({employee_id:e.id,work_date:date,schedule_status:status,shift_id:status==="SCHEDULED"?nonShift.id:null,notes:status==="SCHEDULED"?"Non Shift tetap pagi 08.00–16.00; tidak mengikuti rolling shift.":existing?.notes||"Jadwal OFF/Libur dipertahankan."});
    }
    const db=createClient();
-   const {error}=await db.from("work_schedules").upsert(payload,{onConflict:"employee_id,work_date"});
-   if(error)throw error;
+   for(let i=0;i<payload.length;i+=500){
+    const {error}=await db.from("work_schedules").upsert(payload.slice(i,i+500),{onConflict:"employee_id,work_date"});
+    if(error)throw error;
+   }
    setScheduleNotice("Jadwal Non Shift tetap pagi berhasil diterapkan untuk "+visibleEmployees.length+" karyawan. OFF dan Libur tetap dipertahankan.");
    await loadScheduleData();
   }catch(e){setScheduleError(errorText(e));}finally{setScheduleSaving(false);}
