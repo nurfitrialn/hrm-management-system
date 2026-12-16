@@ -329,8 +329,8 @@ export function PayrollManagement() {
         // Daily payroll is based on verified actual attendance, with the existing paid-SKD and paid-work-accident exceptions.
         const presentDays=attendanceRows.filter(x=>["PRESENT","LATE"].includes(String(x.status).toUpperCase())).length;
         const payableDays=comp?.pay_type==="DAILY"?presentDays+paidSkdDays+workAccidentDays:0;
-        const basePay=comp?.pay_type==="DAILY"?Number(comp.daily_rate||0)*payableDays:monthlyTotal===null?null:Math.max(0,monthlyTotal-roleAllowance);
-        const grossKnown=basePay===null?null:basePay+fixedEarnings;
+        const basePay=comp?.pay_type==="DAILY"?Number(comp.daily_rate||0)*payableDays:null;
+        const grossKnown=basePay===null?null:basePay+fixedEarnings+roleAllowance;
         const netKnown=grossKnown===null||items.some(x=>x.method==="PERCENTAGE")?null:grossKnown-fixedDeductions;
         if(manualDeductionRows.length)issues.push(manualDeductionRows.length+" catatan potongan manual termasuk dalam komponen potongan tetap.");
         return {employee,compensation:comp,items,offDays,presentDays,payableDays,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay,fixedEarnings,fixedDeductions,grossKnown,deductionKnown:fixedDeductions,netKnown,issues};
