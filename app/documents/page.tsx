@@ -5,7 +5,7 @@ import { Sidebar } from "@/components/sidebar";
 import { createClient } from "@/lib/supabase/client";
 import {
   AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, FilePlus2, FileText,
-  Heading1, Heading2, Italic, List, ListOrdered, Loader2, Minus, PanelTop,
+  Heading1, Heading2, Italic, List, ListOrdered, Loader2, PanelTop,
   Printer, RefreshCw, Save, Search, Strikethrough, Underline, X, Table2,
   Download, ExternalLink, Trash2, ChevronLeft, ChevronRight, Type, Upload,
 } from "lucide-react";
@@ -245,7 +245,7 @@ export default function DocumentsPage() {
         {error && <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
         {notice && <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
         <div className="mb-5 flex flex-wrap gap-2 border-b border-slate-200">
-          {([{key:"editor",label:"Editor Dokumen"},{key:"archive",label:"Arsip Dokumen"},{key:"contracts",label:"Dokumen Kontrak"}] as const).map(item => <button key={item.key} onClick={() => setTab(item.key)} className={`border-b-2 px-4 py-3 text-sm font-medium transition ${tab===item.key?"border-emerald-600 text-emerald-700":"border-transparent text-slate-500 hover:text-slate-800"}`}>{item.label}</button>)}
+          {([{key:"editor",label:"Editor Dokumen"},{key:"archive",label:"Arsip Dokumen"},{key:"contracts",label:"Dokumen Kontrak"}] as const).map(item => <button key={item.key} onClick={() => { setTab(item.key); if (item.key === "editor" && editorRef.current && !editorRef.current.innerHTML) editorRef.current.innerHTML = newDocumentHtml(title); }} className={`border-b-2 px-4 py-3 text-sm font-medium transition ${tab===item.key?"border-emerald-600 text-emerald-700":"border-transparent text-slate-500 hover:text-slate-800"}`}>{item.label}</button>)}
         </div>
 
         {tab === "editor" && <div className="space-y-4">
