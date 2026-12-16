@@ -274,6 +274,18 @@ export function PayrollManagement() {
         const scheduledDates=new Set(scheduledRows.map(x=>x.work_date));
         const scheduledDays=scheduledDates.size;
         const plantOneEmployee=String(employee.placement||"").trim().toLowerCase().replace(/\\s+/g," ").includes("plant 1");
+        let plantOnePendingDates:string[]=[];
+        if(plantOneEmployee){
+          const {data:plantDecisions,error:plantDecisionError}=await db.from("plant1_absence_decisions").select("work_date,decision").eq("employee_id",employee.id).gte("work_date",currentPeriod.start_date).lte("work_date",currentPeriod.end_date);
+          if(plantDecisionError)throw plantDecisionError;
+          const decided=new Map((plantDecisions||[]).map((x:any)=>[x.work_date,x.decision]));
+          plantOnePendingDates=Array.from(scheduledDates).filter(date=>{
+            const attendanceExists=attendanceRows.some(row=>row.employee_id===employee.id&&row.attendance_date===date);
+            const decision=decided.get(date);
+            return !attendanceExists&&(!decision||decision==="PENDING_HRD");
+          });
+        }
+        const plantOneEmployee=String(employee.placement||"").trim().toLowerCase().replace(/\\s+/g," ").includes("plant 1");
         const plantOnePendingDates=plantOneEmployee?Array.from(scheduledDates).filter(date=>!attendanceRows.some(row=>row.employee_id===employee.id&&row.attendance_date===date)):[];
         const offDates=new Set(dayOffRows.map(x=>x.work_date));
         const attendanceDates=new Set(attendanceRows.map(x=>x.attendance_date));
@@ -348,6 +360,8 @@ export function PayrollManagement() {
         const approvedLeaveDays=approvedLeaveRows.reduce((n,x)=>n+Number(x.requested_days||0),0);
         
         const payableDays=comp?.pay_type==="DAILY"?Math.max(0,scheduledDays-unpaidAbsenceDays):0;
+        if(plantOnePendingDates.length)issues.push(plantOnePendingDates.length+" hari kerja Plant 1 belum memiliki absensi dan belum diputuskan HRD; proses payroll karyawan ini ditahan.");
+        const payrollHold=plantOnePendingDates.length>0;
         if(plantOnePendingDates.length)issues.push(plantOnePendingDates.length+" hari kerja Plant 1 belum memiliki absensi; menunggu keputusan manual HRD. Payroll ditahan untuk karyawan ini.");
         const payrollHold=plantOnePendingDates.length>0;
         const basePay=comp?.pay_type==="DAILY"&&scheduledDays>0&&!payrollHold?Number(comp.daily_rate||0)*payableDays:null;
