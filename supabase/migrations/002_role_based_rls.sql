@@ -60,10 +60,22 @@ for select to authenticated
 using (id = auth.uid() or public.is_hr_admin());
 
 -- Organization and master data.
-create policy "departments_read_authenticated" on public.departments
-for select to authenticated using (true);
-create policy "departments_manage_hr" on public.departments
-for all to authenticated using (public.is_hr_admin()) with check (public.is_hr_admin());
+drop policy if exists "departments_read_authenticated"
+on public.departments;
+
+create policy "departments_read_authenticated"
+on public.departments
+for select to authenticated
+using (true);
+
+drop policy if exists "departments_manage_hr"
+on public.departments;
+
+create policy "departments_manage_hr"
+on public.departments
+for all to authenticated
+using (public.is_hr_admin())
+with check (public.is_hr_admin());
 
 create policy "positions_read_authenticated" on public.positions
 for select to authenticated using (true);
