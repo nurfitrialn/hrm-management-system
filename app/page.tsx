@@ -39,6 +39,9 @@ export default function HomePage() {
   const [employees, setEmployees] = useState<DashboardEmployee[]>([]);
   const [chartLoading, setChartLoading] = useState(true);
   const [chartError, setChartError] = useState("");
+  const [todayAttendance,setTodayAttendance] = useState<number|null>(null);
+  const [pendingRequests,setPendingRequests] = useState<number|null>(null);
+  const [metricsError,setMetricsError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -54,13 +57,23 @@ export default function HomePage() {
           return;
         }
         if(active) setAccessState("allowed");
-        const { data: employeeRows, error: employeeError } = await supabase
-          .from("employees")
-          .select("id,employment_status,departments(name),positions(name)")
-          .limit(10000);
-        if (employeeError) throw employeeError;
-        if (active) setEmployees((employeeRows || []) as unknown as DashboardEmployee[]);
-        if (active) setChartLoading(false);
+        const todayKey = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+        const [employeeResult,attendanceResult,leaveResult,overtimeResult] = await Promise.all([
+          supabase.from("employees").select("id,employment_status,departments(name),positions(name)").limit(10000),
+          supabase.from("attendance_records").select("id,status").eq("attendance_date",todayKey),
+          supabase.from("leave_requests").select("id").eq("status","SUBMITTED"),
+          supabase.from("overtime_records").select("id").eq("status","SUBMITTED")
+        ]);
+        if(employeeResult.error) throw employeeResult.error;
+        if(active) setEmployees((employeeResult.data||[]) as unknown as DashboardEmployee[]);
+        const metricErrors=[attendanceResult.error,leaveResult.error,overtimeResult.error].filter(Boolean);
+        if(metricErrors.length) {
+          if(active) setMetricsError(metricErrors.map(e=>e?.message||"Query gagal").join(" · "));
+        } else if(active) {
+          setTodayAttendance((attendanceResult.data||[]).filter((row:any)=>["PRESENT","LATE","PENDING","MISSING_IN","MISSING_OUT"].includes(row.status)).length);
+          setPendingRequests((leaveResult.data||[]).length+(overtimeResult.data||[]).length);
+        }
+        if(active) setChartLoading(false);
       } catch (error) {
         if(active) {
           setAccessState("denied");
@@ -298,11 +311,12 @@ export default function HomePage() {
             </div>
           </section>
 
+          {metricsError && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">Sebagian ringkasan belum dapat dimuat dari database: {metricsError}</div>}
           <section className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-4">
             {[
-              { label: "Karyawan Aktif", value: "—", note: "Total tenaga kerja aktif", icon: Users, tone: "emerald", index: "01" },
-              { label: "Hadir Hari Ini", value: "—", note: "Ringkasan kehadiran harian", icon: UserCheck, tone: "sky", index: "02" },
-              { label: "Pengajuan Menunggu", value: "—", note: "Cuti, izin, dan lembur", icon: ClipboardCheck, tone: "amber", index: "03" },
+              { label: "Karyawan Aktif", value: String(employees.filter(e=>e.employment_status==="ACTIVE").length), note: "Total tenaga kerja aktif dari Master Data", icon: Users, tone: "emerald", index: "01" },
+              { label: "Hadir Hari Ini", value: todayAttendance===null ? "—" : String(todayAttendance), note: "Absensi hari ini · Asia/Jakarta", icon: UserCheck, tone: "sky", index: "02" },
+              { label: "Pengajuan Menunggu", value: pendingRequests===null ? "—" : String(pendingRequests), note: "Cuti/izin dan lembur berstatus menunggu", icon: ClipboardCheck, tone: "amber", index: "03" },
               { label: "Periode Payroll", value: "29–28", note: "Pembayaran setiap tanggal 5", icon: Wallet, tone: "violet", index: "04" }
             ].map(({label,value,note,icon:Icon,tone,index}) => <article key={label} className="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_4px_18px_-12px_rgba(15,23,42,0.22)] transition duration-200 hover:-translate-y-1 hover:border-emerald-200 hover:shadow-lg">
               <div className="absolute -right-6 -top-8 h-24 w-24 rounded-full bg-slate-50 transition group-hover:scale-125"/>
