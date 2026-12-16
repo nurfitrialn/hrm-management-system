@@ -15,6 +15,7 @@ export function DayOffManagement(){
  const [departments,setDepartments]=useState<Department[]>([]);
  const [rows,setRows]=useState<OffRow[]>([]);
  const [selected,setSelected]=useState<string[]>([]);
+ const [selectedRows,setSelectedRows]=useState<string[]>([]);
  const [department,setDepartment]=useState("ALL");
  const [offDate,setOffDate]=useState(today());
  const [notes,setNotes]=useState("");
@@ -39,7 +40,7 @@ export function DayOffManagement(){
     db.from("work_schedules").select("id,employee_id,work_date,notes,schedule_status").eq("schedule_status","DAY_OFF").gte("work_date",from).lte("work_date",to).order("work_date")
    ]);
    if(er.error)throw er.error;if(dr.error)throw dr.error;if(sr.error)throw sr.error;
-   setEmployees((er.data||[]) as Employee[]);setDepartments((dr.data||[]) as Department[]);setRows((sr.data||[]) as OffRow[]);
+   setEmployees((er.data||[]) as Employee[]);setDepartments((dr.data||[]) as Department[]);setRows((sr.data||[]) as OffRow[]);setSelectedRows(old=>old.filter(id=>(sr.data||[]).some((r:any)=>r.id===id)));
   }catch(e){setError(errorText(e));}
   finally{setLoading(false);}
  }
@@ -82,6 +83,27 @@ export function DayOffManagement(){
   catch(e){setError(errorText(e));}finally{setSaving(false);}
  }
 
+ function toggleRow(id:string){setSelectedRows(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id]);}
+ function toggleAllRows(){setSelectedRows(old=>rows.length>0&&rows.every(r=>old.includes(r.id))?[]:rows.map(r=>r.id));}
+ async function removeSelectedRows(){
+  const targets=rows.filter(r=>selectedRows.includes(r.id));
+  if(!targets.length){setError("Pilih minimal satu jadwal OFF pada tabel.");return;}
+  const message=targets.length===rows.length
+   ?"Hapus SEMUA "+targets.length+" jadwal OFF pada rentang tanggal yang ditampilkan? Tindakan ini tidak dapat dibatalkan."
+   :"Hapus "+targets.length+" jadwal OFF yang dipilih? Tindakan ini tidak dapat dibatalkan.";
+  if(!window.confirm(message))return;
+  setSaving(true);setError("");setNotice("");
+  try{
+   const db=createClient();
+   const {error:e}=await db.from("work_schedules").delete().in("id",targets.map(r=>r.id)).eq("schedule_status","DAY_OFF");
+   if(e)throw e;
+   setSelectedRows([]);
+   setNotice(targets.length+" jadwal OFF berhasil dihapus. Periksa kembali jadwal kerja pengganti bila diperlukan.");
+   await load();
+  }catch(e){setError(errorText(e));}
+  finally{setSaving(false);}
+ }
+
  const input="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800";
  return <div className="space-y-6">
   <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold tracking-[.18em] text-emerald-700">TIME MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold text-slate-900">Jadwal OFF / DAY OFF</h1><p className="mt-2 max-w-3xl text-sm text-slate-500">Atur hari istirahat secara fleksibel per karyawan atau kelompok. Hari OFF PHL tidak dibayar dan tidak dianggap alpha.</p></div><button onClick={()=>void load()} className="inline-flex h-10 items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600"><RefreshCw size={15}/> Muat Ulang</button></header>
@@ -102,7 +124,11 @@ export function DayOffManagement(){
   </section>
   <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><h2 className="font-semibold text-slate-900">Daftar Jadwal OFF</h2><p className="mt-1 text-xs text-slate-500">Jadwal OFF yang tersimpan pada rentang tanggal berikut.</p></div><div className="grid grid-cols-2 gap-2"><label className="text-xs text-slate-600">Dari<input type="date" value={from} onChange={e=>setFrom(e.target.value)} className={input}/></label><label className="text-xs text-slate-600">Sampai<input type="date" value={to} onChange={e=>setTo(e.target.value)} className={input}/></label></div></div>
-   <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[620px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">Tanggal</th><th className="p-3">NPK</th><th className="p-3">Nama</th><th className="p-3">Departemen</th><th className="p-3">Catatan</th><th className="p-3 text-right">Aksi</th></tr></thead><tbody>{rows.map(row=>{const e=employeeMap.get(row.employee_id);return <tr key={row.id} className="border-t border-slate-100"><td className="p-3 whitespace-nowrap">{new Date(row.work_date+"T00:00:00").toLocaleDateString("id-ID")}</td><td className="p-3">{e?.npk||"—"}</td><td className="p-3 font-medium">{e?.full_name||"Karyawan"}</td><td className="p-3">{departmentMap.get(e?.department_id||"")||"—"}</td><td className="p-3">{row.notes||"—"}</td><td className="p-3 text-right"><button onClick={()=>void removeOff(row)} disabled={saving} title="Hapus jadwal OFF" className="rounded-lg border border-rose-200 p-2 text-rose-700 disabled:opacity-40"><Trash2 size={14}/></button></td></tr>})}{!rows.length&&<tr><td colSpan={6} className="p-6 text-center text-sm text-slate-500">Belum ada jadwal OFF pada rentang ini.</td></tr>}</tbody></table></div>
+   <div className="mt-4 mb-3 flex flex-wrap items-center justify-between gap-3">
+    <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600"><input type="checkbox" checked={rows.length>0&&rows.every(r=>selectedRows.includes(r.id))} onChange={toggleAllRows} disabled={!rows.length||saving} className="h-4 w-4 accent-emerald-700"/>Pilih semua jadwal pada tabel</label>
+    <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-slate-500">{selectedRows.length} dari {rows.length} dipilih</span><button type="button" onClick={()=>void removeSelectedRows()} disabled={saving||selectedRows.length===0} className="inline-flex h-9 items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 disabled:cursor-not-allowed disabled:opacity-40"><Trash2 size={14}/>{saving?"Memproses...":"Hapus yang dipilih"}</button></div>
+   </div>
+   <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="w-10 p-3"><span className="sr-only">Pilih</span></th><th className="p-3">Tanggal</th><th className="p-3">NPK</th><th className="p-3">Nama</th><th className="p-3">Departemen</th><th className="p-3">Catatan</th><th className="p-3 text-right">Aksi</th></tr></thead><tbody>{rows.map(row=>{const e=employeeMap.get(row.employee_id);return <tr key={row.id} className="border-t border-slate-100"><td className="p-3"><input type="checkbox" aria-label={"Pilih jadwal OFF "+(e?.full_name||"karyawan")+" "+row.work_date} checked={selectedRows.includes(row.id)} onChange={()=>toggleRow(row.id)} disabled={saving} className="h-4 w-4 accent-emerald-700"/></td><td className="p-3 whitespace-nowrap">{new Date(row.work_date+"T00:00:00").toLocaleDateString("id-ID")}</td><td className="p-3">{e?.npk||"—"}</td><td className="p-3 font-medium">{e?.full_name||"Karyawan"}</td><td className="p-3">{departmentMap.get(e?.department_id||"")||"—"}</td><td className="p-3">{row.notes||"—"}</td><td className="p-3 text-right"><button onClick={()=>void removeOff(row)} disabled={saving} title="Hapus jadwal OFF" className="rounded-lg border border-rose-200 p-2 text-rose-700 disabled:opacity-40"><Trash2 size={14}/></button></td></tr>})}{!rows.length&&<tr><td colSpan={7} className="p-6 text-center text-sm text-slate-500">Belum ada jadwal OFF pada rentang ini.</td></tr>}</tbody></table></div>
   </section>
  </div>;
 }
