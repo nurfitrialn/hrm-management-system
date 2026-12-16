@@ -60,6 +60,13 @@ export function PayrollManagement() {
     other_special:{days:"according_to_law_or_company_policy",paid:true,document:true}
   });
   const [policyLeaveTransportDeduction,setPolicyLeaveTransportDeduction]=useState(true);
+  const [overtimeDailyFactor,setOvertimeDailyFactor]=useState("1.2");
+  const [overtimeMonthlyFactor,setOvertimeMonthlyFactor]=useState("1.2");
+  const [overtimeMonthlyBase,setOvertimeMonthlyBase]=useState<"BASIC_ONLY"|"BASIC_PLUS_FIXED_POSITION">("BASIC_ONLY");
+  const [overtimeDailyBase,setOvertimeDailyBase]=useState<"BASIC_X_25"|"BASIC_X_26">("BASIC_X_25");
+  const [overtimeLegalValidation,setOvertimeLegalValidation]=useState(false);
+  const [overtimePaidApprovedOnly,setOvertimePaidApprovedOnly]=useState(true);
+
   const [policyTransportLeave,setPolicyTransportLeave]=useState(true);
   const [policyTransportMonthly,setPolicyTransportMonthly]=useState(true);
   const [transportMonthlyEmployeeType,setTransportMonthlyEmployeeType]=useState<"SELECTED_EMPLOYEES"|"ALL_MONTHLY">("SELECTED_EMPLOYEES");
@@ -282,7 +289,7 @@ export function PayrollManagement() {
         pkwtt_paid_leave:true,
         pkwtt_leave_reduces_transport:policySection==="leave"?policyLeaveTransportDeduction:policyTransportLeave,
         transport_rules:transportSnapshot,
-        overtime_policy:{method:"HOURLY",status:"NEEDS_APPROVAL"},
+        overtime_policy:policySection==="overtime"?{method:"HOURLY",formula_version:"APP_INTERNAL_1_2",daily:{base:overtimeDailyBase,divisor:173,factor:Number(overtimeDailyFactor),formula:"((basic_pay * 25) / 173) * 1.2"},monthly:{base:overtimeMonthlyBase,divisor:173,factor:Number(overtimeMonthlyFactor),formula:"(basic_pay / 173) * 1.2"},approved_only:overtimePaidApprovedOnly,legal_validation_confirmed:overtimeLegalValidation,status:overtimeLegalValidation?"PENDING_FULL_LEGAL_RULES":"NEEDS_LEGAL_VALIDATION"}:{method:"HOURLY",status:"NEEDS_APPROVAL"},
         rounding_policy:{method:policyRounding,unit:policyRounding==="NEAREST_1000"?1000:policyRounding==="NEAREST_100"||policyRounding==="UP_100"||policyRounding==="DOWN_100"?100:1},
         taxable_components:[],
         pph21_mode:"EXCLUDED",
@@ -750,7 +757,36 @@ export function PayrollManagement() {
         </div>
         <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">Catatan: Transport adalah komponen terpisah dari upah lembur. Kehadiran pada hari libur tidak otomatis menggantikan kewajiban pembayaran upah lembur. Jangan menerapkan potongan ganda untuk satu hari yang sama.</div>
       </div>}
-      {policySection==="overtime"&&<div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Tarif per jam dan faktor pengali hari kerja/libur belum disahkan. Form ini belum mengaktifkan perhitungan lembur otomatis.</div>}
+      {policySection==="overtime"&&<div className="space-y-3">
+        <div className="rounded-xl border border-slate-200 p-3">
+          <b className="text-sm">A. Dasar perhitungan lembur PT APP</b>
+          <p className="mt-1 text-xs text-slate-500">Rumus internal yang disampaikan perusahaan: upah per jam ditambah 20% dari upah per jam. Hasilnya setara 1,2 kali upah per jam.</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 p-3 space-y-3">
+          <b className="text-sm">B. Karyawan harian</b>
+          <div className="rounded-lg bg-slate-50 p-3 text-sm font-medium">((Gaji pokok × 25) ÷ 173) + 20% × ((Gaji pokok × 25) ÷ 173)</div>
+          <p className="text-xs text-slate-500">Sederhana: (Gaji pokok × 25 ÷ 173) × 1,2.</p>
+          <label className={fieldLabel}>Pengali internal harian<input type="number" min="1" step="0.01" className={input} value={overtimeDailyFactor} onChange={e=>setOvertimeDailyFactor(e.target.value)}/></label>
+          <label className={fieldLabel}>Pembagi upah harian<input className={input} value="173 jam" readOnly/></label>
+          <label className={fieldLabel}>Pengali konversi gaji pokok<select className={input} value={overtimeDailyBase} onChange={e=>setOvertimeDailyBase(e.target.value as any)}><option value="BASIC_X_25">Gaji pokok × 25</option><option value="BASIC_X_26">Gaji pokok × 26</option></select></label>
+        </div>
+        <div className="rounded-xl border border-slate-200 p-3 space-y-3">
+          <b className="text-sm">C. Karyawan bulanan</b>
+          <div className="rounded-lg bg-slate-50 p-3 text-sm font-medium">(Gaji pokok ÷ 173) + 20% × (Gaji pokok ÷ 173)</div>
+          <p className="text-xs text-slate-500">Sederhana: (Gaji pokok ÷ 173) × 1,2.</p>
+          <label className={fieldLabel}>Pengali internal bulanan<input type="number" min="1" step="0.01" className={input} value={overtimeMonthlyFactor} onChange={e=>setOvertimeMonthlyFactor(e.target.value)}/></label>
+          <label className={fieldLabel}>Dasar upah yang digunakan<select className={input} value={overtimeMonthlyBase} onChange={e=>setOvertimeMonthlyBase(e.target.value as any)}><option value="BASIC_ONLY">Gaji pokok saja</option><option value="BASIC_PLUS_FIXED_POSITION">Gaji pokok + tunjangan jabatan tetap</option></select></label>
+          <label className={fieldLabel}>Pembagi upah bulanan<input className={input} value="173 jam" readOnly/></label>
+        </div>
+        <div className="rounded-xl border border-slate-200 p-3 space-y-2">
+          <b className="text-sm">D. Persetujuan dan batas penerapan</b>
+          <label className="flex gap-2 text-xs"><input type="checkbox" checked={overtimePaidApprovedOnly} onChange={e=>setOvertimePaidApprovedOnly(e.target.checked)}/> Hanya lembur yang tercatat dan disetujui atasan/HRD yang dapat dihitung.</label>
+          <label className="flex gap-2 text-xs"><input type="checkbox" checked={overtimeLegalValidation} onChange={e=>setOvertimeLegalValidation(e.target.checked)}/> Saya menyatakan faktor pengali dan penerapan rumus telah diverifikasi terhadap ketentuan lembur yang berlaku.</label>
+        </div>
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+          <b>Catatan kepatuhan:</b> Rumus 1,2 kali di atas adalah rumus internal yang Anda berikan. Ketentuan lembur di Indonesia membedakan pengali jam pertama, jam berikutnya, hari kerja, dan hari istirahat/libur. Karena itu, rumus 1,2 belum boleh dipakai sebagai satu-satunya rumus pembayaran lembur sebelum diverifikasi dan aturan faktor legal per hari/jam ditetapkan.
+        </div>
+      </div>}
       {policySection==="bpjs"&&<div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Atur BPJS per karyawan pada tab Potongan BPJS. Dasar upah, tarif, dan kepesertaan perlu diverifikasi sebelum kalkulasi otomatis diaktifkan.</div>}
       {policySection==="tax"&&<div className="rounded-xl border border-slate-200 p-3"><b>PPh 21: ditunda</b><p className="mt-1 text-xs text-slate-500">Sesuai keputusan perusahaan, pajak belum dihitung otomatis pada tahap ini.</p></div>}
       <label className={fieldLabel}>Catatan perubahan<textarea className={input} rows={2} value={policyNotes} onChange={e=>setPolicyNotes(e.target.value)} placeholder="Alasan perubahan atau nomor keputusan"/></label>
