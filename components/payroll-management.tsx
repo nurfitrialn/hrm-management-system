@@ -46,7 +46,9 @@ export function PayrollManagement() {
   const [salaryPolicyBasis,setSalaryPolicyBasis]=useState<"DAILY"|"MONTHLY"|"MIXED">("MIXED");
   const [salaryPolicyProrata,setSalaryPolicyProrata]=useState<"FIXED_20_25">("FIXED_20_25");
 
-  const [policyAbsence,setPolicyAbsence]=useState<Record<string,string>>({ALPHA:"UNPAID",SICK:"PAID_ONCE_MONTHLY",PERMISSION:"UNCONFIGURED",PAID_LEAVE:"PAID",UNPAID_LEAVE:"UNPAID",DAY_OFF:"EXCLUDED"});
+  const [policyAbsence,setPolicyAbsence]=useState<Record<string,string>>({ALPHA:"UNPAID",SICK:"PAID_ONCE_MONTHLY",WORK_ACCIDENT:"PAID",PERMISSION:"UNPAID",PAID_LEAVE:"PAID",UNPAID_LEAVE:"UNPAID",DAY_OFF:"EXCLUDED"});
+  const [sicknessPaidSkdLimit,setSicknessPaidSkdLimit]=useState("1");
+  const [sicknessSkdLinkToTimeManagement,setSicknessSkdLinkToTimeManagement]=useState(true);
   const [policyRounding,setPolicyRounding]=useState<"NONE"|"NEAREST_100"|"NEAREST_1000"|"UP_100"|"DOWN_100">("NONE");
   const [policyLeaveRules,setPolicyLeaveRules]=useState<Record<string,{days:number|string;paid:boolean;document:boolean;notes?:string}>>({
     annual:{days:12,paid:true,document:false},
@@ -186,11 +188,11 @@ export function PayrollManagement() {
       if(es.error)throw new Error("Data tunjangan belum dapat dibaca. Jalankan migration 021_fix_employee_salary_component_rls.sql pada Supabase SQL Editor. Detail: "+es.error.message);
       if(sh.error)throw new Error("Riwayat kenaikan gaji belum tersedia. Jalankan migration 052_employee_salary_history.sql. Detail: "+sh.error.message);
       const policyResult=await db.from("company_payroll_policies").select("pay_basis,period_start_day,period_end_day,payment_day,overtime_method_label,overtime_formula_status,pph21_mode,pph21_note").eq("policy_code","DEFAULT").maybeSingle();
-      const versionResult=await db.from("payroll_calculation_policy_versions").select("id,version,effective_from,prorata_mode,absence_policy,pkwtt_paid_leave,pkwtt_leave_reduces_transport,transport_rules,overtime_policy,rounding_policy,taxable_components,pph21_mode,status,notes,created_at,approved_at,policy_section,salary_settings").order("effective_from",{ascending:false}).limit(50);
+      const versionResult=await db.from("payroll_calculation_policy_versions").select("id,version,effective_from,prorata_mode,absence_policy,pkwtt_paid_leave,pkwtt_leave_reduces_transport,transport_rules,overtime_policy,rounding_policy,taxable_components,pph21_mode,status,notes,created_at,approved_at,policy_section,salary_settings,bpjs_settings").order("effective_from",{ascending:false}).limit(50);
       if(versionResult.error)throw new Error("Versi kebijakan belum tersedia. Jalankan migration 054_payroll_calculation_policy_versions.sql. Detail: "+versionResult.error.message);
       setPolicyVersions(versionResult.data||[]);
       const activeVersion=(versionResult.data||[]).find((v:any)=>v.status==="APPROVED");
-      if(activeVersion){setPolicyAbsence(activeVersion.absence_policy||{});setPolicyRounding(activeVersion.rounding_policy?.method||"NONE");setPolicyTransportLeave(!!activeVersion.pkwtt_leave_reduces_transport);setPolicyTransportMonthly(activeVersion.transport_rules?.monthly_prorata!==false);setPolicyPphMode(activeVersion.pph21_mode==="EXTERNAL_INPUT"?"EXTERNAL_INPUT":"EXCLUDED");}
+      if(activeVersion){const activeAbsence=activeVersion.absence_policy||{};setPolicyAbsence(activeAbsence);setSicknessPaidSkdLimit(String(activeAbsence.SICK_PAID_DAYS_PER_MONTH||1));setSicknessSkdLinkToTimeManagement(activeAbsence.SICK_LINK_TIME_MANAGEMENT!==false);setPolicyRounding(activeVersion.rounding_policy?.method||"NONE");setPolicyTransportLeave(!!activeVersion.pkwtt_leave_reduces_transport);setPolicyTransportMonthly(activeVersion.transport_rules?.monthly_prorata!==false);setPolicyPphMode(activeVersion.pph21_mode==="EXTERNAL_INPUT"?"EXTERNAL_INPUT":"EXCLUDED");}
       if(policyResult.error){setPolicy(null);setPolicyNotice("Kebijakan payroll belum tersedia di database. Jalankan migration 025_company_payroll_policy_baseline.sql dan 026_confirm_hourly_overtime_method.sql.");}
       else {setPolicy((policyResult.data||null) as PayrollPolicy|null);setPolicyNotice(policyResult.data?"":"Kebijakan payroll DEFAULT belum dibuat.");}
       setPeriods((pp.data||[]) as Period[]);setEmployees((ee.data||[]) as Employee[]);setCompensations((cc.data||[]) as Compensation[]);setComponents((ss.data||[]) as Component[]);setEmployeeComponents((es.data||[]) as EmployeeComponent[]);setSalaryHistory(sh.data||[]);
@@ -227,7 +229,7 @@ export function PayrollManagement() {
         db.from("overtime_records").select("employee_id,work_date,approved_minutes,status").gte("work_date",currentPeriod.start_date).lte("work_date",currentPeriod.end_date).in("status",["APPROVED","PAID"]).limit(20000),
         db.from("leave_requests").select("employee_id,start_date,end_date,requested_days,status,is_paid").gte("start_date",currentPeriod.start_date).lte("start_date",currentPeriod.end_date).in("status",["APPROVED"]).limit(10000),
         db.from("work_schedules").select("employee_id,work_date").eq("schedule_status","DAY_OFF").gte("work_date",currentPeriod.start_date).lte("work_date",currentPeriod.end_date).limit(30000),
-        db.from("sickness_records").select("employee_id,sick_date,sick_category,days,payment_status,is_approved").gte("sick_date",currentPeriod.start_date).lte("sick_date",currentPeriod.end_date).eq("is_approved",true).limit(20000)
+        db.from("sickness_records").select("employee_id,sick_date,sick_category,days,payment_status,is_approved,payroll_treatment").gte("sick_date",currentPeriod.start_date).lte("sick_date",currentPeriod.end_date).eq("is_approved",true).limit(20000)
       ]);
       if(attendanceResult.error)throw new Error("Data absensi: "+attendanceResult.error.message);
       if(overtimeResult.error)throw new Error("Data lembur: "+overtimeResult.error.message);
@@ -254,9 +256,13 @@ export function PayrollManagement() {
         const sicknessRows=(sicknessResult.data||[]).filter(x=>x.employee_id===employee.id);
         // Count approved categories separately; attendance day records take precedence to prevent double counting.
         const attendanceSickDates=new Set(attendanceRows.filter(x=>["SICK","WORK_ACCIDENT"].includes(x.status)).map(x=>x.attendance_date));
-        const paidSkdDays=sicknessRows.filter(x=>x.sick_category==="SKD"&&x.payment_status==="PAID"&&!attendanceSickDates.has(x.sick_date)).reduce((n,x)=>n+Number(x.days||0),0);
-        const unpaidSkdDays=sicknessRows.filter(x=>x.sick_category==="SKD"&&x.payment_status==="UNPAID"&&!attendanceSickDates.has(x.sick_date)).reduce((n,x)=>n+Number(x.days||0),0);
-        const workAccidentDays=sicknessRows.filter(x=>x.sick_category==="WORK_ACCIDENT"&&!attendanceSickDates.has(x.sick_date)).reduce((n,x)=>n+Number(x.days||0),0);
+        const monthlySicknessRows=sicknessRows.filter(x=>!attendanceSickDates.has(x.sick_date));
+        const skdPaidEntitlement=Number(effectivePolicy.absence_policy?.SICK_PAID_DAYS_PER_MONTH||1);
+        const skdByCalendarMonth=new Map<string,any[]>();
+        monthlySicknessRows.filter(x=>x.sick_category==="SKD").forEach(x=>{const key=String(x.sick_date).slice(0,7);skdByCalendarMonth.set(key,[...(skdByCalendarMonth.get(key)||[]),x]);});
+        let paidSkdDays=0,unpaidSkdDays=0;
+        skdByCalendarMonth.forEach(group=>{group.sort((a,b)=>String(a.sick_date).localeCompare(String(b.sick_date)));let remaining=skdPaidEntitlement;group.forEach(x=>{const days=Number(x.days||0);const paid=Math.min(days,remaining);paidSkdDays+=paid;unpaidSkdDays+=Math.max(0,days-paid);remaining=Math.max(0,remaining-paid);});});
+        const workAccidentDays=monthlySicknessRows.filter(x=>x.sick_category==="WORK_ACCIDENT"&&x.payroll_treatment==="PAID").reduce((n,x)=>n+Number(x.days||0),0);
         const overtimeRows=(overtimeResult.data||[]).filter(x=>x.employee_id===employee.id);
         const approvedLeave=(leaveResult.data||[]).filter(x=>x.employee_id===employee.id&&x.is_paid);
         const issues:string[]=[];
@@ -275,9 +281,9 @@ export function PayrollManagement() {
         if(comp?.pay_type==="DAILY")issues.push("Gaji harian belum dihitung otomatis; preview memakai data absensi terverifikasi, tetapi formula hari kerja dan pengecualian belum disahkan.");
         if(comp?.pay_type==="DAILY"&&offDays>0)issues.push(offDays+" hari OFF pada periode ini dikecualikan dari upah PHL dan tidak dihitung sebagai alpha.");
         if(offScheduleConflicts>0)issues.push(offScheduleConflicts+" tanggal memiliki jadwal OFF sekaligus catatan absensi; periksa konflik sebelum payroll difinalisasi.");
-        if(paidSkdDays>0)issues.push(paidSkdDays+" hari sakit SKD berstatus PAID; nilai tersebut ditampilkan terpisah dan tidak ditambahkan lagi ke upah harian secara otomatis.");
-        if(unpaidSkdDays>0)issues.push(unpaidSkdDays+" hari sakit SKD tambahan ditetapkan tidak dibayar sesuai batas satu hari berbayar per bulan.");
-        if(workAccidentDays>0)issues.push(workAccidentDays+" hari kecelakaan kerja berstatus tinjauan; belum ditambahkan ke penghasilan sampai keputusan manfaat disahkan.");
+        if(paidSkdDays>0)issues.push(paidSkdDays+" hari sakit dengan SKD dibayar sesuai batas "+skdPaidEntitlement+" hari per bulan kalender dari menu Time Management → Sakit.");
+        if(unpaidSkdDays>0)issues.push(unpaidSkdDays+" hari sakit dengan SKD di luar batas pembayaran bulanan tidak dibayar.");
+        if(workAccidentDays>0)issues.push(workAccidentDays+" hari kecelakaan kerja berstatus dibayar sesuai kebijakan perusahaan.");
         if(comp?.pay_type==="MONTHLY")issues.push("Gaji bulanan belum dihitung otomatis: versi kebijakan perlu diterapkan ke mesin kalkulasi dan divalidasi.");
         if(attendanceRows.length===0)issues.push("Tidak ada absensi terverifikasi/terkunci dalam periode.");
         if(overtimeRows.length)issues.push("Lembur disetujui ada, tetapi tarif dan aturan lembur belum dikonfirmasi.");
@@ -304,7 +310,7 @@ export function PayrollManagement() {
       if(authError)throw authError;
       if(!user)throw new Error("Sesi login berakhir.");
       const version=policyVersions.reduce((n,v)=>Math.max(n,Number(v.version||0)),0)+1;
-      const absenceSnapshot=policySection==="absence"?policyAbsence:policySection==="leave"?{leave_rules:policyLeaveRules,transport_deduction_pkwtt:policyLeaveTransportDeduction}:{};
+      const absenceSnapshot=policySection==="absence"?{...policyAbsence,SICK_PAID_DAYS_PER_MONTH:Number(sicknessPaidSkdLimit),SICK_LINK_TIME_MANAGEMENT:sicknessSkdLinkToTimeManagement,SICK_SOURCE:"sickness_records",WORK_ACCIDENT_TREATMENT:"PAID"}:policySection==="leave"?{leave_rules:policyLeaveRules,transport_deduction_pkwtt:policyLeaveTransportDeduction}:{};
       const transportSnapshot=policySection==="transport"?{monthly_enabled:policyTransportMonthly,monthly_employee_scope:transportMonthlyEmployeeType,monthly_prorata_basis:"EMPLOYEE_FIXED_20_25",daily_distance_enabled:transportDailyPolicy,distance_method:transportDistanceMethod,distance_tiers:[{min_km:0,max_km:9.9999,daily_amount:10000},{min_km:10,max_km:20,daily_amount:15000},{min_km:20.0001,max_km:null,daily_amount:20000}],no_attendance_pay:transportNoAttendanceDeduction,pkwtt_leave_reduces_transport:policyLeaveTransportDeduction,holiday_work_transport_paid:transportHolidayWorkPaid}:{monthly_prorata:true,distance_tiers:[{max_km:9.9999,daily_amount:10000},{max_km:20,daily_amount:15000},{max_km:null,daily_amount:20000}]};
       const bpjsSnapshot=policySection==="bpjs"?{health:{enabled:bpjsHealthEnabledCompany,wage_base:bpjsHealthWageBase,employer_rate:Number(bpjsHealthEmployerRate),employee_rate:Number(bpjsHealthEmployeeRate),monthly_wage_cap:Number(bpjsHealthWageCap)},employment:{jht:{enabled:bpjsJhtEnabled,employer_rate:Number(bpjsJhtEmployerRate),employee_rate:Number(bpjsJhtEmployeeRate)},jp:{enabled:bpjsJpEnabled,employer_rate:Number(bpjsJpEmployerRate),employee_rate:Number(bpjsJpEmployeeRate),monthly_wage_cap:Number(bpjsJpWageCap)},jkk:{enabled:bpjsJkkEnabled,risk_class:bpjsJkkRiskClass,employer_rate:Number(bpjsJkkEmployerRate)},jkm:{enabled:bpjsJkmEnabled,employer_rate:Number(bpjsJkmEmployerRate)}}}:{status:"NOT_CONFIGURED"};
       const salarySnapshot={pay_basis:salaryPolicyBasis,period_start_day:29,period_end_day:28,payment_day:5,monthly_prorata:salaryPolicyProrata};
@@ -728,8 +734,7 @@ export function PayrollManagement() {
         <label className={fieldLabel}>Dasar prorata gaji bulanan<select className={input} value={salaryPolicyProrata} onChange={e=>setSalaryPolicyProrata(e.target.value as any)}><option value="FIXED_20_25">Fixed 20 atau 25 hari sesuai pengaturan karyawan</option></select></label>
         <p className="text-xs text-slate-500">Pilihan prorata aktual 20/25 hari tetap ditetapkan pada masing-masing data kompensasi karyawan, bukan satu angka untuk seluruh perusahaan.</p>
       </div>}
-      {policySection==="absence"&&<div><h3 className="text-sm font-semibold">Perlakuan ketidakhadiran</h3><div className="mt-2 grid gap-2 sm:grid-cols-2">{[["ALPHA","Alpha / mangkir"],["SICK","Sakit dengan SKD"],["WORK_ACCIDENT","Kecelakaan kerja"],["PERMISSION","Izin"],["DAY_OFF","Jadwal OFF"]].map(([k,label])=><label key={k} className={fieldLabel}>{label}<select className={input} value={policyAbsence[k]||"UNCONFIGURED"} onChange={e=>setPolicyAbsence(v=>({...v,[k]:e.target.value}))}><option value="UNCONFIGURED">Belum ditetapkan</option><option value="PAID_ONCE_MONTHLY">Dibayar 1 hari dalam sebulan; selebihnya tidak dibayar</option><option value="PAID">Dibayar sesuai ketentuan</option><option value="UNPAID">Tidak dibayar</option><option value="EXCLUDED">Tidak dihitung sebagai ketidakhadiran</option></select></label>)}</div><p className="mt-3 text-xs text-slate-500">Sakit dengan SKD bukan kategori cuti. Sesuai kebijakan perusahaan, 1 hari sakit dalam sebulan dibayar dan hari sakit berikutnya tidak dibayar. Catat tanggal serta dokumen SKD pada menu Sakit agar tidak dihitung ganda.</p></div>}
-      {policySection==="leave"&&<div className="space-y-3">
+      {policySection==="absence"&&<div className="space-y-3"><h3 className="text-sm font-semibold">Perlakuan ketidakhadiran</h3><div className="grid gap-2 sm:grid-cols-2">{[["ALPHA","Alpha / mangkir"],["PERMISSION","Izin pribadi"],["DAY_OFF","Jadwal OFF"]].map(([k,label])=><label key={k} className={fieldLabel}>{label}<select className={input} value={policyAbsence[k]||"UNCONFIGURED"} onChange={e=>setPolicyAbsence(v=>({...v,[k]:e.target.value}))}><option value="UNCONFIGURED">Belum ditetapkan</option><option value="UNPAID">Tidak dibayar</option><option value="PAID">Dibayar sesuai kebijakan</option><option value="EXCLUDED">Dikecualikan dari ketidakhadiran</option></select></label>)}</div><div className="rounded-xl border border-slate-200 p-3 space-y-3"><b className="text-sm">Sakit dengan Surat Keterangan Dokter (SKD)</b><label className={fieldLabel}>Hak pembayaran<select className={input} value={sicknessPaidSkdLimit} onChange={e=>setSicknessPaidSkdLimit(e.target.value)}><option value="1">1 hari dibayar per karyawan per bulan kalender; sisanya tidak dibayar</option></select></label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sicknessSkdLinkToTimeManagement} onChange={e=>setSicknessSkdLinkToTimeManagement(e.target.checked)}/> Terintegrasi dengan Time Management → Sakit</label><p className="text-xs leading-5 text-slate-500">HRD mencatat tanggal, durasi, dan dokumen SKD pada menu Sakit. Payroll mengambil catatan yang sudah diverifikasi, menerapkan maksimal 1 hari berbayar per bulan kalender, dan menghindari penghitungan ganda dengan absensi.</p></div><div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-1"><b className="text-sm">Kecelakaan kerja</b><p className="text-sm">Dibayarkan sesuai kebijakan perusahaan.</p><p className="text-xs text-slate-600">Catatan kecelakaan kerja yang sudah diverifikasi menjadi hari dibayar pada pratinjau payroll.</p></div></div>}      {policySection==="leave"&&<div className="space-y-3">
         <div className="rounded-xl border border-slate-200 p-3"><b className="text-sm">Kriteria cuti PT APP (9 kategori)</b><p className="mt-1 text-xs text-slate-500">Atur hak, jumlah hari, status pembayaran, dan dokumen pendukung untuk masing-masing kategori. Hak minimum berdasarkan ketentuan hukum tidak boleh dikurangi oleh kebijakan internal.</p></div>
         <div className="grid gap-3">
           {[
