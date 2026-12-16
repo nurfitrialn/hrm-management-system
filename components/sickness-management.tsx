@@ -108,6 +108,12 @@ export function SicknessManagement(){
    const {data:profile,error:p}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(p)throw p;
    if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Akses persetujuan ditolak.");
    const update={is_approved:true,approved_by:user.id,approved_at:new Date().toISOString(),payment_status:row.sick_category==="WORK_ACCIDENT"?"PAID":paid?"PAID":"UNPAID",payroll_treatment:row.sick_category==="WORK_ACCIDENT"?"PAID":paid?"PAID":"UNPAID",paid_in_month:row.sick_category==="SKD"&&paid?monthStart(row.sick_date):null,updated_at:new Date().toISOString()};
+   if(row.sick_category==="SKD"&&paid){
+    const {data:earlierPaid,error:earlierError}=await db.from("sickness_records").select("id,sick_date,days").eq("employee_id",row.employee_id).eq("sick_category","SKD").eq("is_approved",true).eq("payment_status","PAID").gte("sick_date",monthStart(row.sick_date)).lt("sick_date",new Date(Number(row.sick_date.slice(0,4)),Number(row.sick_date.slice(5,7)),1).toISOString().slice(0,10)).neq("id",row.id);
+    if(earlierError)throw earlierError;
+    const used=(earlierPaid||[]).reduce((sum,x)=>sum+Number(x.days||0),0);
+    if(used+Number(row.days||0)>1)throw new Error("Hak sakit berbayar 1 hari per bulan sudah terpakai. Catatan ini harus diputuskan sebagai tidak dibayar.");
+   }
    const {error:e}=await db.from("sickness_records").update(update).eq("id",row.id).eq("is_approved",false);if(e)throw e;
    setNotice(row.sick_category==="WORK_ACCIDENT"?"Kecelakaan kerja diverifikasi dan ditetapkan dibayar; data akan masuk ke pratinjau payroll.":paid?"SKD disetujui sebagai 1 hari sakit berbayar pada bulan "+row.sick_date.slice(0,7)+".":"SKD dicatat sebagai tidak dibayar.");
    await load();
