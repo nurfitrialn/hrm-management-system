@@ -257,12 +257,19 @@ export function PayrollManagement() {
         // Count approved categories separately; attendance day records take precedence to prevent double counting.
         const attendanceSickDates=new Set(attendanceRows.filter(x=>["SICK","WORK_ACCIDENT"].includes(x.status)).map(x=>x.attendance_date));
         const monthlySicknessRows=sicknessRows.filter(x=>!attendanceSickDates.has(x.sick_date));
+        const verifiedAccidentDates=new Set(sicknessRows.filter(x=>x.sick_category==="WORK_ACCIDENT"&&x.payroll_treatment==="PAID").map(x=>x.sick_date));
+        const verifiedSickDates=new Set(sicknessRows.map(x=>x.sick_date));
+        const accidentPaidDates=new Set([...verifiedAccidentDates].filter(date=>!attendanceSickDates.has(date)));
         const skdPaidEntitlement=Number(effectivePolicy.absence_policy?.SICK_PAID_DAYS_PER_MONTH||1);
         const skdByCalendarMonth=new Map<string,any[]>();
         monthlySicknessRows.filter(x=>x.sick_category==="SKD").forEach(x=>{const key=String(x.sick_date).slice(0,7);skdByCalendarMonth.set(key,[...(skdByCalendarMonth.get(key)||[]),x]);});
         let paidSkdDays=0,unpaidSkdDays=0;
         skdByCalendarMonth.forEach(group=>{group.sort((a,b)=>String(a.sick_date).localeCompare(String(b.sick_date)));let remaining=skdPaidEntitlement;group.forEach(x=>{const days=Number(x.days||0);const paid=Math.min(days,remaining);paidSkdDays+=paid;unpaidSkdDays+=Math.max(0,days-paid);remaining=Math.max(0,remaining-paid);});});
         const workAccidentDays=monthlySicknessRows.filter(x=>x.sick_category==="WORK_ACCIDENT"&&x.payroll_treatment==="PAID").reduce((n,x)=>n+Number(x.days||0),0);
+        const workAccidentDates=new Set(monthlySicknessRows.filter(x=>x.sick_category==="WORK_ACCIDENT"&&x.payroll_treatment==="PAID").map(x=>x.sick_date));
+        const accidentAttendanceRows=attendanceRows.filter(x=>workAccidentDates.has(x.attendance_date));
+        const excludedAllowanceDays=new Set([...accidentAttendanceRows.map(x=>x.attendance_date),...workAccidentDates]);
+        const regularAttendanceRows=attendanceRows.filter(x=>!excludedAllowanceDays.has(x.attendance_date));
         const overtimeRows=(overtimeResult.data||[]).filter(x=>x.employee_id===employee.id);
         const approvedLeave=(leaveResult.data||[]).filter(x=>x.employee_id===employee.id&&x.is_paid);
         const issues:string[]=[];
@@ -285,7 +292,9 @@ export function PayrollManagement() {
         if(unpaidSkdDays>0)issues.push(unpaidSkdDays+" hari sakit dengan SKD di luar batas pembayaran bulanan tidak dibayar.");
         if(workAccidentDays>0)issues.push(workAccidentDays+" hari kecelakaan kerja berstatus dibayar sesuai kebijakan perusahaan.");
         if(comp?.pay_type==="MONTHLY")issues.push("Gaji bulanan belum dihitung otomatis: versi kebijakan perlu diterapkan ke mesin kalkulasi dan divalidasi.");
-        if(attendanceRows.length===0)issues.push("Tidak ada absensi terverifikasi/terkunci dalam periode.");
+        if(attendanceRows.length===0&&workAccidentDays===0)issues.push("Tidak ada absensi terverifikasi/terkunci dalam periode.");
+        if(workAccidentDays>0)issues.push("Hari kecelakaan kerja dibayar sebagai hari kerja untuk gaji; tunjangan transport dan makan harian dikecualikan pada tanggal kecelakaan kerja, serta tidak dikenakan potongan alpha.");
+        if(workAccidentDates.size>0&&attendanceRows.some(x=>workAccidentDates.has(x.attendance_date)&&!["SICK","WORK_ACCIDENT"].includes(x.status)))issues.push("Terdapat catatan absensi lain pada tanggal kecelakaan kerja; periksa agar tidak ada pembayaran atau pengurangan ganda.");
         if(overtimeRows.length)issues.push("Lembur disetujui ada, tetapi tarif dan aturan lembur belum dikonfirmasi.");
         if(approvedLeave.length)issues.push("Cuti berbayar tercatat; perlakuan hari perlu direkonsiliasi.");
         if(items.some(x=>x.method==="PERCENTAGE"))issues.push("Ada komponen persentase yang dasar hitungnya belum tervalidasi.");
@@ -295,7 +304,7 @@ export function PayrollManagement() {
         const basePay=monthlyTotal===null?null:Math.max(0,monthlyTotal-roleAllowance);
         const grossKnown=monthlyTotal===null?null:monthlyTotal+fixedEarnings;
         const netKnown=grossKnown===null||items.some(x=>x.method==="PERCENTAGE")?null:grossKnown-fixedDeductions;
-        return {employee,compensation:comp,items,offDays,paidSkdDays,workAccidentDays,unpaidSkdDays,basePay,fixedEarnings,fixedDeductions,grossKnown,deductionKnown:fixedDeductions,netKnown,issues};
+        return {employee,compensation:comp,items,offDays,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDays),basePay,fixedEarnings,fixedDeductions,grossKnown,deductionKnown:fixedDeductions,netKnown,issues};
       });
       setPreviewEmployees(rows);setPreviewOpen(true);setNotice("Pratinjau menggunakan kebijakan versi "+effectivePolicy.version+" yang berlaku mulai "+dateLabel(effectivePolicy.effective_from)+".");
     }catch(e){setError(errorText(e));}
