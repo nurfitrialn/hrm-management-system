@@ -13,6 +13,7 @@ type Overtime = {
 };
 type Filter = "ALL" | Status;
 type AttendanceCandidate = {id:string;employee_id:string;attendance_date:string;check_in:string|null;check_out:string|null;verification_status:string;status:string;employee?:{npk:string;full_name:string}|null;shift?:{shift_code:string;start_time:string;end_time:string;is_overnight:boolean}|null};
+function scheduledEndForCandidate(row:AttendanceCandidate){const saturday=new Date(row.attendance_date+"T00:00:00").getDay()===6;const code=row.shift?.shift_code;if(saturday&&["S1","NS6"].includes(code||""))return {time:"13:00",overnight:false};if(saturday&&code==="S2")return {time:"21:00",overnight:false};return {time:String(row.shift?.end_time||"").slice(0,5),overnight:Boolean(row.shift?.is_overnight)};}
 const labels: Record<Status, string> = { SUBMITTED: "Menunggu Persetujuan", APPROVED: "Disetujui", REJECTED: "Ditolak", PAID: "Dibayar" };
 const dayLabel = (v: string) => new Date(v + "T00:00:00").toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" });
 const timeLabel = (v: string) => new Date(v).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
@@ -101,20 +102,22 @@ export function OvertimeManagement() {
   const candidateDuration=(row:AttendanceCandidate)=>{
     if(!row.check_out||!row.shift?.end_time)return 0;
     const actualEnd=new Date(row.check_out);
-    const [hh,mm]=String(row.shift.end_time).slice(0,5).split(":").map(Number);
+    const boundary=scheduledEndForCandidate(row);
+    const [hh,mm]=boundary.time.split(":").map(Number);
     const scheduledEnd=new Date(row.attendance_date+"T00:00:00");
     scheduledEnd.setHours(hh,mm,0,0);
-    if(row.shift.is_overnight)scheduledEnd.setDate(scheduledEnd.getDate()+1);
+    if(boundary.overnight)scheduledEnd.setDate(scheduledEnd.getDate()+1);
     return Math.max(0,Math.floor((actualEnd.getTime()-scheduledEnd.getTime())/60000));
   };
   async function submitCandidate(row:AttendanceCandidate){
     const suggested=candidateDuration(row);
     const minutesValue=Number(candidateMinutes[row.id]??String(suggested));
     if(!Number.isInteger(minutesValue)||minutesValue<=0){setError("Durasi lembur yang diajukan harus lebih dari 0 menit.");return;}
-    const [endHour,endMinute]=String(row.shift!.end_time).slice(0,5).split(":").map(Number);
+    const boundary=scheduledEndForCandidate(row);
+    const [endHour,endMinute]=boundary.time.split(":").map(Number);
     const scheduledStart=new Date(row.attendance_date+"T00:00:00");
     scheduledStart.setHours(endHour,endMinute,0,0);
-    if(row.shift!.is_overnight)scheduledStart.setDate(scheduledStart.getDate()+1);
+    if(boundary.overnight)scheduledStart.setDate(scheduledStart.getDate()+1);
     const startAt=scheduledStart;
     const endAt=new Date(row.check_out!);
     if(endAt<=startAt){setError("Jam pulang aktual tidak melewati jam akhir jadwal.");return;}
