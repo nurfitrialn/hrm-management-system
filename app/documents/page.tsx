@@ -181,7 +181,7 @@ export default function DocumentsPage() {
       const html = await response.text();
       setDocumentId(row.id); setTitle(row.title); setCategory(row.category);
       setTab("editor");
-      requestAnimationFrame(() => { if (editorRef.current) { editorRef.current.innerHTML = html.replace(/^.*?<body[^>]*>/is, "").replace(/<\/body>.*$/is, ""); setWordCount((editorRef.current.innerText.trim().match(/\S+/g)||[]).length); } });
+      requestAnimationFrame(() => { if (editorRef.current) { editorRef.current.innerHTML = html.replace(/^.*?<body[^>]*>/i, "").replace(/<\/body>.*$/i, ""); setWordCount((editorRef.current.innerText.trim().match(/\S+/g)||[]).length); } });
       setNotice("Dokumen dibuka dari arsip dan siap diedit.");
     } catch (e) { setError(e instanceof Error ? e.message : "Dokumen gagal dibuka."); }
     finally { setBusy(false); }
