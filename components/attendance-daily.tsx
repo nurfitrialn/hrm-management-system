@@ -269,12 +269,13 @@ export function AttendanceDaily(){
           const entry=entryCandidates[0].stamp;
           const scheduleShift=scheduled.shifts as {shift_code:string;start_time:string;end_time:string;break_minutes:number;is_overnight:boolean};
           const shift2=scheduleShift.shift_code==="S2" || scheduleShift.is_overnight;
+          const fixedMorning=scheduleShift.shift_code==="NS5"||scheduleShift.shift_code==="NS6";
           const shift=scheduleShift.shift_code;
           const scheduledStart=String(scheduleShift.start_time).slice(0,5).split(":").map(Number);
           const expectedStart=localStamp(workDate,scheduledStart[0],scheduledStart[1]);
           const scheduledEnd=String(scheduleShift.end_time).slice(0,5).split(":").map(Number);
           const windowEnd=shift2?shift2End:localStamp(workDate,scheduledEnd[0],scheduledEnd[1]);
-          if((shift2&&entry<localStamp(workDate,14,0))||(!shift2&&entry>=localStamp(workDate,14,0))){
+          if((shift2&&entry<localStamp(workDate,14,0))||(!shift2&&!fixedMorning&&entry>=localStamp(workDate,14,0))){
             issues.push(emp.full_name+" ("+workDate+"): waktu scan tidak sesuai shift "+shift+" pada jadwal; periksa HRD.");
             continue;
           }
