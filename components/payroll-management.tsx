@@ -165,6 +165,8 @@ export function PayrollManagement() {
     try{
       const db=createClient();
       const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
+      const effectivePolicy=policyVersions.filter(v=>v.status==="APPROVED"&&v.effective_from<=currentPeriod.end_date).sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0];
+      if(!effectivePolicy)throw new Error("Belum ada versi Kebijakan Perhitungan Payroll yang disetujui dan berlaku untuk periode ini. Buat draft, lalu setujui terlebih dahulu.");
       const [attendanceResult,overtimeResult,leaveResult,dayOffResult,sicknessResult]=await Promise.all([
         db.from("attendance_records").select("employee_id,attendance_date,status,verification_status,effective_work_minutes,late_minutes").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",currentPeriod.end_date).in("verification_status",["VERIFIED","LOCKED"]).limit(30000),
         db.from("overtime_records").select("employee_id,work_date,approved_minutes,status").gte("work_date",currentPeriod.start_date).lte("work_date",currentPeriod.end_date).in("status",["APPROVED","PAID"]).limit(20000),
@@ -203,6 +205,17 @@ export function PayrollManagement() {
         const overtimeRows=(overtimeResult.data||[]).filter(x=>x.employee_id===employee.id);
         const approvedLeave=(leaveResult.data||[]).filter(x=>x.employee_id===employee.id&&x.is_paid);
         const issues:string[]=[];
+        const absencePolicy=effectivePolicy.absence_policy||{};
+        const approvedPaidLeaveDays=approvedLeave.reduce((n,x)=>n+Number(x.requested_days||0),0);
+        const employeeEmployment=(employee as any).employment_status||(employee as any).employment_type||"";
+        const isPkwtt=["PKWTT","PERMANENT","TETAP"].includes(String(employeeEmployment).toUpperCase());
+        if(approvedLeave.length&&isPkwtt&&effectivePolicy.pkwtt_paid_leave){
+          if(effectivePolicy.pkwtt_leave_reduces_transport)issues.push("Cuti PKWTT: gaji tetap dibayar; tunjangan transport dikurangi untuk "+approvedPaidLeaveDays+" hari. Nilai transport akan ditampilkan terpisah setelah skema transport karyawan dikonfigurasi.");
+        }
+        if(approvedLeave.length&&!isPkwtt)issues.push("Cuti disetujui untuk non-PKWTT: perlakuan pembayaran harus diperiksa sesuai kebijakan yang berlaku.");
+        for(const category of ["ALPHA","SICK","PERMISSION","PAID_LEAVE","UNPAID_LEAVE"]){if(!absencePolicy[category]||absencePolicy[category]==="UNCONFIGURED")issues.push("Kebijakan ketidakhadiran "+category+" belum ditetapkan pada versi "+effectivePolicy.version+".");}
+        if(!comp?.monthly_prorata_days&&comp?.pay_type==="MONTHLY")issues.push("Dasar prorata 20/25 hari belum ditetapkan untuk karyawan ini.");
+
         if(!comp)issues.push("Kompensasi tidak ditemukan untuk periode.");
         if(comp?.pay_type==="DAILY")issues.push("Gaji harian belum dihitung otomatis; preview memakai data absensi terverifikasi, tetapi formula hari kerja dan pengecualian belum disahkan.");
         if(comp?.pay_type==="DAILY"&&offDays>0)issues.push(offDays+" hari OFF pada periode ini dikecualikan dari upah PHL dan tidak dihitung sebagai alpha.");
@@ -210,12 +223,12 @@ export function PayrollManagement() {
         if(paidSkdDays>0)issues.push(paidSkdDays+" hari sakit SKD berstatus PAID; nilai tersebut ditampilkan terpisah dan tidak ditambahkan lagi ke upah harian secara otomatis.");
         if(unpaidSkdDays>0)issues.push(unpaidSkdDays+" hari sakit SKD tambahan ditetapkan tidak dibayar sesuai batas satu hari berbayar per bulan.");
         if(workAccidentDays>0)issues.push(workAccidentDays+" hari kecelakaan kerja berstatus tinjauan; belum ditambahkan ke penghasilan sampai keputusan manfaat disahkan.");
-        if(comp?.pay_type==="MONTHLY")issues.push("Gaji bulanan belum dihitung: rumus prorata dan perlakuan ketidakhadiran belum dikonfirmasi.");
+        if(comp?.pay_type==="MONTHLY")issues.push("Gaji bulanan belum dihitung otomatis: versi kebijakan perlu diterapkan ke mesin kalkulasi dan divalidasi.");
         if(attendanceRows.length===0)issues.push("Tidak ada absensi terverifikasi/terkunci dalam periode.");
         if(overtimeRows.length)issues.push("Lembur disetujui ada, tetapi tarif dan aturan lembur belum dikonfirmasi.");
         if(approvedLeave.length)issues.push("Cuti berbayar tercatat; perlakuan hari perlu direkonsiliasi.");
         if(items.some(x=>x.method==="PERCENTAGE"))issues.push("Ada komponen persentase yang dasar hitungnya belum tervalidasi.");
-        if(policy?.pph21_mode==="CALCULATED")issues.push("PPh 21 belum dihitung; data TER/PTKP dan metode perlu validasi.");
+        if(effectivePolicy.pph21_mode!=="EXCLUDED")issues.push("PPh 21 belum dihitung otomatis; parameter pajak masih perlu validasi.");
         const monthlyTotal=comp?.pay_type==="MONTHLY"?Number(comp.monthly_salary||0):null;
         const roleAllowance=items.filter(x=>x.type==="EARNING"&&x.method==="FIXED"&&x.name.toLowerCase().includes("tunjangan jabatan")).reduce((sum,x)=>sum+x.amount,0);
         const basePay=monthlyTotal===null?null:Math.max(0,monthlyTotal-roleAllowance);
@@ -223,7 +236,7 @@ export function PayrollManagement() {
         const netKnown=grossKnown===null||items.some(x=>x.method==="PERCENTAGE")?null:grossKnown-fixedDeductions;
         return {employee,compensation:comp,items,offDays,paidSkdDays,workAccidentDays,unpaidSkdDays,basePay,fixedEarnings,fixedDeductions,grossKnown,deductionKnown:fixedDeductions,netKnown,issues};
       });
-      setPreviewEmployees(rows);setPreviewOpen(true);
+      setPreviewEmployees(rows);setPreviewOpen(true);setNotice("Pratinjau menggunakan kebijakan versi "+effectivePolicy.version+" yang berlaku mulai "+dateLabel(effectivePolicy.effective_from)+".");
     }catch(e){setError(errorText(e));}
     finally{setPreviewLoading(false);}
   }
