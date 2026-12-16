@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, FileText, Save, Info, Image as ImageIcon, Upload, ExternalLink, FileCheck2, CalendarDays, Search } from "lucide-react";
+import { ArrowLeft, FileText, Save, Info, Image as ImageIcon, Upload, ExternalLink, FileCheck2, CalendarDays, Search, Bold, Italic, Underline, AlignLeft, AlignCenter, AlignRight, AlignJustify, List, ListOrdered, Indent, Outdent, Undo2, Redo2, Highlighter, Minus, Plus, Printer, Type, FileDown } from "lucide-react";
 import { Sidebar } from "@/components/sidebar";
 import { createClient } from "@/lib/supabase/client";
 
@@ -37,9 +37,17 @@ export default function ContractDocumentSettingsPage() {
   const [role,setRole] = useState("");
   const [settings,setSettings] = useState<ContractSettings>(defaults);
   const [templateBody,setTemplateBody] = useState("");
-  const templateTextareaRef = useRef<HTMLTextAreaElement|null>(null);
+  const templateEditorRef = useRef<HTMLDivElement|null>(null);
+  const templateSelectionRef = useRef<Range|null>(null);
   const [templateSaved,setTemplateSaved] = useState(false);
   const [showTemplatePreview,setShowTemplatePreview] = useState(false);
+  const [editorFont,setEditorFont] = useState("Cambria");
+  const [editorFontSize,setEditorFontSize] = useState("12");
+  const [editorTextColor,setEditorTextColor] = useState("#1f2937");
+  const [editorHighlight,setEditorHighlight] = useState("#fff2a8");
+  const [pageMargin,setPageMargin] = useState("normal");
+  const [pageOrientation,setPageOrientation] = useState<"portrait"|"landscape">("portrait");
+  const [editorMode,setEditorMode] = useState<"edit"|"preview">("edit");
   const [activeTab,setActiveTab] = useState<"editor"|"archive">("editor");
   const [brandFile,setBrandFile] = useState<File|null>(null);
   const [letterheadFile,setLetterheadFile] = useState<File|null>(null);
@@ -84,7 +92,10 @@ export default function ContractDocumentSettingsPage() {
           if(signed?.signedUrl) setLetterheadImageUrl(signed.signedUrl);
         }
         if(alive && stored) setSettings({...defaults,...stored});
-        if(alive && typeof savedBody==="string") { setTemplateBody(savedBody); setTemplateSaved(true); }
+        if(alive && typeof savedBody==="string") {
+          setTemplateBody(savedBody);
+          setTemplateSaved(true);
+        }
       } catch(e) {
         if(alive) setError(e instanceof Error?e.message:"Pengaturan dokumen gagal dimuat.");
       } finally {
@@ -116,29 +127,92 @@ export default function ContractDocumentSettingsPage() {
     return source.replace(/{{\s*([a-z_]+)\s*}}/g,(_,key:string)=>data[key]??"["+key.toUpperCase()+"]");
   }
 
-  function insertTemplateToken(token:string) {
-    const element=templateTextareaRef.current;
-    if(!element) {
-      setTemplateBody(value=>value+(value&&!value.endsWith("\n")?"\n":"")+token);
-      setMessage(token+" ditambahkan ke naskah.");
-      return;
-    }
-    const start=element.selectionStart;
-    const end=element.selectionEnd;
-    const before=templateBody.slice(0,start);
-    const after=templateBody.slice(end);
-    const needsSpaceBefore=before.length>0&&!/[\s]$/.test(before);
-    const needsSpaceAfter=after.length>0&&!/^\s/.test(after);
-    const insertion=(needsSpaceBefore?" ":"")+token+(needsSpaceAfter?" ":"");
-    const next=before+insertion+after;
-    setTemplateBody(next);
+  function syncTemplateEditor() {
+    const html=templateEditorRef.current?.innerHTML||"";
+    setTemplateBody(html);
     setTemplateSaved(false);
-    setMessage(token+" disisipkan pada posisi kursor.");
-    requestAnimationFrame(()=>{
-      const cursor=start+insertion.length;
-      element.focus();
-      element.setSelectionRange(cursor,cursor);
+  }
+
+  function rememberEditorSelection() {
+    const selection=window.getSelection();
+    if(!selection||!selection.rangeCount)return;
+    const range=selection.getRangeAt(0);
+    if(templateEditorRef.current?.contains(range.commonAncestorContainer)) {
+      templateSelectionRef.current=range.cloneRange();
+    }
+  }
+
+  function focusTemplateEditor() {
+    const editor=templateEditorRef.current;
+    if(!editor)return;
+    editor.focus();
+    const selection=window.getSelection();
+    if(templateSelectionRef.current) {
+      selection?.removeAllRanges();
+      selection?.addRange(templateSelectionRef.current);
+    } else if(selection && !selection.rangeCount) {
+      const range=document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
+      selection.addRange(range);
+    }
+  }
+
+  function execEditor(command:string,value?:string) {
+    focusTemplateEditor();
+    document.execCommand(command,false,value);
+    rememberEditorSelection();
+    syncTemplateEditor();
+  }
+
+  function applyEditorFont(font:string) {
+    setEditorFont(font);
+    execEditor("fontName",font);
+  }
+
+  function applyEditorSize(size:string) {
+    setEditorFontSize(size);
+    focusTemplateEditor();
+    document.execCommand("fontSize",false,"7");
+    const editor=templateEditorRef.current;
+    editor?.querySelectorAll('font[size="7"]').forEach(node=>{
+      const span=document.createElement("span");
+      span.style.fontSize=size+"pt";
+      span.innerHTML=node.innerHTML;
+      node.replaceWith(span);
     });
+    rememberEditorSelection();
+    syncTemplateEditor();
+  }
+
+  function insertTemplateToken(token:string) {
+    focusTemplateEditor();
+    const selection=window.getSelection();
+    if(!selection)return;
+    let range=selection.rangeCount?selection.getRangeAt(0):null;
+    if(!range||!templateEditorRef.current?.contains(range.commonAncestorContainer)) {
+      range=document.createRange();
+      range.selectNodeContents(templateEditorRef.current!);
+      range.collapse(false);
+    }
+    const before=range.startContainer.textContent?.slice(0,range.startOffset)||"";
+    const after=range.endContainer.textContent?.slice(range.endOffset)||"";
+    const needsSpaceBefore=!!before&&!/[\s]$/.test(before);
+    const needsSpaceAfter=!!after&&!/^\s/.test(after);
+    const fragment=document.createDocumentFragment();
+    if(needsSpaceBefore)fragment.appendChild(document.createTextNode(" "));
+    const marker=document.createTextNode(token);
+    fragment.appendChild(marker);
+    if(needsSpaceAfter)fragment.appendChild(document.createTextNode(" "));
+    range.deleteContents();
+    range.insertNode(fragment);
+    range.setStartAfter(marker);
+    range.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    rememberEditorSelection();
+    syncTemplateEditor();
+    setMessage(token+" disisipkan pada posisi kursor.");
   }
 
   function renderTemplateHtml(source:string) {
@@ -149,6 +223,14 @@ export default function ContractDocumentSettingsPage() {
       kepala_surat: letterheadImageUrl ? '<img src="'+escapeHtml(letterheadImageUrl)+'" alt="Kepala surat" style="display:block;width:100%;max-height:150px;object-fit:contain;margin:0 auto 12px" />' : '<span style="color:#94a3b8">[KEPALA SURAT BELUM DIUNGGAH]</span>'
     };
     return raw.replace(/{{\s*(logo_perusahaan|kepala_surat)\s*}}/gi,(_,key:string)=>imageTokens[key.toLowerCase()]||"");
+  }
+
+  function printTemplatePreview() {
+    const html=renderTemplateHtml(templateBody);
+    const popup=window.open("","_blank","noopener,noreferrer");
+    if(!popup) {setError("Jendela cetak diblokir browser. Izinkan pop-up untuk situs HRM.");return;}
+    popup.document.write('<!doctype html><html><head><title>Pratinjau Kontrak Kerja</title><style>@page{size:A4 '+pageOrientation+';margin:0}body{margin:0;background:#e5e7eb;font-family:Cambria,serif;color:#111827}.page{box-sizing:border-box;width:210mm;min-height:297mm;margin:12mm auto;padding:'+ (pageMargin==="narrow"?"12mm":"25mm 25mm") +';background:white;box-shadow:0 2px 12px #0002;overflow:hidden}.page.landscape{width:297mm;min-height:210mm}.contract-body{white-space:normal;overflow-wrap:anywhere;line-height:1.6;font-size:11pt}.contract-body p{margin:0 0 8pt}.contract-body table{border-collapse:collapse;width:100%}.contract-body td,.contract-body th{border:1px solid #64748b;padding:5px;vertical-align:top}@media print{body{background:white}.page{margin:0;box-shadow:none;page-break-after:always}}</style></head><body><main class="page '+pageOrientation+'"><div class="contract-body">'+html+'</div></main><script>window.onload=()=>window.print()<\/script></body></html>');
+    popup.document.close();
   }
 
   async function uploadBrandAsset(kind:"logo"|"letterhead") {
@@ -224,9 +306,12 @@ export default function ContractDocumentSettingsPage() {
       if(!templateBody.trim()) throw new Error("Naskah template kontrak belum diisi.");
       const {data:existing,error:readError}=await db.from("company_settings").select("settings").eq("id","default").maybeSingle();
       if(readError) throw readError;
-      const merged={...((existing?.settings||{}) as Record<string,unknown>),contractTemplateBody:templateBody};
+      const editorHtml=templateEditorRef.current?.innerHTML||templateBody;
+      if(!editorHtml.replace(/<[^>]*>/g,"").replace(/&nbsp;/g," ").trim()) throw new Error("Naskah template kontrak belum diisi.");
+      const merged={...((existing?.settings||{}) as Record<string,unknown>),contractTemplateBody:editorHtml};
       const {error:writeError}=await db.from("company_settings").upsert({id:"default",settings:merged,updated_by:user.id},{onConflict:"id"});
       if(writeError) throw writeError;
+      setTemplateBody(editorHtml);
       setTemplateSaved(true);
       setMessage("Naskah template kontrak berhasil disimpan.");
     } catch(e) {
@@ -296,10 +381,61 @@ export default function ContractDocumentSettingsPage() {
         <button type="button" onClick={()=>insertTemplateToken("{{kepala_surat}}")} className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-mono text-emerald-800">{"+ {{kepala_surat}}"}</button>
         <span className="text-xs text-slate-500">Klik untuk menempatkan gambar pada naskah.</span>
       </div>
-      <label className={label}>Naskah template<textarea ref={templateTextareaRef} value={templateBody} onChange={e=>{setTemplateBody(e.target.value);setTemplateSaved(false);}} rows={22} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white p-4 font-mono text-sm leading-6 text-slate-800 outline-none focus:border-emerald-500" placeholder="Tempel atau tulis naskah kontrak di sini. Letakkan kursor pada lokasi yang diinginkan, lalu klik placeholder di atas."/></label>
+      <div className="overflow-hidden rounded-xl border border-slate-300 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-slate-50 p-2">
+          <div className="flex items-center gap-1 border-r border-slate-200 pr-2">
+            <button type="button" title="Undo" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("undo")} className="rounded p-2 hover:bg-slate-200"><Undo2 size={16}/></button>
+            <button type="button" title="Redo" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("redo")} className="rounded p-2 hover:bg-slate-200"><Redo2 size={16}/></button>
+          </div>
+          <select aria-label="Jenis huruf" value={editorFont} onChange={e=>applyEditorFont(e.target.value)} onMouseDown={rememberEditorSelection} className="h-9 max-w-[145px] rounded-md border border-slate-300 bg-white px-2 text-xs">
+            {["Cambria","Arial","Calibri","Times New Roman","Georgia","Verdana","Tahoma"].map(font=><option key={font} value={font}>{font}</option>)}
+          </select>
+          <select aria-label="Ukuran huruf" value={editorFontSize} onChange={e=>applyEditorSize(e.target.value)} onMouseDown={rememberEditorSelection} className="h-9 w-[68px] rounded-md border border-slate-300 bg-white px-2 text-xs">
+            {["8","9","10","11","12","14","16","18","20","22","24","26","28","32","36","48","72"].map(size=><option key={size} value={size}>{size}</option>)}
+          </select>
+          <div className="flex items-center gap-0.5 border-l border-slate-200 pl-1">
+            <button type="button" title="Perkecil teks" onMouseDown={e=>e.preventDefault()} onClick={()=>applyEditorSize(String(Math.max(8,Number(editorFontSize)-1)))} className="rounded p-2 hover:bg-slate-200"><Minus size={15}/></button>
+            <button type="button" title="Perbesar teks" onMouseDown={e=>e.preventDefault()} onClick={()=>applyEditorSize(String(Math.min(72,Number(editorFontSize)+1)))} className="rounded p-2 hover:bg-slate-200"><Plus size={15}/></button>
+          </div>
+          <span className="mx-1 h-6 border-l border-slate-200"/>
+          <button type="button" title="Tebal" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("bold")} className="rounded p-2 hover:bg-slate-200"><Bold size={16}/></button>
+          <button type="button" title="Miring" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("italic")} className="rounded p-2 hover:bg-slate-200"><Italic size={16}/></button>
+          <button type="button" title="Garis bawah" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("underline")} className="rounded p-2 hover:bg-slate-200"><Underline size={16}/></button>
+          <label title="Warna teks" className="flex h-9 cursor-pointer items-center gap-1 rounded px-2 text-xs hover:bg-slate-200"><Type size={15}/><input aria-label="Warna teks" type="color" value={editorTextColor} onChange={e=>{setEditorTextColor(e.target.value);execEditor("foreColor",e.target.value);}} className="h-5 w-5 cursor-pointer border-0 bg-transparent p-0"/></label>
+          <label title="Warna sorotan" className="flex h-9 cursor-pointer items-center gap-1 rounded px-2 text-xs hover:bg-slate-200"><Highlighter size={15}/><input aria-label="Warna sorotan" type="color" value={editorHighlight} onChange={e=>{setEditorHighlight(e.target.value);focusTemplateEditor();document.execCommand("hiliteColor",false,e.target.value);syncTemplateEditor();}} className="h-5 w-5 cursor-pointer border-0 bg-transparent p-0"/></label>
+          <span className="mx-1 h-6 border-l border-slate-200"/>
+          <button type="button" title="Rata kiri" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("justifyLeft")} className="rounded p-2 hover:bg-slate-200"><AlignLeft size={16}/></button>
+          <button type="button" title="Rata tengah" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("justifyCenter")} className="rounded p-2 hover:bg-slate-200"><AlignCenter size={16}/></button>
+          <button type="button" title="Rata kanan" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("justifyRight")} className="rounded p-2 hover:bg-slate-200"><AlignRight size={16}/></button>
+          <button type="button" title="Rata kiri-kanan" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("justifyFull")} className="rounded p-2 hover:bg-slate-200"><AlignJustify size={16}/></button>
+          <span className="mx-1 h-6 border-l border-slate-200"/>
+          <button type="button" title="Daftar bullet" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("insertUnorderedList")} className="rounded p-2 hover:bg-slate-200"><List size={16}/></button>
+          <button type="button" title="Daftar bernomor" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("insertOrderedList")} className="rounded p-2 hover:bg-slate-200"><ListOrdered size={16}/></button>
+          <button type="button" title="Tambah indentasi" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("indent")} className="rounded p-2 hover:bg-slate-200"><Indent size={16}/></button>
+          <button type="button" title="Kurangi indentasi" onMouseDown={e=>e.preventDefault()} onClick={()=>execEditor("outdent")} className="rounded p-2 hover:bg-slate-200"><Outdent size={16}/></button>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-3 py-2">
+          <label className="flex items-center gap-2 text-xs text-slate-600">Ukuran kertas<select value={pageOrientation} onChange={e=>setPageOrientation(e.target.value as "portrait"|"landscape")} className="h-8 rounded-md border border-slate-200 px-2"><option value="portrait">A4 Potret</option><option value="landscape">A4 Lanskap</option></select></label>
+          <label className="flex items-center gap-2 text-xs text-slate-600">Margin<select value={pageMargin} onChange={e=>setPageMargin(e.target.value)} className="h-8 rounded-md border border-slate-200 px-2"><option value="normal">Normal</option><option value="narrow">Sempit</option></select></label>
+          <div className="ml-auto flex items-center gap-2 text-xs text-slate-500"><span>{editorMode==="edit"?"Mode pengeditan":"Mode baca"}</span><button type="button" onClick={()=>setEditorMode(v=>v==="edit"?"preview":"edit")} className="rounded-lg border border-slate-200 px-3 py-1.5 font-medium text-slate-700">{editorMode==="edit"?"Baca dokumen":"Kembali mengedit"}</button></div>
+        </div>
+        <div className="max-h-[900px] overflow-auto bg-slate-200 p-3 sm:p-6">
+          <div className={"mx-auto min-h-[1123px] w-full bg-white shadow-lg "+(pageOrientation==="portrait"?"max-w-[794px]":"max-w-[1123px]")} style={{padding:pageMargin==="narrow"?"42px":"72px 88px"}}>
+            {letterheadImageUrl&&<img src={letterheadImageUrl} alt="Kepala surat" className="mb-5 max-h-[125px] w-full object-contain"/>}
+            <div className="mb-5 flex items-center justify-center">{brandImageUrl&&<img src={brandImageUrl} alt="Logo perusahaan" className="max-h-[85px] max-w-[180px] object-contain"/>}</div>
+            <div className="mb-5 border-b-2 border-slate-800 pb-3 text-center"><p className="text-base font-bold uppercase tracking-wide text-slate-900">PT ABDI PUTRA PRATAMA</p><p className="mt-1 text-[10px] text-slate-500">DOKUMEN PERJANJIAN KERJA</p></div>
+            {editorMode==="edit"?
+              <div ref={templateEditorRef} contentEditable suppressContentEditableWarning spellCheck onInput={syncTemplateEditor} onKeyUp={rememberEditorSelection} onMouseUp={rememberEditorSelection} onBlur={rememberEditorSelection} onPaste={()=>{setTemplateSaved(false);}} className="contract-template-editor min-h-[760px] whitespace-normal break-words text-[11pt] leading-[1.65] text-slate-900 outline-none focus:ring-0" style={{fontFamily:editorFont}} dangerouslySetInnerHTML={{__html:templateBody||"<p>Mulai ketik naskah kontrak di sini, atau tempelkan naskah dari Microsoft Word.</p>"}}/>
+              :
+              <div className="contract-preview-content whitespace-normal break-words text-[11pt] leading-[1.65] text-slate-900" style={{fontFamily:editorFont}} dangerouslySetInnerHTML={{__html:renderTemplateHtml(templateBody)}}/>
+            }
+          </div>
+        </div>
+      </div>
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <button onClick={()=>void saveTemplateBody()} disabled={saving||loading||role!=="SUPER_ADMIN"} className="inline-flex h-10 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white disabled:opacity-40"><Save size={15}/> Simpan naskah</button>
-        <button onClick={()=>setShowTemplatePreview(v=>!v)} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-4 text-sm text-slate-700"><FileText size={15}/>{showTemplatePreview?"Tutup pratinjau":"Pratinjau"}</button>
+        <button onClick={()=>{setShowTemplatePreview(v=>!v);if(!showTemplatePreview)setEditorMode("preview");else setEditorMode("edit");}} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-4 text-sm text-slate-700"><FileText size={15}/>{showTemplatePreview?"Tutup pratinjau":"Pratinjau"}</button>
+        <button onClick={printTemplatePreview} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-4 text-sm text-slate-700"><Printer size={15}/> Cetak / PDF</button>
         {templateSaved&&<span className="text-xs text-emerald-700">Naskah tersimpan</span>}
       </div>
       {showTemplatePreview&&<div className="mt-5 rounded-xl border border-slate-200 bg-slate-100 p-3 sm:p-6">
