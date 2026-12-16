@@ -97,7 +97,7 @@ export function AttendanceDaily(){
   const verified=rows.filter(r=>r.verification_status==="VERIFIED"||r.verification_status==="LOCKED").length;
   const plantDecisionMap=useMemo(()=>new Map(decisionRows.map(x=>[x.employee_id+"|"+x.work_date,x])),[decisionRows]);
   const plantOneEmployees=employees.filter(e=>String(e.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1"));
-  const isPlantOneEmployee=(e:Employee|undefined)=>Boolean(e&&String(e.placement||"").trim().toLowerCase().replace(/\\s+/g," ").includes("plant 1"));
+  const isPlantOneEmployee=(e:Employee|undefined)=>Boolean(e&&String(e.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1"));
   const plantOneMissing=useMemo(()=>{
     const days:string[]=[];const d=new Date(dateFrom+"T00:00:00");const end=new Date(dateTo+"T00:00:00");
     while(d<=end&&days.length<63){if(d.getDay()!==0)days.push(dateKey(d));d.setDate(d.getDate()+1);}
