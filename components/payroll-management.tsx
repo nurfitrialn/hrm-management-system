@@ -713,25 +713,28 @@ export function PayrollManagement() {
         const currentNet=payrollHold?null:netKnown;
         const blockers:string[]=[];
         if(roleAllowanceAmbiguous)blockers.push("Record Tunjangan Jabatan pada tanggal efektif terbaru tidak unik; periksa ID record sumber.");
-        if(matchingCompensations.length!==1)blockers.push(matchingCompensations.length===0?"Kompensasi tidak ditemukan pada periode.":"Riwayat kompensasi bertumpang tindih.");
-        if(comp?.pay_type==="MONTHLY"&&!comp.monthly_prorata_days&&comp.effective_from<salaryPolicyEffectiveFrom)blockers.push("Dasar prorata historis belum ditetapkan; HRD perlu melengkapi tanpa mengubah periode lama.");
-        if(comp?.pay_type==="MONTHLY"&&!comp.monthly_prorata_days&&comp.effective_from>=salaryPolicyEffectiveFrom)blockers.push("Dasar prorata belum ditetapkan untuk karyawan ini; pilih 22 atau 25 hari sebelum payroll dilanjutkan.");
-        if(scheduledDaysRaw===0)blockers.push("Jadwal kerja SCHEDULED tidak ditemukan pada periode.");
-        if(unresolvedScheduleDates.length)blockers.push(unresolvedScheduleDates.length+" hari kerja belum memiliki absensi terverifikasi atau keputusan pengecualian.");
-        if(offScheduleConflicts>0)blockers.push(offScheduleConflicts+" konflik jadwal OFF dan absensi.");
-        if(comp?.pay_type==="DAILY"&&verifiedAttendanceRows.length===0&&paidSkdDays===0&&workAccidentDays===0)blockers.push("Tidak ada hari hadir/pengecualian berbayar terverifikasi.");
-        if(comp?.pay_type==="DAILY"&&unpaidAbsenceDays>scheduledDays)blockers.push("Hari tidak dibayar melebihi hari kerja terjadwal.");
-        if(overlappingLeaveDays>0)blockers.push("Cuti/izin melintasi batas periode dan perlu rekonsiliasi.");
-        for(const category of ["ALPHA","SICK","PERMISSION","PAID_LEAVE","UNPAID_LEAVE"]){if(!absencePolicy[category]||absencePolicy[category]==="UNCONFIGURED")blockers.push("Kebijakan ketidakhadiran "+category+" belum ditetapkan.");}
-        if(approvedLeave.length&&!isPkwtt)blockers.push("Perlakuan cuti berbayar non-PKWTT belum dikonfirmasi.");
-        if(overtimeStatus==="PENDING")blockers.push("Perhitungan lembur belum tervalidasi.");
-        if(bpjsStatus==="PENDING")blockers.push("Perhitungan BPJS belum tervalidasi.");
-        if(unresolvedPercentage)blockers.push("Ada komponen persentase tanpa dasar perhitungan tervalidasi.");
-        if(items.some(x=>["TUNJ_TRANSPORT","TUNJ_MAKAN"].includes(x.code))&&comp?.pay_type==="DAILY")blockers.push("Formula transport/makan harian belum diterapkan pada basis kehadiran/jarak.");
-        if(monthlyPartial&&prorataDays<=0)blockers.push("Dasar prorata periode parsial tidak tersedia.");
-        if(monthlyPartial&&activeCalendarDays>prorataDays)blockers.push("Hari kalender efektif melebihi dasar prorata 22/25.");
-        if(grossKnown===null||currentNet===null)blockers.push("Bruto atau netto belum dapat dihitung.");
-        return {employee,compensation:comp,items,offDays,scheduledDays,unpaidAbsenceDays,presentDays,lateMinutes,payableDays,unresolvedDays:unresolvedScheduleDates.length,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay:payrollHold?null:resolvedBasePay,fixedEarnings:payrollHold?0:fixedEarnings,fixedDeductions,overtimeMinutes,overtimeAmount,overtimeStatus,bpjsAmount,bpjsStatus,previousNet:previousPayroll?previousPayroll.net:null,netDelta:previousPayroll&&currentNet!==null?currentNet-previousPayroll.net:null,grossKnown:payrollHold?null:grossKnown,deductionKnown:fixedDeductions+(bpjsAmount-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0)),netKnown:currentNet,issues,blockers};
+         const blockers:string[]=[];
+         if(attendanceScheduleIssues.length)blockers.push(attendanceScheduleIssues.length+" absensi terverifikasi tidak memiliki relasi jadwal kerja yang valid.");
+         if(duplicateAttendanceDays>0)blockers.push(duplicateAttendanceDays+" tanggal memiliki lebih dari satu absensi terverifikasi.");
+         if(roleAllowanceAmbiguous)blockers.push("Record Tunjangan Jabatan pada tanggal efektif terbaru tidak unik; periksa ID record sumber.");
+         if(matchingCompensations.length!==1)blockers.push(matchingCompensations.length===0?"Kompensasi tidak ditemukan pada periode.":"Riwayat kompensasi bertumpang tindih.");
+         if(comp?.pay_type==="MONTHLY"&&!comp.monthly_prorata_days&&comp.effective_from<salaryPolicyEffectiveFrom)blockers.push("Dasar prorata historis belum ditetapkan; HRD perlu melengkapi tanpa mengubah periode lama.");
+         if(comp?.pay_type==="MONTHLY"&&!comp.monthly_prorata_days&&comp.effective_from>=salaryPolicyEffectiveFrom)blockers.push("Dasar prorata belum ditetapkan untuk karyawan ini; pilih 22 atau 25 hari sebelum payroll dilanjutkan.");
+         if(scheduledDaysRaw===0)blockers.push("Jadwal kerja SCHEDULED tidak ditemukan pada periode.");
+         if(unresolvedScheduleDates.length)blockers.push(unresolvedScheduleDates.length+" hari kerja belum memiliki absensi terverifikasi atau keputusan pengecualian.");
+         if(offScheduleConflicts>0)blockers.push(offScheduleConflicts+" konflik jadwal OFF dan absensi.");
+         if(comp?.pay_type==="DAILY"&&verifiedAttendanceRows.length===0&&paidSkdDays===0&&workAccidentDays===0)blockers.push("Tidak ada hari hadir/pengecualian berbayar terverifikasi.");
+         if(comp?.pay_type==="DAILY"&&unpaidAbsenceDays>scheduledDays)blockers.push("Hari tidak dibayar melebihi hari kerja terjadwal.");
+         if(overlappingLeaveDays>0)blockers.push("Cuti/izin melintasi batas periode dan perlu rekonsiliasi.");
+         for(const category of ["ALPHA","SICK","PERMISSION","PAID_LEAVE","UNPAID_LEAVE"]){if(!absencePolicy[category]||absencePolicy[category]==="UNCONFIGURED")blockers.push("Kebijakan ketidakhadiran "+category+" belum ditetapkan.");}
+         if(approvedLeave.length&&!isPkwtt)blockers.push("Perlakuan cuti berbayar non-PKWTT belum dikonfirmasi.");
+         if(overtimeStatus==="PENDING")blockers.push("Perhitungan lembur belum tervalidasi.");
+         if(bpjsStatus==="PENDING")blockers.push("Perhitungan BPJS belum tervalidasi.");
+         if(unresolvedPercentage)blockers.push("Ada komponen persentase tanpa dasar perhitungan tervalidasi.");
+         if(items.some(x=>["TUNJ_TRANSPORT","TUNJ_MAKAN"].includes(x.code))&&comp?.pay_type==="DAILY")blockers.push("Formula transport/makan harian belum diterapkan pada basis kehadiran/jarak.");
+         if(monthlyPartial&&prorataDays<=0)blockers.push("Dasar prorata periode parsial tidak tersedia.");
+         if(monthlyPartial&&activeCalendarDays>prorataDays)blockers.push("Hari kalender efektif melebihi dasar prorata 22/25.");
+         if(grossKnown===null||currentNet===null)blockers.push("Bruto atau netto belum dapat dihitung.");
       }));
       setPreviewEmployees(rows);setPreviewOpen(true);setPreviewPolicySet(effectivePolicySet);
       const auditRows=rows.flatMap(row=>[
