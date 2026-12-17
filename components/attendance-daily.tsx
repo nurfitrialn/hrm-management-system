@@ -394,10 +394,10 @@ export function AttendanceDaily(){
           const pairedScans=scansForDate.filter(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd).sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
           const outScans=pairedScans.filter(scan=>scan.direction==="OUT");
           const inWindowScans=pairedScans.filter(scan=>scan.direction==="IN");
-          // Use the first valid IN scan as check-in and the final fingerprint timestamp
-          // in the scheduled shift window as check-out, independent of device direction labels.
-          // Intermediate scans are retained/countable for audit; there is no two-scan ceiling.
-          const exit=pairedScans.length>1?pairedScans[pairedScans.length-1].stamp:null;
+          // Keep the first IN as check-in and use the last explicit OUT as checkout.
+          // Unknown-direction scans remain visible in the audit notes but are never
+          // silently promoted to checkout.
+          const exit=outScans.length?outScans[outScans.length-1].stamp:null;
           const scanCount=pairedScans.length;
           const workday=new Date(workDate+"T00:00:00");
           const dow=workday.getDay();
@@ -411,15 +411,18 @@ export function AttendanceDaily(){
           const cap=dow===6?(saturdayShiftCode?Math.max(0,300-breakMinutes):rule.saturday):rule.weekday;
           const elapsed=exit?Math.max(0,Math.round((exit.getTime()-entry.getTime())/60000)):0;
           const effective=exit?Math.max(0,Math.min(cap,elapsed-breakMinutes)):0;
-          const needsReview=!exit||unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd);
+          const unknownInWindow=unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd);
+          const needsReview=!exit||inWindowScans.length>1||outScans.length>1||unknownInWindow;
           const notes=[
             "Draft dari fingerprint Solution ("+shift+").",
-            "Masuk: scan IN pertama pada jendela shift; pulang: fingerprint terakhir dalam jendela shift, tanpa membatasi jumlah scan.",
-            "Seluruh scan dalam jendela shift dihitung dan dipertahankan untuk audit; scan di antara masuk dan scan terakhir tidak mengganti jam masuk/pulang.",
+            "Masuk: scan IN pertama pada jendela shift; pulang: scan OUT terakhir dalam jendela shift.",
+            "Seluruh scan dalam jendela shift dipertahankan untuk audit; scan yang tidak berarah tidak digunakan sebagai jam pulang.",
             "Jumlah scan terkait: "+scanCount+".",
-            scanCount>2?"Terdapat "+(scanCount-2)+" scan tambahan di antara scan masuk pertama dan fingerprint terakhir; seluruhnya tetap tercatat untuk audit.":null,
-            unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd)?"Terdapat scan dengan keterangan tidak dikenali dalam jendela kerja.":null,
-            !exit?"Scan pulang belum dapat ditentukan otomatis.":null,
+            scanCount>2?"Terdapat "+(scanCount-2)+" scan tambahan dalam jendela shift; seluruhnya tetap tercatat untuk audit.":null,
+            inWindowScans.length>1?"Terdapat scan IN berulang setelah scan masuk pertama; HRD perlu memeriksa rangkaian scan.":null,
+            outScans.length>1?"Terdapat beberapa scan OUT; sistem memakai scan OUT terakhir sebagai kandidat pulang, HRD wajib memeriksa.":null,
+            unknownInWindow?"Terdapat scan dengan keterangan tidak dikenali dalam jendela kerja.":null,
+            !exit?"Scan OUT pulang belum ditemukan; status MISSING_OUT dan wajib diperiksa HRD.":null,
             "Istirahat utama dan break tambahan total "+breakMinutes+" menit dikurangkan dari jam efektif.",
             saturdayShiftCode?"Aturan Sabtu: "+(shift==="S2"?"Shift 2 16.00–21.00":"Shift 08.00–13.00")+"; batas akhir tersebut menjadi awal penghitungan lembur.":null,
             "Wajib diverifikasi HRD."
@@ -430,7 +433,6 @@ export function AttendanceDaily(){
             status:exit?"PENDING":"MISSING_OUT",notes,logs:scanCount,
             late_minutes:late,effective_work_minutes:effective,shift,review:needsReview
           });
-        }
       }
       setMappingAlertIssues(Array.from(mappingIssues));
       setDraftLogs(preview);
