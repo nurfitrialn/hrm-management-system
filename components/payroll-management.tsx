@@ -168,7 +168,7 @@ export function PayrollManagement() {
   const [bpjsHealthEnabledCompany,setBpjsHealthEnabledCompany]=useState(true);
 
   const [previewOpen,setPreviewOpen]=useState(false);
-  const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{code:string;name:string;type:string;method:string;amount:number;note:string}>;offDays:number;scheduledDays:number;unpaidAbsenceDays:number;presentDays:number;payableDays:number;paidSkdDays:number;workAccidentDays:number;unpaidSkdDays:number;basePay:number|null;fixedEarnings:number;fixedDeductions:number;overtimeMinutes:number;overtimeAmount:number;overtimeStatus:"KNOWN"|"PENDING";bpjsAmount:number;bpjsStatus:"KNOWN"|"PENDING";previousNet:number|null;netDelta:number|null;grossKnown:number|null;deductionKnown:number;netKnown:number|null;issues:string[]}>>([]);
+  const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{code:string;name:string;type:string;method:string;amount:number;note:string}>;offDays:number;scheduledDays:number;unpaidAbsenceDays:number;presentDays:number;lateMinutes:number;payableDays:number;unresolvedDays:number;paidSkdDays:number;workAccidentDays:number;unpaidSkdDays:number;basePay:number|null;fixedEarnings:number;fixedDeductions:number;overtimeMinutes:number;overtimeAmount:number;overtimeStatus:"KNOWN"|"PENDING";bpjsAmount:number;bpjsStatus:"KNOWN"|"PENDING";previousNet:number|null;netDelta:number|null;grossKnown:number|null;deductionKnown:number;netKnown:number|null;issues:string[]}>>([]);
   const [previewPolicySet,setPreviewPolicySet]=useState<EffectivePolicySet|null>(null);
   const [previewAudit,setPreviewAudit]=useState<Array<{employee:Employee;category:string;component:string;amount:number|null;status:"KNOWN"|"PENDING";detail:string}>>([]);
   const [previewLoading,setPreviewLoading]=useState(false);
@@ -250,7 +250,7 @@ export function PayrollManagement() {
       if(!effectivePolicy)throw new Error("Belum ada kebijakan payroll yang disetujui dan efektif untuk periode ini.");
       // PPh 21 is intentionally excluded by company decision and does not block payroll readiness.
       const [attendanceResult,overtimeResult,leaveResult,dayOffResult,sicknessResult,scheduledResult]=await Promise.all([
-        db.from("attendance_records").select("employee_id,attendance_date,status,verification_status,effective_work_minutes,late_minutes").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",currentPeriod.end_date).in("verification_status",["VERIFIED","LOCKED"]).limit(30000),
+        db.from("attendance_records").select("employee_id,attendance_date,status,verification_status,effective_work_minutes,late_minutes").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",currentPeriod.end_date).limit(30000),
         db.from("overtime_records").select("employee_id,work_date,approved_minutes,status").gte("work_date",currentPeriod.start_date).lte("work_date",currentPeriod.end_date).in("status",["APPROVED","PAID"]).limit(20000),
         db.from("leave_requests").select("employee_id,start_date,end_date,requested_days,status,is_paid").lte("start_date",currentPeriod.end_date).gte("end_date",currentPeriod.start_date).eq("status","APPROVED").limit(10000),
         db.from("work_schedules").select("employee_id,work_date").eq("schedule_status","DAY_OFF").gte("work_date",currentPeriod.start_date).lte("work_date",currentPeriod.end_date).limit(30000),
@@ -307,32 +307,33 @@ export function PayrollManagement() {
         const manualDeductionRows=otherDeductions.filter(x=>x.employee_id===employee.id&&x.effective_from<=currentPeriod.end_date&&(!x.effective_to||x.effective_to>=currentPeriod.start_date));
         const fixedDeductions=items.filter(x=>x.type==="DEDUCTION"&&x.method==="FIXED").reduce((sum,x)=>sum+x.amount,0);
         const attendanceRows=(attendanceResult.data||[]).filter(x=>x.employee_id===employee.id);
+        const verifiedAttendanceRows=attendanceRows.filter(x=>["VERIFIED","LOCKED"].includes(String(x.verification_status||"").toUpperCase()));
+        const verifiedAttendanceDates=new Set(verifiedAttendanceRows.map(x=>x.attendance_date));
         const dayOffRows=(dayOffResult.data||[]).filter(x=>x.employee_id===employee.id);
         const scheduledRows=(scheduledResult.data||[]).filter(x=>x.employee_id===employee.id);
         const scheduledDates=new Set(scheduledRows.map(x=>x.work_date));
-        const scheduledDays=scheduledDates.size;
+        const scheduledDaysRaw=scheduledDates.size;
         const plantOneEmployee=String(employee.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1");
-        let plantOnePendingDates:string[]=[];
+        let plantOneDecisionMap=new Map<string,string>();
         if(plantOneEmployee){
           const {data:plantDecisions,error:plantDecisionError}=await db.from("plant1_absence_decisions").select("work_date,decision").eq("employee_id",employee.id).gte("work_date",currentPeriod.start_date).lte("work_date",currentPeriod.end_date);
           if(plantDecisionError)throw plantDecisionError;
-          const decided=new Map((plantDecisions||[]).map((x:any)=>[x.work_date,x.decision]));
-          plantOnePendingDates=Array.from(scheduledDates).filter(date=>{
-            const attendanceExists=attendanceRows.some(row=>row.employee_id===employee.id&&row.attendance_date===date);
-            const decision=decided.get(date);
-            return !attendanceExists&&(!decision||decision==="PENDING_HRD");
-          });
+          plantOneDecisionMap=new Map((plantDecisions||[]).map((x:any)=>[String(x.work_date),String(x.decision)]));
         }
-
+        const plantOneApprovedOffDates=new Set(Array.from(plantOneDecisionMap.entries()).filter(([,decision])=>decision==="APPROVED_OFF").map(([date])=>date));
+        const plantOneUnpaidAbsenceDates=new Set(Array.from(plantOneDecisionMap.entries()).filter(([,decision])=>decision==="UNPAID_ABSENCE").map(([date])=>date));
+        const plantOneResolvedDates=new Set(Array.from(plantOneDecisionMap.entries()).filter(([,decision])=>["APPROVED_OFF","UNPAID_ABSENCE","PAID_ABSENCE"].includes(decision)).map(([date])=>date));
+        const plantOnePendingDates=plantOneEmployee?Array.from(scheduledDates).filter(date=>!verifiedAttendanceDates.has(date)&&!plantOneResolvedDates.has(date)):[];
+        const scheduledDays=Math.max(0,scheduledDaysRaw-plantOneApprovedOffDates.size);
         const offDates=new Set(dayOffRows.map(x=>x.work_date));
-        const attendanceDates=new Set(attendanceRows.map(x=>x.attendance_date));
+        const attendanceDates=verifiedAttendanceDates;
         // DAY_OFF is a schedule exclusion, never a payable attendance day.
         // If a verified attendance exists on the same date, flag a schedule conflict instead of deducting twice.
         const offDays=dayOffRows.filter(x=>!attendanceDates.has(x.work_date)).length;
         const offScheduleConflicts=dayOffRows.filter(x=>attendanceDates.has(x.work_date)).length;
         const sicknessRows=(sicknessResult.data||[]).filter(x=>x.employee_id===employee.id);
         // Count approved categories separately; attendance day records take precedence to prevent double counting.
-        const attendanceSickDates=new Set(attendanceRows.filter(x=>["SICK","WORK_ACCIDENT"].includes(x.status)).map(x=>x.attendance_date));
+        const attendanceSickDates=new Set(verifiedAttendanceRows.filter(x=>["SICK","WORK_ACCIDENT"].includes(x.status)).map(x=>x.attendance_date));
         const monthlySicknessRows=sicknessRows.filter(x=>!attendanceSickDates.has(x.sick_date));
         const verifiedAccidentDates=new Set(sicknessRows.filter(x=>x.sick_category==="WORK_ACCIDENT"&&x.payroll_treatment==="PAID").map(x=>x.sick_date));
         const verifiedSickDates=new Set(sicknessRows.map(x=>x.sick_date));
@@ -349,10 +350,20 @@ export function PayrollManagement() {
         skdByCalendarMonth.forEach(group=>{group.sort((a,b)=>String(a.sick_date).localeCompare(String(b.sick_date)));let remaining=skdPaidEntitlement;group.forEach(x=>{const days=Number(x.days||0);const paid=Math.min(days,remaining);paidSkdDays+=paid;unpaidSkdDays+=Math.max(0,days-paid);remaining=Math.max(0,remaining-paid);});});
         const workAccidentDays=monthlySicknessRows.filter(x=>x.sick_category==="WORK_ACCIDENT"&&x.payroll_treatment==="PAID").reduce((n,x)=>n+Number(x.days||0),0);
         const workAccidentDates=new Set(monthlySicknessRows.filter(x=>x.sick_category==="WORK_ACCIDENT"&&x.payroll_treatment==="PAID").map(x=>x.sick_date));
-        const accidentAttendanceRows=attendanceRows.filter(x=>workAccidentDates.has(x.attendance_date));
+        const accidentAttendanceRows=verifiedAttendanceRows.filter(x=>workAccidentDates.has(x.attendance_date));
         const excludedAllowanceDates=new Set([...accidentAttendanceRows.map(x=>x.attendance_date),...workAccidentDates]);
         const overtimeRows=(overtimeResult.data||[]).filter(x=>x.employee_id===employee.id);
         const approvedLeaveRows=(leaveResult.data||[]).filter(x=>x.employee_id===employee.id);
+        const approvedLeaveDates=new Set<string>();
+        approvedLeaveRows.forEach(leave=>{
+          const start=leave.start_date<currentPeriod.start_date?currentPeriod.start_date:leave.start_date;
+          const end=leave.end_date>currentPeriod.end_date?currentPeriod.end_date:leave.end_date;
+          const cursor=new Date(start+"T00:00:00");const finish=new Date(end+"T00:00:00");
+          while(cursor<=finish){approvedLeaveDates.add([cursor.getFullYear(),String(cursor.getMonth()+1).padStart(2,"0"),String(cursor.getDate()).padStart(2,"0")].join("-"));cursor.setDate(cursor.getDate()+1);}
+        });
+        const approvedSickDates=new Set<string>([...sicknessRows.map(x=>String(x.sick_date)),...attendanceSickDates]);
+        const resolvedExceptionDates=new Set<string>([...approvedLeaveDates,...approvedSickDates,...plantOneResolvedDates]);
+        const unresolvedScheduleDates=plantOneEmployee?plantOnePendingDates:Array.from(scheduledDates).filter(date=>!verifiedAttendanceDates.has(date)&&!resolvedExceptionDates.has(date));
         const overlappingLeaveDays=approvedLeaveRows.filter(x=>x.start_date<currentPeriod.start_date||x.end_date>currentPeriod.end_date).length;
          const approvedLeave=approvedLeaveRows.filter(x=>x.is_paid);
 
@@ -370,7 +381,7 @@ export function PayrollManagement() {
 
         if(matchingCompensations.length===0)issues.push("Kompensasi tidak ditemukan untuk periode.");
         if(matchingCompensations.length>1)issues.push("Terdapat "+matchingCompensations.length+" riwayat kompensasi yang bertumpang tindih; gaji pokok ditahan sampai interval diperbaiki.");
-        if(comp?.pay_type==="DAILY"&&attendanceRows.length===0&&paidSkdDays===0&&workAccidentDays===0)issues.push("Tidak ada hari hadir atau pengecualian berbayar yang terverifikasi pada periode ini.");
+        if(comp?.pay_type==="DAILY"&&verifiedAttendanceRows.length===0&&paidSkdDays===0&&workAccidentDays===0)issues.push("Tidak ada hari hadir atau pengecualian berbayar yang terverifikasi pada periode ini.");
         if(comp?.pay_type==="DAILY"&&offDays>0)issues.push(offDays+" hari OFF pada periode ini dikecualikan dari upah PHL dan tidak dihitung sebagai alpha.");
         if(offScheduleConflicts>0)issues.push(offScheduleConflicts+" tanggal memiliki jadwal OFF sekaligus catatan absensi; periksa konflik sebelum payroll difinalisasi.");
         if(paidSkdDays>0)issues.push(paidSkdDays+" hari sakit dengan SKD dibayar sesuai batas "+skdPaidEntitlement+" hari per bulan kalender dari menu Time Management → Sakit.");
@@ -378,9 +389,12 @@ export function PayrollManagement() {
         if(workAccidentDays>0)issues.push(workAccidentDays+" hari kecelakaan kerja berstatus dibayar. Gaji pokok dan tunjangan tetap tidak dikurangi; tunjangan transport dan makan harian tidak dibayarkan pada tanggal tersebut; tidak dikenakan potongan alpha.");
         if(comp?.pay_type==="MONTHLY")issues.push("Gaji bulanan menggunakan gaji tetap; prorata 20/25 hanya diterapkan pada periode parsial setelah tanggal efektif kompensasi diverifikasi.");
         if(overlappingLeaveDays>0)issues.push(overlappingLeaveDays+" permohonan cuti/izin melewati batas periode; hari yang masuk periode perlu diperiksa sebelum pengurangan gaji.");
-        if(attendanceRows.length===0&&workAccidentDays===0)issues.push("Tidak ada absensi terverifikasi/terkunci dalam periode.");
+        if(verifiedAttendanceRows.length===0&&workAccidentDays===0)issues.push("Tidak ada absensi terverifikasi/terkunci dalam periode.");
+        if(unresolvedScheduleDates.length)issues.push(unresolvedScheduleDates.length+" hari kerja terjadwal belum memiliki absensi terverifikasi atau keputusan pengecualian; perhitungan payroll karyawan ditahan.");
+        if(plantOneApprovedOffDates.size)issues.push(plantOneApprovedOffDates.size+" hari kerja Plant 1 ditetapkan OFF oleh HRD dan dikeluarkan dari hari kerja dibayar.");
+        if(plantOneUnpaidAbsenceDates.size)issues.push(plantOneUnpaidAbsenceDates.size+" hari kerja Plant 1 ditetapkan tidak dibayar oleh HRD.");
         if(workAccidentDays>0)issues.push("Hari kecelakaan kerja yang diverifikasi HRD dihitung sebagai hari dibayar untuk gaji pokok dan tunjangan tetap; tunjangan transport dan makan harian tidak dibayarkan pada tanggal tidak hadir; tidak ada potongan alpha.");
-        if(workAccidentDates.size>0&&attendanceRows.some(x=>workAccidentDates.has(x.attendance_date)&&!["SICK","WORK_ACCIDENT"].includes(x.status)))issues.push("Terdapat catatan absensi lain pada tanggal kecelakaan kerja; periksa agar tidak ada pembayaran atau pengurangan ganda.");
+        if(workAccidentDates.size>0&&verifiedAttendanceRows.some(x=>workAccidentDates.has(x.attendance_date)&&!["SICK","WORK_ACCIDENT"].includes(x.status)))issues.push("Terdapat catatan absensi lain pada tanggal kecelakaan kerja; periksa agar tidak ada pembayaran atau pengurangan ganda.");
         if(overtimeRows.length)issues.push("Lembur disetujui ada, tetapi tarif dan aturan lembur belum dikonfirmasi.");
         if(approvedLeave.length)issues.push("Cuti berbayar tercatat; perlakuan hari perlu direkonsiliasi.");
         if(items.some(x=>x.method==="PERCENTAGE"))issues.push("Ada komponen persentase yang dasar hitungnya belum tervalidasi.");
@@ -389,17 +403,18 @@ export function PayrollManagement() {
         const roleAllowance=items.filter(x=>x.type==="EARNING"&&x.method==="FIXED"&&x.name.toLowerCase().includes("tunjangan jabatan")).reduce((sum,x)=>sum+x.amount,0);
         // Daily payroll follows scheduled workdays, less only explicitly unpaid absence days.
         // OFF/HOLIDAY are excluded because they are not SCHEDULED rows.
-        const presentDays=attendanceRows.filter(x=>["PRESENT","LATE"].includes(String(x.status).toUpperCase())).length;
-        const unpaidAlphaDates=new Set(attendanceRows.filter(x=>scheduledDates.has(x.attendance_date)&&String(x.status).toUpperCase()==="ABSENT"&&absencePolicy.ALPHA==="UNPAID").map(x=>x.attendance_date));
-        const unpaidPermissionDates=new Set(attendanceRows.filter(x=>scheduledDates.has(x.attendance_date)&&String(x.status).toUpperCase()==="PERMISSION"&&absencePolicy.PERMISSION==="UNPAID").map(x=>x.attendance_date));
+        const presentDays=verifiedAttendanceRows.filter(x=>["PRESENT","LATE"].includes(String(x.status).toUpperCase())).length;
+        const lateMinutes=verifiedAttendanceRows.reduce((sum,x)=>sum+Math.max(0,Number(x.late_minutes||0)),0);
+        const unpaidAlphaDates=new Set(verifiedAttendanceRows.filter(x=>scheduledDates.has(x.attendance_date)&&String(x.status).toUpperCase()==="ABSENT"&&absencePolicy.ALPHA==="UNPAID").map(x=>x.attendance_date));
+        const unpaidPermissionDates=new Set(verifiedAttendanceRows.filter(x=>scheduledDates.has(x.attendance_date)&&String(x.status).toUpperCase()==="PERMISSION"&&absencePolicy.PERMISSION==="UNPAID").map(x=>x.attendance_date));
         const unpaidLeaveRows=approvedLeaveRows.filter(x=>!x.is_paid);
         const unpaidLeaveDays=unpaidLeaveRows.reduce((n,x)=>n+Number(x.requested_days||0),0);
-        const unpaidAbsenceDays=unpaidAlphaDates.size+unpaidPermissionDates.size+unpaidSkdDays+unpaidLeaveDays;
+        const unpaidAbsenceDays=unpaidAlphaDates.size+unpaidPermissionDates.size+unpaidSkdDays+unpaidLeaveDays+plantOneUnpaidAbsenceDates.size;
         const approvedLeaveDays=approvedLeaveRows.reduce((n,x)=>n+Number(x.requested_days||0),0);
         
         const payableDays=comp?.pay_type==="DAILY"?Math.max(0,scheduledDays-unpaidAbsenceDays):0;
-        if(plantOnePendingDates.length)issues.push(plantOnePendingDates.length+" hari kerja Plant 1 belum memiliki absensi dan belum diputuskan HRD; proses payroll karyawan ini ditahan.");
-        const payrollHold=plantOnePendingDates.length>0;
+        if(unresolvedScheduleDates.length)issues.push(unresolvedScheduleDates.length+" hari kerja belum terverifikasi/terselesaikan; proses payroll karyawan ini ditahan.");
+        const payrollHold=unresolvedScheduleDates.length>0;
 
         const basePay=comp?.pay_type==="DAILY"&&scheduledDays>0&&!payrollHold?Number(comp.daily_rate||0)*payableDays:null;
         if(comp?.pay_type==="DAILY"&&scheduledDays===0)issues.push("Jadwal kerja SCHEDULED tidak ditemukan untuk periode ini; gaji harian ditahan sampai jadwal kerja dilengkapi.");
@@ -473,11 +488,12 @@ export function PayrollManagement() {
         if(items.some(x=>["TUNJ_TRANSPORT","TUNJ_MAKAN"].includes(x.code))&&comp?.pay_type==="DAILY")issues.push("Tunjangan transport/makan harian tersimpan sebagai nominal tetap. Basis hari hadir/ketentuan jarak belum tersedia pada catatan komponen; HRD perlu memvalidasi sebelum payroll final.");
         const previousPayroll=previousPayrollByEmployee.get(employee.id);
         const currentNet=payrollHold?null:netKnown;
-        return {employee,compensation:comp,items,offDays,scheduledDays,unpaidAbsenceDays,presentDays,payableDays,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay:payrollHold?null:resolvedBasePay,fixedEarnings:payrollHold?0:fixedEarnings,fixedDeductions,overtimeMinutes,overtimeAmount,overtimeStatus,bpjsAmount,bpjsStatus,previousNet:previousPayroll?previousPayroll.net:null,netDelta:previousPayroll&&currentNet!==null?currentNet-previousPayroll.net:null,grossKnown:payrollHold?null:grossKnown,deductionKnown:fixedDeductions+(bpjsAmount-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0)),netKnown:currentNet,issues};
+        return {employee,compensation:comp,items,offDays,scheduledDays,unpaidAbsenceDays,presentDays,lateMinutes,payableDays,unresolvedDays:unresolvedScheduleDates.length,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay:payrollHold?null:resolvedBasePay,fixedEarnings:payrollHold?0:fixedEarnings,fixedDeductions,overtimeMinutes,overtimeAmount,overtimeStatus,bpjsAmount,bpjsStatus,previousNet:previousPayroll?previousPayroll.net:null,netDelta:previousPayroll&&currentNet!==null?currentNet-previousPayroll.net:null,grossKnown:payrollHold?null:grossKnown,deductionKnown:fixedDeductions+(bpjsAmount-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0)),netKnown:currentNet,issues};
       }));
       setPreviewEmployees(rows);setPreviewOpen(true);setPreviewPolicySet(effectivePolicySet);
       const auditRows=rows.flatMap(row=>[
         {employee:row.employee,category:"Gaji pokok",component:row.compensation?.pay_type==="DAILY"?"Tarif harian × hari dibayar":"Gaji bulanan/prorata",amount:row.basePay,status:row.basePay!==null?"KNOWN" as const:"PENDING" as const,detail:row.compensation?.pay_type==="DAILY"?row.scheduledDays+" hari kerja terjadwal dikurangi "+row.unpaidAbsenceDays+" hari tidak dibayar sesuai kebijakan.":row.compensation?.pay_type==="MONTHLY"?"Gaji bulanan dan prorata parsial berdasarkan tanggal efektif serta basis 20/25 hari.":"Kalkulasi gaji belum tersedia."},
+        {employee:row.employee,category:"Absensi",component:"Hadir "+row.presentDays+" hari · Terlambat "+row.lateMinutes+" menit",amount:null,status:row.unresolvedDays===0?"KNOWN" as const:"PENDING" as const,detail:row.unresolvedDays===0?"Data jadwal dan absensi terverifikasi/pengecualian terselesaikan.":row.unresolvedDays+" hari jadwal belum terverifikasi; nilai payroll ditahan."},
         ...row.items.map(item=>({employee:row.employee,category:item.type==="EARNING"?"Tunjangan/penghasilan":"Potongan",component:item.name,amount:item.method==="FIXED"?item.amount:null,status:item.method==="FIXED"?"KNOWN" as const:"PENDING" as const,detail:item.method==="FIXED"?"Nominal konfigurasi tersedia; perlu rekonsiliasi tanggal efektif.":"Komponen persentase memerlukan dasar hitung."})),
 
         {employee:row.employee,category:"Lembur",component:"Lembur disetujui ("+row.overtimeMinutes+" menit)",amount:row.overtimeStatus==="KNOWN"?row.overtimeAmount:null,status:row.overtimeStatus,detail:row.overtimeStatus==="KNOWN"?"Jam disetujui × tarif dasar per jam × faktor pada kebijakan lembur APPROVED.":"Kebijakan lembur belum siap/terkonfirmasi atau daftar kandidat pengecualian perlu diperiksa HRD."},
