@@ -510,8 +510,95 @@ export function PayrollManagement() {
     }catch(e){setError(errorText(e));}finally{setSaving(false);}
   }
   function downloadCompTemplate(){const XLSX=require("xlsx");const ws=XLSX.utils.aoa_to_sheet([["NPK","JENIS_GAJI","NOMINAL","DASAR_PRORATA_HARI","BERLAKU_MULAI"],["P001234","MONTHLY",6000000,25,"2027-01-01"],["P001235","DAILY",175000,"","2027-01-01"]]);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"Kompensasi");XLSX.writeFile(wb,"Template_Import_Kompensasi.xlsx");}
-  async function parseCompFile(file:File){try{const XLSX=require("xlsx");const wb=XLSX.read(await file.arrayBuffer(),{type:"array"});const data=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""}) as Record<string,unknown>[];const seen=new Set<string>();const preview=data.map(row=>{const npk=String(row.NPK||row.npk||"").trim();const emp=employees.find(e=>e.npk.toLowerCase()===npk.toLowerCase())||null;const raw=String(row.JENIS_GAJI||row.jenis_gaji||"MONTHLY").trim().toUpperCase();const type:"DAILY"|"MONTHLY"=raw==="DAILY"||raw==="HARIAN"?"DAILY":"MONTHLY";const amount=Number(String(row.NOMINAL||row.nominal||"").replace(/[^0-9.-]/g,""));const rawDate=row.BERLAKU_MULAI||row.berlaku_mulai||"";const rawProrata=Number(row.DASAR_PRORATA_HARI||row.dasar_prorata_hari||25);const prorataDays:20|25=rawProrata===20?20:25;const date=typeof rawDate==="number"?new Date(Date.UTC(1899,11,30)+rawDate*86400000).toISOString().slice(0,10):String(rawDate).slice(0,10);let error="";const key=npk.toLowerCase()+"|"+date;if(!npk)error="NPK kosong";else if(!emp)error="NPK tidak ditemukan";else if(seen.has(key)||compensations.some(c=>c.employee_id===emp.id&&c.effective_from===date))error="Tanggal kompensasi duplikat";else if(!Number.isFinite(amount)||amount<=0)error="Nominal tidak valid";else if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))error="Tanggal wajib YYYY-MM-DD";else if(compensations.some(c=>c.employee_id===emp.id&&c.pay_type!==type))error="Jenis gaji tidak konsisten";if(!error)seen.add(key);if(!error&&type==="MONTHLY"&&![20,25].includes(rawProrata))error="Dasar prorata harus 20 atau 25 hari";return {npk,employeeId:emp?.id||null,payType:type,amount,prorataDays,effectiveFrom:date,error};});setCompPreview(preview);setCompImportOpen(true);setError("");}catch(e){setError("File kompensasi gagal dibaca: "+errorText(e));}}
-  async function importCompensations(){const valid=compPreview.filter(r=>!r.error&&r.employeeId);if(!valid.length){setError("Tidak ada baris valid.");return;}if(!window.confirm("Impor "+valid.length+" catatan kompensasi?"))return;setSaving(true);setError("");setNotice("");try{const db=createClient();for(const row of valid){const emp=employees.find(e=>e.id===row.employeeId);if(!emp)continue;const {error:e}=await db.from("employee_compensation").insert({employee_id:emp.id,pay_type:row.payType,daily_rate:row.payType==="DAILY"?row.amount:null,monthly_salary:row.payType==="MONTHLY"?row.amount:null,monthly_prorata_days:row.payType==="MONTHLY"?row.prorataDays:null,effective_from:row.effectiveFrom});if(e)throw e;}setNotice(valid.length+" catatan kompensasi berhasil diimpor.");setCompImportOpen(false);setCompPreview([]);await load();}catch(e){setError("Impor dihentikan: "+errorText(e));await load();}finally{setSaving(false);}}
+  function formatISODate(value:Date){
+    return [value.getFullYear(),String(value.getMonth()+1).padStart(2,"0"),String(value.getDate()).padStart(2,"0")].join("-");
+  }
+  function shiftISODate(value:string,days:number){
+    const date=new Date(value+"T00:00:00");date.setDate(date.getDate()+days);return formatISODate(date);
+  }
+  async function parseCompFile(file:File){
+    try{
+      const XLSX=require("xlsx");
+      const workbook=XLSX.read(await file.arrayBuffer(),{type:"array"});
+      const sheet=workbook.Sheets[workbook.SheetNames[0]];
+      if(!sheet)throw new Error("Lembar Excel pertama tidak ditemukan.");
+      const data=XLSX.utils.sheet_to_json(sheet,{defval:""}) as Record<string,unknown>[];
+      if(!data.length)throw new Error("File tidak berisi baris kompensasi.");
+      const seen=new Set<string>();
+      const preview=data.map(row=>{
+        const npk=String(row.NPK||row.npk||"").trim();
+        const employee=employees.find(e=>e.npk.toLowerCase()===npk.toLowerCase())||null;
+        const rawType=String(row.JENIS_GAJI||row.jenis_gaji||"").trim().toUpperCase();
+        const payType:"DAILY"|"MONTHLY"=rawType==="DAILY"||rawType==="HARIAN"?"DAILY":"MONTHLY";
+        const amount=Number(String(row.NOMINAL??row.nominal??"").replace(/[^0-9.-]/g,""));
+        const rawDate=row.BERLAKU_MULAI??row.berlaku_mulai??"";
+        const date=typeof rawDate==="number"
+          ?new Date(Date.UTC(1899,11,30)+rawDate*86400000).toISOString().slice(0,10)
+          :String(rawDate).trim().slice(0,10);
+        const rawProrata=String(row.DASAR_PRORATA_HARI??row.dasar_prorata_hari??"").trim();
+        const prorataDays:20|25=rawProrata==="20"?20:25;
+        const key=npk.toLowerCase()+"|"+date;
+        let error="";
+        if(!npk)error="NPK kosong";
+        else if(!employee)error="NPK tidak ditemukan pada karyawan aktif";
+        else if(!["DAILY","HARIAN","MONTHLY","BULANAN"].includes(rawType))error="Jenis gaji harus DAILY/HARIAN atau MONTHLY/BULANAN";
+        else if(seen.has(key))error="NPK dan tanggal efektif duplikat dalam file";
+        else if(compensations.some(item=>item.employee_id===employee.id&&item.effective_from===date))error="Tanggal efektif sudah ada pada riwayat kompensasi";
+        else if(!Number.isFinite(amount)||amount<=0)error="Nominal harus lebih besar dari nol";
+        else if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(new Date(date+"T00:00:00").getTime())||formatISODate(new Date(date+"T00:00:00"))!==date)error="Tanggal berlaku tidak valid (gunakan YYYY-MM-DD)";
+        else if(payType==="MONTHLY"&&!["20","25"].includes(rawProrata))error="Dasar prorata gaji bulanan wajib diisi 20 atau 25 hari";
+        else if(compensations.some(item=>item.employee_id===employee.id&&item.pay_type!==payType))error="Jenis gaji tidak konsisten dengan riwayat sebelumnya";
+        if(!error)seen.add(key);
+        return {npk,employeeId:employee?.id||null,payType,amount,prorataDays,effectiveFrom:date,error};
+      });
+      setCompPreview(preview);setCompImportOpen(true);setError("");
+    }catch(e){setError("File kompensasi gagal dibaca: "+errorText(e));}
+  }
+  async function importCompensations(){
+    const valid=compPreview.filter(row=>!row.error&&row.employeeId);
+    if(!valid.length){setError("Tidak ada baris valid.");return;}
+    if(!window.confirm("Impor "+valid.length+" catatan kompensasi yang valid? Riwayat sebelumnya akan ditutup sehari sebelum tanggal efektif baru."))return;
+    setSaving(true);setError("");setNotice("");
+    const db=createClient();
+    const insertedIds:string[]=[];
+    const changedIntervals:Array<{id:string;oldEnd:string|null}>=[];
+    try{
+      const sorted=[...valid].sort((a,b)=>(a.employeeId||"").localeCompare(b.employeeId||"")||a.effectiveFrom.localeCompare(b.effectiveFrom));
+      for(const row of sorted){
+        const employee=employees.find(e=>e.id===row.employeeId);
+        if(!employee)throw new Error("Karyawan "+row.npk+" tidak lagi tersedia sebagai karyawan aktif.");
+        const records=compensations.filter(item=>item.employee_id===employee.id).concat(
+          sorted.filter(other=>other.employeeId===employee.id&&insertedIds.length>0&&false).map(()=>({} as Compensation))
+        ).sort((a,b)=>a.effective_from.localeCompare(b.effective_from));
+        const previous=records.filter(item=>item.effective_from<row.effectiveFrom).pop();
+        const next=records.find(item=>item.effective_from>row.effectiveFrom);
+        const newEnd=next?shiftISODate(next.effective_from,-1):null;
+        const {data:inserted,error:insertError}=await db.from("employee_compensation").insert({
+          employee_id:employee.id,pay_type:row.payType,daily_rate:row.payType==="DAILY"?row.amount:null,
+          monthly_salary:row.payType==="MONTHLY"?row.amount:null,
+          monthly_prorata_days:row.payType==="MONTHLY"?row.prorataDays:null,
+          effective_from:row.effectiveFrom,effective_to:newEnd
+        }).select("id").single();
+        if(insertError)throw new Error(employee.npk+": "+insertError.message);
+        insertedIds.push(inserted.id);
+        if(previous){
+          changedIntervals.push({id:previous.id,oldEnd:previous.effective_to});
+          const {error:updateError}=await db.from("employee_compensation").update({effective_to:shiftISODate(row.effectiveFrom,-1)}).eq("id",previous.id);
+          if(updateError)throw new Error(employee.npk+": gagal menutup periode kompensasi sebelumnya: "+updateError.message);
+        }
+        // Include the newly inserted row so multiple effective dates for one employee in the same workbook remain chronological.
+        compensations.push({id:inserted.id,employee_id:employee.id,pay_type:row.payType,daily_rate:row.payType==="DAILY"?row.amount:null,monthly_salary:row.payType==="MONTHLY"?row.amount:null,monthly_prorata_days:row.payType==="MONTHLY"?row.prorataDays:null,effective_from:row.effectiveFrom,effective_to:newEnd});
+      }
+      setNotice(sorted.length+" catatan kompensasi berhasil diimpor dan rentang riwayat diperbarui.");
+      setCompImportOpen(false);setCompPreview([]);await load();
+    }catch(e){
+      // Best-effort rollback keeps a failed multi-row import from leaving inserted rows behind.
+      for(const changed of [...changedIntervals].reverse())await db.from("employee_compensation").update({effective_to:changed.oldEnd}).eq("id",changed.id);
+      if(insertedIds.length)await db.from("employee_compensation").delete().in("id",insertedIds);
+      setError("Impor dibatalkan dan perubahan yang sudah dibuat dicoba dipulihkan: "+errorText(e));
+      await load();
+    }finally{setSaving(false);}
+  }
 
   const raiseEmployee=employees.find(e=>e.id===raiseEmployeeId);
   const raiseMatches=raiseEmployeeSearch.trim()?employees.filter(e=>(e.npk+" "+e.full_name).toLowerCase().includes(raiseEmployeeSearch.trim().toLowerCase())).slice(0,10):[];
