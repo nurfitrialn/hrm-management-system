@@ -13,7 +13,9 @@ permissions:
   id-token: write
 
 concurrency:
-  group: "hrm-pages"
+  # Keep pull-request validation separate from production Pages deployments.
+  # A PR run must never cancel a queued main deployment (or vice versa).
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
   cancel-in-progress: true
 
 jobs:
