@@ -75,7 +75,7 @@ export function OvertimeManagement() {
       const savedHolidayScheduleIds=new Set(((overtime.data||[]) as any[]).map(x=>x.source_work_schedule_id).filter(Boolean));
       const [{data:attendanceData,error:attendanceError},{data:scheduleData,error:scheduleError},{data:rawData,error:rawError}]=await Promise.all([
         db.from("attendance_records").select("id,work_schedule_id,employee_id,attendance_date,check_in,check_out,verification_status,status,employee:employees(npk,full_name,placement)").in("verification_status",["VERIFIED","LOCKED"]).gte("attendance_date",candidateFrom).lte("attendance_date",candidateTo).order("attendance_date",{ascending:false}).limit(3000),
-        db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shift_id,shifts:shifts(shift_code,start_time,end_time,is_overnight)").gte("work_date",candidateFrom).lte("work_date",candidateTo),
+        db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shift_id,shifts:shifts(shift_code,start_time,end_time,is_overnight)").gte("work_date",new Date(new Date(candidateFrom+"T00:00:00").getTime()-86400000).toISOString().slice(0,10)).lte("work_date",candidateTo),
         db.from("attendance_raw_logs").select("id,npk,scan_at,raw_payload").gte("scan_at",new Date(new Date(candidateFrom+"T00:00:00").getTime()-86400000).toISOString()).lt("scan_at",new Date(new Date(candidateTo+"T23:59:59.999").getTime()+86400000).toISOString()).order("scan_at",{ascending:true}).limit(10000)
       ]);
       if(attendanceError)throw attendanceError;if(scheduleError)throw scheduleError;if(rawError)throw rawError;
