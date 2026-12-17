@@ -332,11 +332,14 @@ export function AttendanceDaily(){
           // Define a shift work window first; include next-calendar-day scans for overnight Shift 2.
           const shift2Start=localStamp(workDate,14,0);
           const shift1Start=localStamp(workDate,0,0);
-          const shift1End=localStamp(workDate,23,59);
           const previousDay=new Date(workDate+"T00:00:00");previousDay.setDate(previousDay.getDate()-1);
           const previousKey=dateKey(previousDay);
           const nextDay=new Date(workDate+"T00:00:00");nextDay.setDate(nextDay.getDate()+1);
           const nextKey=dateKey(nextDay);
+          const scheduleShift=scheduled.shifts as {shift_code:string;start_time:string;end_time:string;break_minutes:number;is_overnight:boolean};
+          const shift2=scheduleShift.shift_code==="S2" || scheduleShift.is_overnight;
+          const fixedMorning=scheduleShift.shift_code==="NS5"||scheduleShift.shift_code==="NS6";
+          const shift=scheduleShift.shift_code;
           const shift2End=localStamp(nextKey,6,0);
           const previousShift2Start=localStamp(previousKey,14,0);
           const previousShift2End=localStamp(workDate,6,0);
@@ -347,17 +350,12 @@ export function AttendanceDaily(){
             const day=dateKey(scan.stamp);
             if(day===workDate)return true;
             if(day!==nextKey||scan.stamp>shift2End)return false;
-            // Only overnight schedules can consume next-day early-morning scans.
             return shift2;
           })].sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
           const inScans=scansForDate.filter(scan=>scan.direction==="IN"&&dateKey(scan.stamp)===workDate&&scan.stamp>=shift1Start);
           const unknownScans=scansForDate.filter(scan=>scan.direction==="UNKNOWN");
           const shift2Candidates=inScans.filter(scan=>scan.stamp>=shift2Start);
           const shift1Candidates=inScans.filter(scan=>scan.stamp<shift2Start);
-          const scheduleShift=scheduled.shifts as {shift_code:string;start_time:string;end_time:string;break_minutes:number;is_overnight:boolean};
-          const shift2=scheduleShift.shift_code==="S2" || scheduleShift.is_overnight;
-          const fixedMorning=scheduleShift.shift_code==="NS5"||scheduleShift.shift_code==="NS6";
-          const shift=scheduleShift.shift_code;
           const entryCandidates=shift2?shift2Candidates:shift1Candidates;
           if(!entryCandidates.length){
             if(scansForDate.some(scan=>scan.direction==="OUT"))issues.push(emp.full_name+" ("+workDate+"): ada scan pulang tanpa scan masuk; perlu pemeriksaan HRD.");
