@@ -582,12 +582,11 @@ export function PayrollManagement() {
           const cursor=new Date(start+"T00:00:00");const finish=new Date(end+"T00:00:00");
           while(cursor<=finish){approvedLeaveDates.add([cursor.getFullYear(),String(cursor.getMonth()+1).padStart(2,"0"),String(cursor.getDate()).padStart(2,"0")].join("-"));cursor.setDate(cursor.getDate()+1);}
         });
-        const approvedSickDates=new Set<string>([...sicknessRows.map(x=>String(x.sick_date)),...attendanceSickDates]);
-        const resolvedExceptionDates=new Set<string>([...approvedLeaveDates,...approvedSickDates,...plantOneResolvedDates]);
-        const unresolvedScheduleDates=plantOneEmployee?plantOnePendingDates:Array.from(scheduledDates).filter(date=>!verifiedAttendanceDates.has(date)&&!resolvedExceptionDates.has(date));
-        const overlappingLeaveDays=approvedLeaveRows.filter(x=>x.start_date<currentPeriod.start_date||x.end_date>currentPeriod.end_date).length;
-         const approvedLeave=approvedLeaveRows.filter(x=>x.is_paid);
-
+         const issues:string[]=[];
+         if(attendanceScheduleIssues.length)issues.push(attendanceScheduleIssues.length+" absensi terverifikasi tidak memiliki relasi jadwal kerja yang valid; periksa integritas jadwal.");
+         if(duplicateAttendanceDays>0)issues.push(duplicateAttendanceDays+" tanggal memiliki lebih dari satu absensi terverifikasi; payroll harus direkonsiliasi.");
+         if(overlappingRoleAllowanceCount>0)issues.push(overlappingRoleAllowanceCount+" riwayat Tunjangan Jabatan lama bertumpang tindih. Sistem hanya menggunakan satu record terbaru; riwayat lama tidak dihapus.");
+         if(roleAllowanceAmbiguous)issues.push("Ada lebih dari satu record Tunjangan Jabatan dengan tanggal efektif terbaru yang sama. Nominal tidak dijumlahkan; HRD harus memeriksa record sumber sebelum payroll dilanjutkan.");
         const issues:string[]=[];
         if(overlappingRoleAllowanceCount>0)issues.push(overlappingRoleAllowanceCount+" riwayat Tunjangan Jabatan lama bertumpang tindih. Sistem hanya menggunakan satu record terbaru; riwayat lama tidak dihapus.");
         if(roleAllowanceAmbiguous)issues.push("Ada lebih dari satu record Tunjangan Jabatan dengan tanggal efektif terbaru yang sama. Nominal tidak dijumlahkan; HRD harus memeriksa record sumber sebelum payroll dilanjutkan.");
