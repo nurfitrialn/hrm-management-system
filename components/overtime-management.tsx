@@ -25,7 +25,8 @@ const errText = (e: unknown) => e && typeof e === "object" && "message" in e ? S
 
 export function OvertimeManagement() {
   const [rows, setRows] = useState<Overtime[]>([]);
-  const [candidates,setCandidates]=useState<AttendanceCandidate[]>([]);\n  const [holidayCandidates,setHolidayCandidates]=useState<HolidayCandidate[]>([]);
+  const [candidates,setCandidates]=useState<AttendanceCandidate[]>([]);
+  const [holidayCandidates,setHolidayCandidates]=useState<HolidayCandidate[]>([]);
   const [activeTab,setActiveTab]=useState<"records"|"candidates">("records");
   const [candidateMinutes,setCandidateMinutes]=useState<Record<string,string>>({});
   const [candidateFrom,setCandidateFrom]=useState(()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-01";});
@@ -93,7 +94,7 @@ export function OvertimeManagement() {
       const scansBySchedule=new Map<string,{schedule:any;scans:any[]}>();
       const dateKey=(d:Date)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
       for(const raw of rawData||[]){
-        const employeeId=String(raw.raw_payload?.matched_employee_id||"");
+        const employeeId=String(raw.raw_payload?.matched_employee_id||employeeByNpk.get(String(raw.npk))?.id||"");
         if(!employeeId)continue;
         const ts=new Date(raw.scan_at);
         let schedule=schedulesByEmployeeDate.get(employeeId+"|"+dateKey(ts));
