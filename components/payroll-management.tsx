@@ -244,6 +244,7 @@ export function PayrollManagement() {
     const {data:{subscription}}=db.auth.onAuthStateChange(()=>refresh());
     return ()=>{active=false;subscription.unsubscribe();};
   },[]);
+  useEffect(()=>{if(selectedPeriod){void refreshPayrollRun().catch(e=>setError(errorText(e)));}else{setCurrentPayrollRun(null);setRunApprovals([]);}},[selectedPeriod]);
   const currentPeriod=periods.find(p=>p.id===selectedPeriod)||periods[0];
   const activeComp=new Map<string,Compensation>();
   if(currentPeriod) for(const c of compensations) if(c.effective_from<=currentPeriod.end_date&&(!c.effective_to||c.effective_to>=currentPeriod.start_date)&&!activeComp.has(c.employee_id))activeComp.set(c.employee_id,c);
@@ -255,6 +256,167 @@ export function PayrollManagement() {
   }),[employees,compensations,currentPeriod?.id]);
   const compEmployee=employees.find(e=>e.id===compEmployeeId);
   const compMatches=compEmployeeSearch.trim()?employees.filter(e=>(e.npk+" "+e.full_name).toLowerCase().includes(compEmployeeSearch.trim().toLowerCase())).slice(0,10):[];
+
+  async function refreshPayrollRun(){
+    if(!selectedPeriod){setCurrentPayrollRun(null);setRunApprovals([]);return;}
+    const db=createClient();
+    const {data:rows,error:runError}=await db.from("payroll_runs")
+      .select("id,payroll_period_id,run_number,status,run_type,adjustment_of_run_id,processed_by,processed_at,reviewed_by,reviewed_at,review_note,approved_by,approved_at,rejected_by,rejected_at,rejection_note,payment_reference,payment_recorded_at,total_employees,total_earnings,total_deductions,total_net_pay")
+      .eq("payroll_period_id",selectedPeriod).order("run_number",{ascending:false}).limit(1);
+    if(runError)throw runError;
+    const run=rows?.[0]||null;setCurrentPayrollRun(run);
+    if(run){
+      const {data:logs,error:logError}=await db.from("payroll_run_approvals")
+        .select("id,action,actor_id,actor_role,note,before_status,after_status,created_at")
+        .eq("payroll_run_id",run.id).order("created_at",{ascending:true});
+      if(logError)throw logError;
+      setRunApprovals(logs||[]);
+    }else setRunApprovals([]);
+  }
+
+  async function processPayroll(){
+    if(!currentPeriod){setError("Pilih periode payroll terlebih dahulu.");return;}
+    if(currentPeriod.status!=="PROCESSING"){setError("Ubah periode menjadi Diproses terlebih dahulu.");return;}
+    if(!previewOpen||!previewReady||previewEmployees.length!==employees.length){
+      setError("Payroll belum siap. Muat pratinjau terbaru dan selesaikan seluruh temuan sebelum diproses.");return;
+    }
+    if(currentPayrollRun&&currentPayrollRun.status!=="REJECTED"){
+      setError("Periode ini sudah memiliki payroll run aktif. Gunakan alur adjustment setelah payroll final.");return;
+    }
+    if(!window.confirm("Simpan hasil payroll sebagai snapshot CALCULATED? Payroll belum disetujui dan belum dibayar."))return;
+    setSaving(true);setError("");setNotice("");
+    try{
+      const db=createClient();
+      const {data:{user},error:authError}=await db.auth.getUser();
+      if(authError)throw authError;
+      if(!user)throw new Error("Sesi login berakhir.");
+      const details=previewEmployees.map(row=>{
+        const bpjsFixed=row.items.filter(item=>item.code.startsWith("BPJS_")&&item.method==="FIXED").reduce((sum,item)=>sum+item.amount,0);
+        const bpjsPercentage=Math.max(0,row.bpjsAmount-bpjsFixed);
+        const lineItems=row.items.filter(item=>item.method==="FIXED"&&Number(item.amount)!==0).map(item=>({
+          salary_component_id:components.find(component=>component.code===item.code)?.id||null,
+          description:item.name,
+          item_type:item.type==="DEDUCTION"?"DEDUCTION":"EARNING",
+          amount:item.amount,
+          source_reference:item.code,
+          calculation_snapshot:{method:item.method,component_code:item.code}
+        }));
+        if((row.basePay||0)!==0)lineItems.unshift({salary_component_id:null,description:"Gaji Pokok",item_type:"EARNING",amount:row.basePay||0,source_reference:"BASIC_PAY",calculation_snapshot:{pay_type:row.compensation?.pay_type||null,payable_days:row.payableDays}});
+        if(bpjsPercentage>0)lineItems.push({salary_component_id:null,description:"BPJS persentase terhitung",item_type:"DEDUCTION",amount:bpjsPercentage,source_reference:"BPJS_PERCENTAGE",calculation_snapshot:{total_bpjs:row.bpjsAmount,fixed_bpjs:bpjsFixed}});
+        if(row.overtimeAmount>0)lineItems.push({salary_component_id:null,description:"Lembur disetujui",item_type:"EARNING",amount:row.overtimeAmount,source_reference:"OVERTIME_APPROVED",calculation_snapshot:{approved_minutes:row.overtimeMinutes,policy_version:previewPolicySet?.bySection?.overtime?.version||null}});
+        const department=Array.isArray(row.employee.departments)?row.employee.departments[0]?.name:(row.employee.departments as any)?.name||null;
+        const position=Array.isArray(row.employee.positions)?row.employee.positions[0]?.name:(row.employee.positions as any)?.name||null;
+        return {
+          ready:row.issues.length===0&&row.grossKnown!==null&&row.netKnown!==null&&row.overtimeStatus==="KNOWN"&&row.bpjsStatus==="KNOWN",
+          employee_id:row.employee.id,employee_name:row.employee.full_name,employee_npk:row.employee.npk,
+          department,position,pay_type:row.compensation?.pay_type||"DAILY",
+          daily_rate:row.compensation?.daily_rate,monthly_salary:row.compensation?.monthly_salary,
+          payable_days:row.payableDays,paid_leave_days:0,sick_paid_days:row.paidSkdDays,
+          overtime_amount:row.overtimeAmount,total_earnings:row.grossKnown,total_deductions:row.deductionKnown,net_pay:row.netKnown,
+          calculation_snapshot:{
+            period:{id:currentPeriod.id,code:currentPeriod.period_code,start:currentPeriod.start_date,end:currentPeriod.end_date,payment_date:currentPeriod.payment_date},
+            compensation:row.compensation,attendance:{scheduled_days:row.scheduledDays,payable_days:row.payableDays,present_days:row.presentDays,unpaid_absence_days:row.unpaidAbsenceDays,unresolved_days:row.unresolvedDays,late_minutes:row.lateMinutes},
+            items:row.items,overtime:{minutes:row.overtimeMinutes,amount:row.overtimeAmount,status:row.overtimeStatus},
+            bpjs:{amount:row.bpjsAmount,status:row.bpjsStatus},previous_net:row.previousNet,
+            policy_versions:previewPolicySet?.sourceVersions||[],calculated_at:new Date().toISOString()
+          },
+          items:lineItems
+        };
+      });
+      const sourceSnapshot={
+        period:{id:currentPeriod.id,code:currentPeriod.period_code,start_date:currentPeriod.start_date,end_date:currentPeriod.end_date,payment_date:currentPeriod.payment_date},
+        policy_versions:previewPolicySet?.sourceVersions||[],
+        pph21_mode:"EXCLUDED",
+        preview_audit:previewAudit.map(item=>({employee_id:item.employee.id,category:item.category,component:item.component,amount:item.amount,status:item.status,detail:item.detail})),
+        calculated_at:new Date().toISOString()
+      };
+      const hashInput=JSON.stringify({sourceSnapshot,details});
+      const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(hashInput));
+      const snapshotHash=Array.from(new Uint8Array(digest)).map(value=>value.toString(16).padStart(2,"0")).join("");
+      const {data:runId,error:processError}=await db.rpc("process_payroll_run",{
+        p_payroll_period_id:currentPeriod.id,p_details:details,p_source_snapshot:sourceSnapshot,
+        p_snapshot_hash:snapshotHash,p_run_type:"NORMAL",p_adjustment_of_run_id:null,p_adjustment_reason:null
+      });
+      if(processError)throw processError;
+      if(!runId)throw new Error("Database tidak mengembalikan ID payroll run.");
+      setNotice("Payroll berhasil disimpan sebagai snapshot CALCULATED. Lanjutkan pemeriksaan HRD; payroll belum disetujui atau dibayar.");
+      setPreviewOpen(false);setPreviewReady(false);await load();await refreshPayrollRun();
+    }catch(e){setError(errorText(e));}
+    finally{setSaving(false);}
+  }
+
+  async function reviewPayroll(){
+    if(!currentPayrollRun||currentRole!=="HRD")return;
+    const note=window.prompt("Catatan pemeriksaan HRD (minimal 5 karakter):");
+    if(!note||note.trim().length<5){setError("Catatan pemeriksaan HRD minimal 5 karakter.");return;}
+    setSaving(true);setError("");setNotice("");
+    try{
+      const db=createClient();
+      const {error:reviewError}=await db.rpc("review_payroll_run",{p_run_id:currentPayrollRun.id,p_note:note.trim()});
+      if(reviewError)throw reviewError;
+      setNotice("Pemeriksaan HRD tersimpan. Payroll menunggu persetujuan akhir Super Admin.");
+      await load();await refreshPayrollRun();
+    }catch(e){setError(errorText(e));}
+    finally{setSaving(false);}
+  }
+
+  async function approvePayroll(){
+    if(!currentPayrollRun||currentRole!=="SUPER_ADMIN")return;
+    if(!window.confirm("Setujui payroll ini? Setelah disetujui, snapshot dikunci dan tidak boleh diedit langsung."))return;
+    setSaving(true);setError("");setNotice("");
+    try{
+      const db=createClient();
+      const {error:approveError}=await db.rpc("approve_payroll_run",{p_run_id:currentPayrollRun.id,p_note:"Disetujui Super Admin setelah pemeriksaan HRD."});
+      if(approveError)throw approveError;
+      setNotice("Payroll disetujui dan dikunci. Koreksi setelah persetujuan harus melalui adjustment.");
+      await load();await refreshPayrollRun();
+    }catch(e){setError(errorText(e));}
+    finally{setSaving(false);}
+  }
+
+  async function rejectPayroll(){
+    if(!currentPayrollRun||currentRole!=="SUPER_ADMIN")return;
+    const reason=window.prompt("Alasan penolakan payroll (minimal 5 karakter):");
+    if(!reason||reason.trim().length<5){setError("Alasan penolakan minimal 5 karakter.");return;}
+    setSaving(true);setError("");setNotice("");
+    try{
+      const db=createClient();
+      const {error:rejectError}=await db.rpc("reject_payroll_run",{p_run_id:currentPayrollRun.id,p_reason:reason.trim()});
+      if(rejectError)throw rejectError;
+      setNotice("Payroll ditolak dan dikembalikan ke HRD. Snapshot sebelumnya tetap tersimpan sebagai riwayat.");
+      await load();await refreshPayrollRun();
+    }catch(e){setError(errorText(e));}
+    finally{setSaving(false);}
+  }
+
+  async function markPayrollPaid(){
+    if(!currentPayrollRun||currentRole!=="SUPER_ADMIN")return;
+    if(paymentReference.trim().length<3){setError("Referensi pembayaran wajib diisi.");return;}
+    if(!window.confirm("Catat sebagai dibayar? Pastikan pembayaran benar-benar sudah dilakukan."))return;
+    setSaving(true);setError("");setNotice("");
+    try{
+      const db=createClient();
+      const {error:paidError}=await db.rpc("mark_payroll_run_paid",{p_run_id:currentPayrollRun.id,p_payment_reference:paymentReference.trim()});
+      if(paidError)throw paidError;
+      setPaymentReference("");setNotice("Pembayaran payroll berhasil dicatat.");
+      await load();await refreshPayrollRun();
+    }catch(e){setError(errorText(e));}
+    finally{setSaving(false);}
+  }
+
+  async function closePayroll(){
+    if(!currentPayrollRun||currentRole!=="SUPER_ADMIN")return;
+    if(!window.confirm("Tutup payroll yang sudah dibayar? Snapshot akan tetap terkunci."))return;
+    setSaving(true);setError("");setNotice("");
+    try{
+      const db=createClient();
+      const {error:closeError}=await db.rpc("close_payroll_run",{p_run_id:currentPayrollRun.id,p_note:"Payroll ditutup oleh Super Admin."});
+      if(closeError)throw closeError;
+      setNotice("Payroll berhasil ditutup.");
+      await load();await refreshPayrollRun();
+    }catch(e){setError(errorText(e));}
+    finally{setSaving(false);}
+  }
 
   async function buildPayrollPreview(){
     if(!currentPeriod){setError("Pilih periode payroll terlebih dahulu.");return;}
@@ -522,6 +684,7 @@ export function PayrollManagement() {
         {employee:row.employee,category:"Potongan",component:"Potongan selain BPJS",amount:row.fixedDeductions,status:"KNOWN" as const,detail:"Nominal tetap yang tersimpan; perlu pemeriksaan periode efektif."}
       ]);
       setPreviewAudit(auditRows);
+      setPreviewReady(rows.length>0&&rows.length===employees.length&&rows.every(row=>row.issues.length===0&&row.grossKnown!==null&&row.netKnown!==null&&row.overtimeStatus==="KNOWN"&&row.bpjsStatus==="KNOWN"));
       setNotice("Pratinjau memakai snapshot kebijakan APPROVED. PPh 21 tetap dikecualikan."+ (previousPayrollLabel?" Perbandingan selisih menggunakan "+previousPayrollLabel+".":" Belum ada payroll final sebelumnya sebagai pembanding.")+(previousWarning?" "+previousWarning:""));
     }catch(e){setError(errorText(e));}
     finally{setPreviewLoading(false);}
