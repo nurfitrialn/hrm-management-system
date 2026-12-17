@@ -64,7 +64,8 @@ export function ShiftSchedule(){
  function defaultDayStatus(e:any,date:string){
   const dow=new Date(date+"T00:00:00").getDay();const group=e.position?.employee_group;
   const fixedFiveDay=e.position?.workdays_per_week===5||group==="MANAGEMENT";
-  if(dow===0||(fixedFiveDay&&dow===6))return "DAY_OFF" as const;
+  if(fixedFiveDay&&(dow===0||dow===6))return "DAY_OFF" as const;
+  if(dow===0)return "DAY_OFF" as const;
   if(dow===6&&((e.position?.saturday_effective_minutes??(group==="MANAGEMENT"?0:300))===0))return "DAY_OFF" as const;
   return "SCHEDULED" as const;
  }
@@ -117,15 +118,18 @@ export function ShiftSchedule(){
   if(!scheduleDayKeys.length||scheduleDayKeys.length>62){setScheduleError("Rentang jadwal harus 1–62 hari.");return;}
   if(!visibleEmployees.length){setScheduleError("Tidak ada karyawan pada filter yang dipilih.");return;}
   const modeLabel=scheduleMode==="NS5"?"Non Shift 5 Hari (08.00–17.00)":"Non Shift 6 Hari (08.00–16.00)";
-  const confirmed=window.confirm("Tetapkan "+modeLabel+" untuk "+visibleEmployees.length+" karyawan pada "+scheduleDayKeys[0]+" s.d. "+scheduleDayKeys[scheduleDayKeys.length-1]+"? Untuk NS5, Sabtu dan Minggu menjadi OFF. Jadwal S1/S2 pada hari kerja akan diganti; libur khusus tetap dipertahankan.");
+  const confirmed=window.confirm("Tetapkan "+modeLabel+" untuk "+visibleEmployees.length+" karyawan pada "+scheduleDayKeys[0]+" s.d. "+scheduleDayKeys[scheduleDayKeys.length-1]+"? Pola 5 hari: Sabtu dan Minggu OFF. Pola 6 hari: hanya Minggu OFF, Sabtu tetap kerja. Jadwal S1/S2 pada hari kerja akan diganti; libur khusus tetap dipertahankan.");
   if(!confirmed)return;
   setScheduleSaving(true);setScheduleError("");setScheduleNotice("");
   try{
    const payload:any[]=[];
    for(const e of visibleEmployees)for(const date of scheduleDayKeys){
     const existing=getScheduleCell(e.id,date);
-    const status=(existing?.schedule_status==="HOLIDAY"?"HOLIDAY":(scheduleMode==="NS5"&&(new Date(date+"T00:00:00").getDay()===0||new Date(date+"T00:00:00").getDay()===6)?"DAY_OFF":(existing?.schedule_status||defaultDayStatus(e,date))));
-    payload.push({employee_id:e.id,work_date:date,schedule_status:status,shift_id:status==="SCHEDULED"?nonShift.id:null,notes:status==="SCHEDULED"?(scheduleMode==="NS5"?"Non Shift NS5 tetap pagi 08.00–17.00; Senin–Jumat, tidak rolling.":"Non Shift NS6 tetap pagi 08.00–16.00; enam hari kerja, tidak rolling.") : status==="DAY_OFF"?"OFF otomatis untuk pola Non Shift "+(scheduleMode==="NS5"?"5 hari":"6 hari")+".":existing?.notes||"Jadwal libur dipertahankan."});
+    const dayOfWeek=new Date(date+"T00:00:00").getDay();
+    const isFixedFiveDay=scheduleMode==="NS5"||e.position?.workdays_per_week===5||e.position?.employee_group==="MANAGEMENT";
+    const isWeeklyOff=isFixedFiveDay?(dayOfWeek===0||dayOfWeek===6):(dayOfWeek===0);
+    const status=(existing?.schedule_status==="HOLIDAY"?"HOLIDAY":(isWeeklyOff?"DAY_OFF":(existing?.schedule_status||defaultDayStatus(e,date))));
+    payload.push({employee_id:e.id,work_date:date,schedule_status:status,shift_id:status==="SCHEDULED"?nonShift.id:null,notes:status==="SCHEDULED"?(scheduleMode==="NS5"?"Non Shift NS5 tetap pagi 08.00–17.00; Senin–Jumat, tidak rolling.":"Non Shift NS6 tetap pagi 08.00–16.00; Senin–Sabtu, Minggu OFF, tidak rolling.") : status==="DAY_OFF"?"OFF otomatis untuk pola Non Shift "+(scheduleMode==="NS5"?"5 hari":"6 hari")+".":existing?.notes||"Jadwal libur dipertahankan."});
    }
    const db=createClient();
    for(let i=0;i<payload.length;i+=500){
