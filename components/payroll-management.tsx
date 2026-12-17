@@ -954,7 +954,7 @@ export function PayrollManagement() {
         else if(!name)error="Nama karyawan kosong";
         else if(name.toLocaleLowerCase("id-ID")!==employee.full_name.trim().toLocaleLowerCase("id-ID"))error="Nama tidak sesuai dengan NPK. Master: "+employee.full_name;
         else if(!Number.isFinite(amount)||amount<0)error="Nominal transport harus angka nol atau lebih";
-        else if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||Number.isNaN(new Date(date+"T00:00:00").getTime())||formatISODate(new Date(date+"T00:00:00"))!==date)error="Tanggal berlaku tidak valid (gunakan YYYY-MM-DD)";
+        else if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date)||Number.isNaN(new Date(date+"T00:00:00").getTime())||formatISODate(new Date(date+"T00:00:00"))!==date)error="Tanggal berlaku tidak valid (gunakan YYYY-MM-DD)";
         else if(!comp)error="Tidak ada kompensasi aktif pada tanggal berlaku";
         else if(seen.has(key))error="NPK dan tanggal efektif duplikat dalam file";
         else if(employeeComponents.some(x=>x.employee_id===employee.id&&x.salary_component_id===transportComponent.id&&x.effective_from===date))error="Tanggal efektif tunjangan transport sudah ada";
