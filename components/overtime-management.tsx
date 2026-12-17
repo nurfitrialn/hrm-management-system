@@ -88,7 +88,8 @@ export function OvertimeManagement() {
       setCandidateDiagnostics({verified:attendanceRows.length,withoutSchedule,withoutCheckout});
       setCandidates(eligible);
 
-      const employeeById=new Map((employeeResult.data||[]).map((e:any)=>[e.id,e]));\n      const employeeByNpk=new Map((employeeResult.data||[]).map((e:any)=>[String(e.npk),e]));
+      const employeeById=new Map((employeeResult.data||[]).map((e:any)=>[e.id,e]));
+      const employeeByNpk=new Map((employeeResult.data||[]).map((e:any)=>[String(e.npk),e]));
       const schedulesByEmployeeDate=new Map<string,any>();
       for(const sch of scheduleData||[])if(sch.schedule_status==="DAY_OFF"||sch.schedule_status==="HOLIDAY")schedulesByEmployeeDate.set(sch.employee_id+"|"+sch.work_date,sch);
       const scansBySchedule=new Map<string,{schedule:any;scans:any[]}>();
