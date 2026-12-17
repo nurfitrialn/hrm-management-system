@@ -63,7 +63,7 @@ export function OvertimeManagement() {
       if (profileError) throw profileError;
       if (!profile?.is_active || !["SUPER_ADMIN", "HRD"].includes(profile.role)) throw new Error("Akses modul Lembur hanya untuk Super Admin dan HRD.");
       const [overtime, employeeResult] = await Promise.all([
-        db.from("overtime_records").select("id,employee_id,work_date,start_at,end_at,approved_minutes,status,approved_by,approved_at,notes,source_attendance_id,employee:employees(npk,full_name)").order("work_date", { ascending: false }).limit(500),
+        db.from("overtime_records").select("id,employee_id,work_date,start_at,end_at,approved_minutes,status,approved_by,approved_at,notes,source_attendance_id,source_type,source_work_schedule_id,source_fingerprint_in_log_id,source_fingerprint_out_log_id,employee:employees(npk,full_name)").order("work_date", { ascending: false }).limit(500),
         db.from("employees").select("id,npk,full_name,placement").eq("employment_status", "ACTIVE").order("full_name")
       ]);
       if (overtime.error) throw overtime.error;
@@ -76,7 +76,7 @@ export function OvertimeManagement() {
       const [{data:attendanceData,error:attendanceError},{data:scheduleData,error:scheduleError},{data:rawData,error:rawError}]=await Promise.all([
         db.from("attendance_records").select("id,work_schedule_id,employee_id,attendance_date,check_in,check_out,verification_status,status,employee:employees(npk,full_name,placement)").in("verification_status",["VERIFIED","LOCKED"]).gte("attendance_date",candidateFrom).lte("attendance_date",candidateTo).order("attendance_date",{ascending:false}).limit(3000),
         db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shift_id,shifts:shifts(shift_code,start_time,end_time,is_overnight)").gte("work_date",candidateFrom).lte("work_date",candidateTo),
-        db.from("attendance_raw_logs").select("id,npk,scan_at,raw_payload").gte("scan_at",candidateFrom+"T00:00:00").lt("scan_at",candidateTo+"T23:59:59.999").order("scan_at",{ascending:true}).limit(10000)
+        db.from("attendance_raw_logs").select("id,npk,scan_at,raw_payload").gte("scan_at",new Date(new Date(candidateFrom+"T00:00:00").getTime()-86400000).toISOString()).lt("scan_at",new Date(new Date(candidateTo+"T23:59:59.999").getTime()+86400000).toISOString()).order("scan_at",{ascending:true}).limit(10000)
       ]);
       if(attendanceError)throw attendanceError;if(scheduleError)throw scheduleError;if(rawError)throw rawError;
       const scheduleById=new Map((scheduleData||[]).map((row:any)=>{const sh=Array.isArray(row.shifts)?row.shifts[0]||null:row.shifts||null;return [row.id,{...row,shift:sh}];}));
@@ -87,7 +87,7 @@ export function OvertimeManagement() {
       setCandidateDiagnostics({verified:attendanceRows.length,withoutSchedule,withoutCheckout});
       setCandidates(eligible);
 
-      const employeeById=new Map((employeeResult.data||[]).map((e:any)=>[e.id,e]));
+      const employeeById=new Map((employeeResult.data||[]).map((e:any)=>[e.id,e]));\n      const employeeByNpk=new Map((employeeResult.data||[]).map((e:any)=>[String(e.npk),e]));
       const schedulesByEmployeeDate=new Map<string,any>();
       for(const sch of scheduleData||[])if(sch.schedule_status==="DAY_OFF"||sch.schedule_status==="HOLIDAY")schedulesByEmployeeDate.set(sch.employee_id+"|"+sch.work_date,sch);
       const scansBySchedule=new Map<string,{schedule:any;scans:any[]}>();
