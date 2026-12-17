@@ -8,11 +8,12 @@ type Status = "SUBMITTED" | "APPROVED" | "REJECTED" | "PAID";
 type Employee = { id: string; npk: string; full_name: string };
 type Overtime = {
   id: string; employee_id: string; work_date: string; start_at: string; end_at: string;
-  approved_minutes: number; status: Status; approved_by: string | null; approved_at: string | null; notes: string | null; source_attendance_id?: string | null;
+  approved_minutes: number; status: Status; approved_by: string | null; approved_at: string | null; notes: string | null; source_attendance_id?: string | null; source_type?: string; source_work_schedule_id?: string | null; source_fingerprint_in_log_id?: string | null; source_fingerprint_out_log_id?: string | null;
   employee?: { npk: string; full_name: string } | null;
 };
 type Filter = "ALL" | Status;
 type AttendanceCandidate = {id:string;employee_id:string;attendance_date:string;check_in:string|null;check_out:string|null;verification_status:string;status:string;employee?:{npk:string;full_name:string}|null;shift?:{shift_code:string;start_time:string;end_time:string;is_overnight:boolean}|null};
+type HolidayCandidate = {id:string;employee_id:string;work_date:string;start_at:string;end_at:string;source_work_schedule_id:string;source_fingerprint_in_log_id:string|null;source_fingerprint_out_log_id:string|null;needs_review:boolean;detected_minutes:number;schedule_status:string;placement:string|null;employee?:{npk:string;full_name:string}|null};
 function scheduledEndForCandidate(row:AttendanceCandidate){const saturday=new Date(row.attendance_date+"T00:00:00").getDay()===6;const code=row.shift?.shift_code;if(saturday&&["S1","NS6"].includes(code||""))return {time:"13:00",overnight:false};if(saturday&&code==="S2")return {time:"21:00",overnight:false};return {time:String(row.shift?.end_time||"").slice(0,5),overnight:Boolean(row.shift?.is_overnight)};}
 function saturdayBreakDeduction(row:AttendanceCandidate){const saturday=new Date(row.attendance_date+"T00:00:00").getDay()===6;return saturday&&["NS6","S1","S2"].includes(row.shift?.shift_code||"")?50:0;}
 function overtimeNetMinutes(row:AttendanceCandidate){if(!row.check_out)return 0;const actualEnd=new Date(row.check_out);const boundary=scheduledEndForCandidate(row);const [hour,minute]=boundary.time.split(":").map(Number);const scheduledEnd=new Date(row.attendance_date+"T00:00:00");scheduledEnd.setHours(hour,minute,0,0);if(boundary.overnight)scheduledEnd.setDate(scheduledEnd.getDate()+1);const gross=Math.max(0,Math.floor((actualEnd.getTime()-scheduledEnd.getTime())/60000));const deduct=saturdayBreakDeduction(row);if(deduct>0){const breakStart=scheduledEnd.getTime();const breakEnd=breakStart+deduct*60000;const overlap=Math.max(0,Math.min(actualEnd.getTime(),breakEnd)-Math.max(scheduledEnd.getTime(),breakStart));return Math.max(0,gross-Math.floor(overlap/60000));}return gross;}
@@ -25,6 +26,7 @@ const errText = (e: unknown) => e && typeof e === "object" && "message" in e ? S
 export function OvertimeManagement() {
   const [rows, setRows] = useState<Overtime[]>([]);
   const [candidates,setCandidates]=useState<AttendanceCandidate[]>([]);
+  const [holidayCandidates,setHolidayCandidates]=useState<HolidayCandidate[]>([]);
   const [activeTab,setActiveTab]=useState<"records"|"candidates">("records");
   const [candidateMinutes,setCandidateMinutes]=useState<Record<string,string>>({});
   const [candidateFrom,setCandidateFrom]=useState(()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-01";});
@@ -62,7 +64,7 @@ export function OvertimeManagement() {
       if (profileError) throw profileError;
       if (!profile?.is_active || !["SUPER_ADMIN", "HRD"].includes(profile.role)) throw new Error("Akses modul Lembur hanya untuk Super Admin dan HRD.");
       const [overtime, employeeResult] = await Promise.all([
-        db.from("overtime_records").select("id,employee_id,work_date,start_at,end_at,approved_minutes,status,approved_by,approved_at,notes,source_attendance_id,employee:employees(npk,full_name)").order("work_date", { ascending: false }).limit(500),
+        db.from("overtime_records").select("id,employee_id,work_date,start_at,end_at,approved_minutes,status,approved_by,approved_at,notes,source_attendance_id,source_type,source_work_schedule_id,source_fingerprint_in_log_id,source_fingerprint_out_log_id,employee:employees(npk,full_name)").order("work_date", { ascending: false }).limit(500),
         db.from("employees").select("id,npk,full_name,placement").eq("employment_status", "ACTIVE").order("full_name")
       ]);
       if (overtime.error) throw overtime.error;
@@ -71,18 +73,54 @@ export function OvertimeManagement() {
       setEmployees((employeeResult.data || []) as Employee[]);
       if(candidateFrom>candidateTo)throw new Error("Tanggal awal periode tidak boleh melewati tanggal akhir.");
       const savedSourceIds=new Set(((overtime.data||[]) as any[]).map(x=>x.source_attendance_id).filter(Boolean));
-      const [{data:attendanceData,error:attendanceError},{data:scheduleData,error:scheduleError}]=await Promise.all([
+      const savedHolidayScheduleIds=new Set(((overtime.data||[]) as any[]).map(x=>x.source_work_schedule_id).filter(Boolean));
+      const [{data:attendanceData,error:attendanceError},{data:scheduleData,error:scheduleError},{data:rawData,error:rawError}]=await Promise.all([
         db.from("attendance_records").select("id,work_schedule_id,employee_id,attendance_date,check_in,check_out,verification_status,status,employee:employees(npk,full_name,placement)").in("verification_status",["VERIFIED","LOCKED"]).gte("attendance_date",candidateFrom).lte("attendance_date",candidateTo).order("attendance_date",{ascending:false}).limit(3000),
-        db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shifts:shifts(shift_code,start_time,end_time,is_overnight)").gte("work_date",candidateFrom).lte("work_date",candidateTo)
+        db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shift_id,shifts:shifts(shift_code,start_time,end_time,is_overnight)").gte("work_date",new Date(new Date(candidateFrom+"T00:00:00").getTime()-86400000).toISOString().slice(0,10)).lte("work_date",candidateTo),
+        db.from("attendance_raw_logs").select("id,npk,scan_at,raw_payload").gte("scan_at",new Date(new Date(candidateFrom+"T00:00:00").getTime()-86400000).toISOString()).lt("scan_at",new Date(new Date(candidateTo+"T23:59:59.999").getTime()+86400000).toISOString()).order("scan_at",{ascending:true}).limit(10000)
       ]);
-      if(attendanceError)throw attendanceError;if(scheduleError)throw scheduleError;
+      if(attendanceError)throw attendanceError;if(scheduleError)throw scheduleError;if(rawError)throw rawError;
       const scheduleById=new Map((scheduleData||[]).map((row:any)=>{const sh=Array.isArray(row.shifts)?row.shifts[0]||null:row.shifts||null;return [row.id,{...row,shift:sh}];}));
       const attendanceRows=(attendanceData||[]) as any[];
       const withoutCheckout=attendanceRows.filter(row=>row.check_in&&!row.check_out).length;
       const withoutSchedule=attendanceRows.filter(row=>!scheduleById.has(row.work_schedule_id)||!scheduleById.get(row.work_schedule_id)?.shift?.end_time).length;
-      const eligible=attendanceRows.filter(row=>!String((Array.isArray(row.employee)?row.employee[0]:row.employee)?.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1")&&row.check_in&&row.check_out&&!["ABSENT","SICK","WORK_ACCIDENT","LEAVE","PERMISSION","HOLIDAY"].includes(row.status)&&!savedSourceIds.has(row.id)).map(row=>{const schedule=scheduleById.get(row.work_schedule_id);return {...row,employee:Array.isArray(row.employee)?row.employee[0]||null:row.employee||null,shift:schedule?.shift||null,schedule_status:schedule?.schedule_status||null};}).filter(row=>row.shift?.end_time&&row.schedule_status!=="DAY_OFF"&&row.schedule_status!=="HOLIDAY");
+      const eligible=attendanceRows.filter(row=>row.check_in&&row.check_out&&!["ABSENT","SICK","WORK_ACCIDENT","LEAVE","PERMISSION","HOLIDAY"].includes(row.status)&&!savedSourceIds.has(row.id)).map(row=>{const schedule=scheduleById.get(row.work_schedule_id);return {...row,employee:Array.isArray(row.employee)?row.employee[0]||null:row.employee||null,shift:schedule?.shift||null,schedule_status:schedule?.schedule_status||null};}).filter(row=>row.shift?.end_time&&row.schedule_status==="SCHEDULED");
       setCandidateDiagnostics({verified:attendanceRows.length,withoutSchedule,withoutCheckout});
       setCandidates(eligible);
+
+      const employeeById=new Map((employeeResult.data||[]).map((e:any)=>[e.id,e]));
+      const employeeByNpk=new Map((employeeResult.data||[]).map((e:any)=>[String(e.npk),e]));
+      const schedulesByEmployeeDate=new Map<string,any>();
+      for(const sch of scheduleData||[])if(sch.schedule_status==="DAY_OFF"||sch.schedule_status==="HOLIDAY")schedulesByEmployeeDate.set(sch.employee_id+"|"+sch.work_date,sch);
+      const scansBySchedule=new Map<string,{schedule:any;scans:any[]}>();
+      const dateKey=(d:Date)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
+      for(const raw of rawData||[]){
+        const employeeId=String(raw.raw_payload?.matched_employee_id||employeeByNpk.get(String(raw.npk))?.id||"");
+        if(!employeeId)continue;
+        const ts=new Date(raw.scan_at);
+        let schedule=schedulesByEmployeeDate.get(employeeId+"|"+dateKey(ts));
+        if(!schedule){
+          const prior=new Date(ts);prior.setDate(prior.getDate()-1);
+          const possible=schedulesByEmployeeDate.get(employeeId+"|"+dateKey(prior));
+          const sh=possible?(Array.isArray(possible.shifts)?possible.shifts[0]:possible.shifts):null;
+          if(possible&&sh?.is_overnight)schedule=possible;
+        }
+        if(!schedule||savedHolidayScheduleIds.has(schedule.id))continue;
+        const group=scansBySchedule.get(schedule.id)||{schedule,scans:[]};
+        group.scans.push(raw);scansBySchedule.set(schedule.id,group);
+      }
+      const holidayRows:HolidayCandidate[]=[];
+      for(const {schedule,scans} of scansBySchedule.values()){
+        const emp=employeeById.get(schedule.employee_id) as any;if(!emp)continue;
+        const ordered=[...scans].sort((x,y)=>new Date(x.scan_at).getTime()-new Date(y.scan_at).getTime());
+        const isIn=(r:any)=>["IN","C/MASUK","MASUK"].includes(String(r.raw_payload?.direction||"").toUpperCase())||/masuk/i.test(String(r.raw_payload?.status||""));
+        const isOut=(r:any)=>["OUT","C/KELUAR","KELUAR"].includes(String(r.raw_payload?.direction||"").toUpperCase())||/keluar/i.test(String(r.raw_payload?.status||""));
+        const firstIn=ordered.find(isIn),lastOut=[...ordered].reverse().find(isOut);
+        const complete=Boolean(firstIn&&lastOut&&new Date(lastOut.scan_at)>new Date(firstIn.scan_at));
+        const first=firstIn||ordered[0],last=lastOut||ordered[ordered.length-1];
+        holidayRows.push({id:schedule.id,employee_id:schedule.employee_id,work_date:schedule.work_date,start_at:first.scan_at,end_at:last.scan_at,source_work_schedule_id:schedule.id,source_fingerprint_in_log_id:firstIn?.id||null,source_fingerprint_out_log_id:lastOut?.id||null,needs_review:!complete,detected_minutes:complete?Math.floor((new Date(last.scan_at).getTime()-new Date(first.scan_at).getTime())/60000):0,schedule_status:schedule.schedule_status,placement:emp.placement||null,employee:{npk:emp.npk,full_name:emp.full_name}});
+      }
+      setHolidayCandidates(holidayRows);
     } catch (e) { setError(errText(e)); setRows([]); }
     finally { setLoading(false); }
   }
@@ -120,6 +158,18 @@ export function OvertimeManagement() {
       const {error}=await db.from("overtime_records").insert({employee_id:row.employee_id,work_date:row.attendance_date,start_at:startAt.toISOString(),end_at:endAt.toISOString(),approved_minutes:0,status:"SUBMITTED",approved_by:null,approved_at:null,source_attendance_id:row.id,notes:"Kandidat lembur dari fingerprint. Absensi telah diverifikasi HRD. Selisih waktu pulang: "+(suggested+saturdayBreakDeduction(row))+" menit; dikurangi istirahat Sabtu "+saturdayBreakDeduction(row)+" menit; usulan bersih: "+suggested+" menit. Menunggu pemeriksaan dan persetujuan HRD."});
       if(error){if(error.code==="23505")throw new Error("Kandidat ini sudah pernah dikirim ke menu Lembur.");throw error;}
       setNotice("Kandidat lembur berhasil dikirim ke antrean persetujuan HRD.");await load();
+    }catch(e){setError(errText(e));}finally{setBusy("");}
+  }
+  async function submitHolidayCandidate(row:HolidayCandidate){
+    if(row.needs_review||row.detected_minutes<=0){setError("Scan belum lengkap/tidak valid; perlu pemeriksaan HRD.");return;}
+    setBusy(row.id);setError("");setNotice("");
+    try{
+      const db=createClient();const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
+      const {data:profile,error:profileError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();
+      if(profileError)throw profileError;if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Hanya HRD atau Super Admin yang dapat mengirim kandidat.");
+      const {error}=await db.from("overtime_records").insert({employee_id:row.employee_id,work_date:row.work_date,start_at:row.start_at,end_at:row.end_at,approved_minutes:0,status:"SUBMITTED",approved_by:null,approved_at:null,source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:row.source_work_schedule_id,source_fingerprint_in_log_id:row.source_fingerprint_in_log_id,source_fingerprint_out_log_id:row.source_fingerprint_out_log_id,notes:"Kandidat fingerprint pada "+row.schedule_status+". Menunggu pemeriksaan dan persetujuan HRD."});
+      if(error){if(error.code==="23505")throw new Error("Kandidat untuk jadwal ini sudah pernah dibuat.");throw error;}
+      setNotice("Kandidat lembur hari libur dikirim ke antrean persetujuan HRD.");await load();
     }catch(e){setError(errText(e));}finally{setBusy("");}
   }
   function resetForm() {
@@ -233,7 +283,23 @@ export function OvertimeManagement() {
       </tbody></table></div>
     </section>
     </>}
-    {activeTab==="candidates"&&<section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Deteksi Potensi Lembur dari Fingerprint</h2><p className="mt-1 text-xs text-slate-500">Absensi VERIFIED dan LOCKED diperiksa berdasarkan tanggal kerja dan jadwal shift yang terhubung langsung ke rekaman absensi. Jam pulang setelah akhir shift menjadi kandidat; HRD tetap memeriksa dan menyetujui durasinya.</p><div className="mt-3 flex flex-wrap items-end gap-3"><label className="text-xs font-medium text-slate-600">Dari tanggal<input type="date" value={candidateFrom} onChange={e=>setCandidateFrom(e.target.value)} className="mt-1 block h-10 rounded-lg border border-slate-200 px-3 text-sm"/></label><label className="text-xs font-medium text-slate-600">Sampai tanggal<input type="date" value={candidateTo} onChange={e=>setCandidateTo(e.target.value)} className="mt-1 block h-10 rounded-lg border border-slate-200 px-3 text-sm"/></label><button type="button" onClick={()=>void load()} disabled={loading||candidateFrom>candidateTo} className="h-10 rounded-lg bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">Terapkan Periode</button><span className="text-xs text-slate-500">Absensi terverifikasi diperiksa: {candidateDiagnostics.verified} · Tanpa jadwal/shift: {candidateDiagnostics.withoutSchedule} · Belum scan pulang: {candidateDiagnostics.withoutCheckout}</span></div></div><div className="overflow-x-auto"><table className="w-full min-w-[1000px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">Karyawan</th><th className="px-4 py-3">Tanggal</th><th className="px-4 py-3">Shift</th><th className="px-4 py-3">Jadwal Pulang</th><th className="px-4 py-3">Fingerprint Pulang</th><th className="px-4 py-3">Estimasi Selisih</th><th className="px-4 py-3">Durasi Diajukan (menit)</th><th className="px-4 py-3">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">{loading?<tr><td colSpan={8} className="px-4 py-10 text-center text-slate-500">Memuat data...</td></tr>:candidates.length===0?<tr><td colSpan={8} className="px-4 py-10 text-center text-slate-500">Tidak ditemukan kandidat dari absensi terverifikasi. Pastikan jadwal shift tersedia dan jam pulang melewati jadwal.</td></tr>:candidates.map(row=>{const mins=candidateDuration(row);return <tr key={row.id}><td className="px-4 py-3"><p className="font-medium">{row.employee?.full_name||"Karyawan"}</p><p className="text-xs text-slate-400">{row.employee?.npk||"—"}</p></td><td className="px-4 py-3">{dayLabel(row.attendance_date)}</td><td className="px-4 py-3">{row.shift?.shift_code||"—"}</td><td className="px-4 py-3">{scheduledEndForCandidate(row).time}</td><td className="px-4 py-3">{row.check_out?timeLabel(row.check_out):"—"}</td><td className="px-4 py-3">{mins} menit{saturdayBreakDeduction(row)>0&&<span className="block text-xs text-slate-500">Maks. istirahat −50 menit</span>}</td><td className="px-4 py-3"><input aria-label={"Durasi lembur "+(row.employee?.full_name||"")} type="number" min="1" max={mins} value={candidateMinutes[row.id]??String(mins)} onChange={e=>setCandidateMinutes(old=>({...old,[row.id]:e.target.value}))} className="h-9 w-28 rounded-lg border border-slate-200 px-2"/></td><td className="px-4 py-3"><button onClick={()=>void submitCandidate(row)} disabled={!!busy||mins<=0} className="rounded-lg bg-[#176044] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{busy===row.id?"Mengirim...":"Kirim ke HRD"}</button></td></tr>})}</tbody></table></div></section>}
+    {activeTab==="candidates"&&<section className="space-y-4">
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <h2 className="font-semibold text-slate-900">Deteksi Potensi Lembur dari Fingerprint</h2>
+        <p className="mt-1 text-xs text-slate-500">Kandidat hari libur dibaca langsung dari attendance_raw_logs dan work_schedules, tanpa membuat attendance_records. Scan tidak lengkap memerlukan pemeriksaan HRD.</p>
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <label className="text-xs font-medium text-slate-600">Dari tanggal<input type="date" value={candidateFrom} onChange={e=>setCandidateFrom(e.target.value)} className="mt-1 block h-10 rounded-lg border border-slate-200 px-3 text-sm"/></label>
+          <label className="text-xs font-medium text-slate-600">Sampai tanggal<input type="date" value={candidateTo} onChange={e=>setCandidateTo(e.target.value)} className="mt-1 block h-10 rounded-lg border border-slate-200 px-3 text-sm"/></label>
+          <button type="button" onClick={()=>void load()} disabled={loading||candidateFrom>candidateTo} className="h-10 rounded-lg bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">Terapkan Periode</button>
+        </div>
+      </section>
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="border-b border-slate-100 p-4"><h3 className="font-semibold">Kandidat Hari Libur ({holidayCandidates.length})</h3><p className="mt-1 text-xs text-slate-500">DAY_OFF dan HOLIDAY · harus diverifikasi HRD</p></div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[1050px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">Karyawan</th><th className="p-3">Plant</th><th className="p-3">Tanggal</th><th className="p-3">Jenis Hari</th><th className="p-3">Scan Masuk</th><th className="p-3">Scan Pulang</th><th className="p-3">Durasi</th><th className="p-3">Status</th><th className="p-3">Aksi</th></tr></thead><tbody>
+        {holidayCandidates.length===0?<tr><td colSpan={9} className="p-8 text-center text-sm text-slate-500">Belum ada kandidat fingerprint pada hari libur.</td></tr>:holidayCandidates.map(row=><tr key={row.id} className="border-t border-slate-100"><td className="p-3"><div className="font-medium">{row.employee?.full_name}</div><div className="text-xs text-slate-500">{row.employee?.npk}</div></td><td className="p-3">{row.placement||"—"}</td><td className="p-3">{dayLabel(row.work_date)}</td><td className="p-3">{row.schedule_status==="DAY_OFF"?"Libur Mingguan":"Libur Nasional/Khusus"}</td><td className="p-3">{timeLabel(row.start_at)}</td><td className="p-3">{timeLabel(row.end_at)}</td><td className="p-3">{row.detected_minutes} menit</td><td className="p-3">{row.needs_review?<span className="text-amber-700">NEEDS_REVIEW</span>:<span className="text-emerald-700">Siap diajukan</span>}</td><td className="p-3"><button type="button" disabled={!!busy||row.needs_review} onClick={()=>void submitHolidayCandidate(row)} className="rounded-lg bg-[#176044] px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Kirim ke HRD</button></td></tr>)}
+        </tbody></table></div>
+      </section>
+    </section>}
     {formOpen && <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><form onSubmit={createRecord} className="my-6 w-full max-w-xl rounded-2xl bg-white shadow-2xl">
       <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold">Input Formulir Lembur Manual</h2><p className="mt-1 text-xs text-slate-500">Catat berdasarkan formulir lembur yang diterima HRD.</p></div><button type="button" onClick={() => setFormOpen(false)} className="text-sm text-slate-500">Tutup</button></div>
       <div className="grid gap-4 p-5 sm:grid-cols-2">
