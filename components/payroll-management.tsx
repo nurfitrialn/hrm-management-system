@@ -167,10 +167,12 @@ export function PayrollManagement() {
   const [bpjsHealthEnabledCompany,setBpjsHealthEnabledCompany]=useState(true);
 
   const [previewOpen,setPreviewOpen]=useState(false);
-  const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{code:string;name:string;type:string;method:string;amount:number;note:string}>;offDays:number;scheduledDays:number;unpaidAbsenceDays:number;presentDays:number;payableDays:number;paidSkdDays:number;workAccidentDays:number;unpaidSkdDays:number;basePay:number|null;fixedEarnings:number;fixedDeductions:number;overtimeMinutes:number;overtimeAmount:number;overtimeStatus:"KNOWN"|"PENDING"|"EXCLUDED";bpjsAmount:number;bpjsStatus:"KNOWN"|"PENDING";grossKnown:number|null;deductionKnown:number;netKnown:number|null;issues:string[]}>>([]);
+  const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{code:string;name:string;type:string;method:string;amount:number;note:string}>;offDays:number;scheduledDays:number;unpaidAbsenceDays:number;presentDays:number;payableDays:number;paidSkdDays:number;workAccidentDays:number;unpaidSkdDays:number;basePay:number|null;fixedEarnings:number;fixedDeductions:number;overtimeMinutes:number;overtimeAmount:number;overtimeStatus:"KNOWN"|"PENDING"|"EXCLUDED";bpjsAmount:number;bpjsStatus:"KNOWN"|"PENDING";previousNet:number|null;netDelta:number|null;grossKnown:number|null;deductionKnown:number;netKnown:number|null;issues:string[]}>>([]);
   const [previewPolicySet,setPreviewPolicySet]=useState<EffectivePolicySet|null>(null);
   const [previewAudit,setPreviewAudit]=useState<Array<{employee:Employee;category:string;component:string;amount:number|null;status:"KNOWN"|"PENDING"|"EXCLUDED";detail:string}>>([]);
   const [previewLoading,setPreviewLoading]=useState(false);
+  const [previousPayrollPeriodLabel,setPreviousPayrollPeriodLabel]=useState<string|null>(null);
+  const [previousBaselineWarning,setPreviousBaselineWarning]=useState("");
   const [activeTab,setActiveTab]=useState<"settings"|"compensation"|"allowances"|"bpjs"|"deductions"|"preview"|"raises">("settings");
 
 
@@ -260,6 +262,36 @@ export function PayrollManagement() {
       if(dayOffResult.error)throw new Error("Data jadwal OFF: "+dayOffResult.error.message);
       if(sicknessResult.error)throw new Error("Data sakit: "+sicknessResult.error.message);
       if(scheduledResult.error)throw new Error("Data jadwal kerja: "+scheduledResult.error.message);
+      const previousPayrollByEmployee=new Map<string,{net:number;gross:number;deductions:number}>();
+      let previousPayrollLabel:string|null=null;
+      let previousWarning="";
+      try{
+        const {data:previousPeriods,error:previousPeriodError}=await db.from("payroll_periods")
+          .select("id,period_label,end_date,status").lt("end_date",currentPeriod.start_date)
+          .in("status",["APPROVED","PAID","CLOSED"]).order("end_date",{ascending:false}).limit(1);
+        if(previousPeriodError)throw previousPeriodError;
+        const previousPeriod=previousPeriods?.[0];
+        if(previousPeriod){
+          const {data:previousRuns,error:previousRunsError}=await db.from("payroll_runs")
+            .select("id,run_number,status").eq("payroll_period_id",previousPeriod.id)
+            .in("status",["APPROVED","PAID","CLOSED"]).order("run_number",{ascending:false}).limit(1);
+          if(previousRunsError)throw previousRunsError;
+          const previousRun=previousRuns?.[0];
+          if(previousRun){
+            const {data:previousDetails,error:previousDetailsError}=await db.from("payroll_details")
+              .select("employee_id,total_earnings,total_deductions,net_pay").eq("payroll_run_id",previousRun.id).limit(10000);
+            if(previousDetailsError)throw previousDetailsError;
+            (previousDetails||[]).forEach((detail:any)=>previousPayrollByEmployee.set(detail.employee_id,{
+              net:Number(detail.net_pay||0),gross:Number(detail.total_earnings||0),deductions:Number(detail.total_deductions||0)
+            }));
+            previousPayrollLabel=previousPeriod.period_label||previousPeriod.end_date;
+          }
+        }
+      }catch(previousError){
+        previousWarning="Pembanding payroll final sebelumnya tidak dapat dibaca: "+errorText(previousError);
+      }
+      setPreviousPayrollPeriodLabel(previousPayrollLabel);
+      setPreviousBaselineWarning(previousWarning);
       const rows=await Promise.all(employees.map(async employee=>{
         const matchingCompensations=compensations.filter(c=>c.employee_id===employee.id&&c.effective_from<=currentPeriod.end_date&&(!c.effective_to||c.effective_to>=currentPeriod.start_date));
         const comp=matchingCompensations.length===1?matchingCompensations[0]:null;
@@ -437,7 +469,9 @@ export function PayrollManagement() {
         const netKnown=grossKnown===null||unresolvedPercentage||overtimeStatus==="PENDING"?null:grossKnown-fixedDeductions-(bpjsAmount-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0));
         if(manualDeductionRows.length)issues.push(manualDeductionRows.length+" catatan potongan manual termasuk dalam komponen potongan tetap.");
         if(items.some(x=>["TUNJ_TRANSPORT","TUNJ_MAKAN"].includes(x.code))&&comp?.pay_type==="DAILY")issues.push("Tunjangan transport/makan harian tersimpan sebagai nominal tetap. Basis hari hadir/ketentuan jarak belum tersedia pada catatan komponen; HRD perlu memvalidasi sebelum payroll final.");
-        return {employee,compensation:comp,items,offDays,scheduledDays,unpaidAbsenceDays,presentDays,payableDays,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay:payrollHold?null:resolvedBasePay,fixedEarnings:payrollHold?0:fixedEarnings,fixedDeductions,overtimeMinutes,overtimeAmount,overtimeStatus,bpjsAmount,bpjsStatus,grossKnown:payrollHold?null:grossKnown,deductionKnown:fixedDeductions+(bpjsAmount-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0)),netKnown:payrollHold?null:netKnown,issues};
+        const previousPayroll=previousPayrollByEmployee.get(employee.id);
+        const currentNet=payrollHold?null:netKnown;
+        return {employee,compensation:comp,items,offDays,scheduledDays,unpaidAbsenceDays,presentDays,payableDays,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay:payrollHold?null:resolvedBasePay,fixedEarnings:payrollHold?0:fixedEarnings,fixedDeductions,overtimeMinutes,overtimeAmount,overtimeStatus,bpjsAmount,bpjsStatus,previousNet:previousPayroll?previousPayroll.net:null,netDelta:previousPayroll&&currentNet!==null?currentNet-previousPayroll.net:null,grossKnown:payrollHold?null:grossKnown,deductionKnown:fixedDeductions+(bpjsAmount-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0)),netKnown:currentNet,issues};
       }));
       setPreviewEmployees(rows);setPreviewOpen(true);setPreviewPolicySet(effectivePolicySet);
       const auditRows=rows.flatMap(row=>[
@@ -450,7 +484,7 @@ export function PayrollManagement() {
         {employee:row.employee,category:"Potongan",component:"Potongan selain BPJS",amount:row.fixedDeductions,status:"KNOWN" as const,detail:"Nominal tetap yang tersimpan; perlu pemeriksaan periode efektif."}
       ]);
       setPreviewAudit(auditRows);
-      setNotice("Pratinjau memakai snapshot kebijakan per kategori yang disetujui dan efektif pada awal periode. PPh 21 tetap dikecualikan.");
+      setNotice("Pratinjau memakai snapshot kebijakan APPROVED. PPh 21 tetap dikecualikan."+ (previousPayrollLabel?" Perbandingan selisih menggunakan "+previousPayrollLabel+".":" Belum ada payroll final sebelumnya sebagai pembanding.")+(previousWarning?" "+previousWarning:""));
     }catch(e){setError(errorText(e));}
     finally{setPreviewLoading(false);}
   }
@@ -1146,6 +1180,7 @@ export function PayrollManagement() {
       {row.overtimeMinutes>0&&<div className="flex justify-between gap-2 border-t border-slate-100 pt-1 text-xs"><span>Lembur disetujui · {row.overtimeMinutes} menit</span><b>{row.overtimeStatus==="KNOWN"?row.overtimeAmount.toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}):row.overtimeStatus==="EXCLUDED"?"Perlu verifikasi":"Perlu pemeriksaan"}</b></div>}
       {(row.bpjsAmount>0||row.bpjsStatus==="PENDING")&&<div className="flex justify-between gap-2 text-xs"><span>Total potongan BPJS</span><b>{row.bpjsStatus==="KNOWN"?row.bpjsAmount.toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}):"Perlu pemeriksaan"}</b></div>}</div>
       {row.issues.length>0&&<ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-amber-800">{row.issues.map((issue,i)=><li key={i}>{issue}</li>)}</ul>}</div>)}</div>
+      <section className="rounded-xl border border-slate-200 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">Pemeriksaan selisih gaji</h3><span className="text-xs text-slate-500">{previousPayrollPeriodLabel?"Pembanding: "+previousPayrollPeriodLabel:"Belum ada payroll final sebelumnya"}</span></div>{previousBaselineWarning&&<p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900">{previousBaselineWarning}</p>}<div className="mt-3 overflow-x-auto"><table className="w-full min-w-[650px] text-left text-xs"><thead className="bg-slate-50"><tr><th className="p-2">Karyawan</th><th className="p-2 text-right">Netto Sebelumnya</th><th className="p-2 text-right">Netto Pratinjau</th><th className="p-2 text-right">Selisih</th><th className="p-2">Status</th></tr></thead><tbody>{previewEmployees.map(row=><tr key={row.employee.id} className="border-t border-slate-100"><td className="p-2">{row.employee.full_name}<div className="text-slate-400">{row.employee.npk}</div></td><td className="p-2 text-right">{row.previousNet===null?"—":row.previousNet.toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0})}</td><td className="p-2 text-right">{row.netKnown===null?"Belum lengkap":row.netKnown.toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0})}</td><td className={"p-2 text-right font-semibold "+(row.netDelta===null?"text-slate-400":row.netDelta<0?"text-rose-700":row.netDelta>0?"text-emerald-700":"text-slate-600")}>{row.netDelta===null?"—":(row.netDelta>0?"+":"")+row.netDelta.toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0})}</td><td className="p-2">{row.netDelta===null?(row.previousNet===null?"Tidak ada pembanding":"Perlu validasi komponen"):"Dibandingkan"}</td></tr>)}</tbody></table></div></section>
       <div className="rounded-xl border border-slate-200 p-3"><h3 className="text-sm font-semibold">Ringkasan jumlah yang sudah dapat diketahui</h3><div className="mt-2 space-y-1.5 text-xs"><div className="flex justify-between gap-2"><span>Total bruto sementara</span><b>{previewEmployees.every(x=>x.grossKnown!==null)?previewEmployees.reduce((n,x)=>n+(x.grossKnown||0),0).toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}):"Belum lengkap — ada karyawan harian/bulanan belum dihitung"}</b></div><div className="flex justify-between gap-2"><span>Total potongan nominal tetap tersimpan</span><b>{previewEmployees.reduce((n,x)=>n+x.fixedDeductions,0).toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0})}</b></div><div className="flex justify-between gap-2"><span>Total netto sementara</span><b>{previewEmployees.every(x=>x.netKnown!==null)?previewEmployees.reduce((n,x)=>n+(x.netKnown||0),0).toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}):"Belum dapat dihitung"}</b></div></div></div>
       <div className="flex justify-end"><button type="button" onClick={()=>setPreviewOpen(false)} className="h-9 rounded-lg border border-slate-200 px-4 text-sm">Tutup Pratinjau</button></div>
     </div>}</section>}
