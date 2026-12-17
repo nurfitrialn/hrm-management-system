@@ -1639,12 +1639,6 @@ export function PayrollManagement() {
           {(row.bpjsAmount>0||row.bpjsStatus==="PENDING")&&<div className="flex justify-between gap-2 text-xs"><span>Total potongan BPJS</span><b>{row.bpjsStatus==="KNOWN"?row.bpjsAmount.toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}):"Perlu pemeriksaan"}</b></div>}
           {row.issues.length>0&&<ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-amber-800">{row.issues.map((issue,i)=><li key={i}>{issue}</li>)}</ul>}</div>)}</div>
         </section>
-        <aside className="min-w-0 rounded-xl border border-slate-200 bg-slate-50/50 p-3">
-          <div className="mb-3"><h3 className="text-sm font-semibold">Pusat laporan payroll</h3><p className="mt-1 text-xs text-slate-500">Pilih laporan yang ingin ditampilkan. Panel ini terpisah dari ringkasan karyawan.</p></div>
-          <div className="mb-3 grid grid-cols-2 rounded-lg bg-slate-100 p-1">
-            <button type="button" onClick={()=>setPreviewReportTab("audit")} className={"rounded-md px-2 py-2 text-xs font-semibold "+(previewReportTab==="audit"?"bg-white text-[#176044] shadow-sm":"text-slate-600")}>Laporan Pemeriksaan</button>
-            <button type="button" onClick={()=>setPreviewReportTab("variance")} className={"rounded-md px-2 py-2 text-xs font-semibold "+(previewReportTab==="variance"?"bg-white text-[#176044] shadow-sm":"text-slate-600")}>Selisih Gaji</button>
-          </div>
 )}
         {previewMainTab==="audit"&&(
       <section className="rounded-xl border border-slate-200 p-3"><h3 className="text-sm font-semibold">Laporan pemeriksaan komponen payroll</h3><p className="mt-1 text-xs text-slate-500">Laporan rekonsiliasi status data, bukan nilai payroll final. Data yang belum memiliki formula tervalidasi tetap ditandai perlu pemeriksaan.</p><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{(["KNOWN","PENDING","EXCLUDED"] as const).map(status=><div key={status} className="rounded-lg bg-slate-50 p-2 text-xs"><span>{status==="KNOWN"?"Tersedia":status==="PENDING"?"Perlu pemeriksaan":"Dikecualikan"}</span><b className="block text-lg">{previewAudit.filter(x=>x.status===status).length}</b></div>)}</div><div className="mt-3 grid gap-2 md:grid-cols-[1fr_1fr_1.5fr]">
