@@ -505,7 +505,15 @@ export function PayrollManagement() {
         const matchingCompensations=compensations.filter(c=>c.employee_id===employee.id&&c.effective_from<=currentPeriod.end_date&&(!c.effective_to||c.effective_to>=currentPeriod.start_date));
         const comp=matchingCompensations.length===1?matchingCompensations[0]:null;
         const assigned=employeeComponents.filter(x=>x.employee_id===employee.id&&x.effective_from<=currentPeriod.end_date&&(!x.effective_to||x.effective_to>=currentPeriod.start_date));
-        const items=assigned.map(x=>{
+        const roleComponentId=components.find(c=>c.code==="TUNJ_JABATAN")?.id;
+        const roleAllowanceRows=roleComponentId?assigned.filter(x=>x.salary_component_id===roleComponentId).sort((a,b)=>b.effective_from.localeCompare(a.effective_from)||a.id.localeCompare(b.id)):[];
+        const latestRoleAllowanceDate=roleAllowanceRows[0]?.effective_from||null;
+        const latestRoleAllowanceRows=latestRoleAllowanceDate?roleAllowanceRows.filter(x=>x.effective_from===latestRoleAllowanceDate):[];
+        const roleAllowanceAmbiguous=latestRoleAllowanceRows.length>1;
+        const selectedRoleAllowance=latestRoleAllowanceRows.length===1?latestRoleAllowanceRows[0]:null;
+        const assignedForPayroll=[...assigned.filter(x=>x.salary_component_id!==roleComponentId),...(selectedRoleAllowance?[selectedRoleAllowance]:[])];
+        const overlappingRoleAllowanceCount=Math.max(0,roleAllowanceRows.length-(selectedRoleAllowance?1:roleAllowanceAmbiguous?latestRoleAllowanceRows.length:0));
+        const items=assignedForPayroll.map(x=>{
           const component=components.find(c=>c.id===x.salary_component_id);
           return {code:component?.code||"",name:component?.name||"Komponen tidak dikenal",type:component?.component_type||"UNKNOWN",method:component?.calculation_method||"FIXED",amount:Number(x.amount||0),note:component?.calculation_method==="PERCENTAGE"?"Persentase; dasar hitung harus tersedia":"Nominal tersimpan"};
         });
@@ -576,6 +584,8 @@ export function PayrollManagement() {
          const approvedLeave=approvedLeaveRows.filter(x=>x.is_paid);
 
         const issues:string[]=[];
+        if(overlappingRoleAllowanceCount>0)issues.push(overlappingRoleAllowanceCount+" riwayat Tunjangan Jabatan lama bertumpang tindih. Sistem hanya menggunakan satu record terbaru; riwayat lama tidak dihapus.");
+        if(roleAllowanceAmbiguous)issues.push("Ada lebih dari satu record Tunjangan Jabatan dengan tanggal efektif terbaru yang sama. Nominal tidak dijumlahkan; HRD harus memeriksa record sumber sebelum payroll dilanjutkan.");
         const absencePolicy=absenceVersion.absence_policy||{};
         const approvedPaidLeaveDays=approvedLeave.reduce((n,x)=>n+Number(x.requested_days||0),0);
         const employeeEmployment=(employee as any).employment_status||(employee as any).employment_type||"";
@@ -698,6 +708,7 @@ export function PayrollManagement() {
         const previousPayroll=previousPayrollByEmployee.get(employee.id);
         const currentNet=payrollHold?null:netKnown;
         const blockers:string[]=[];
+        if(roleAllowanceAmbiguous)blockers.push("Record Tunjangan Jabatan pada tanggal efektif terbaru tidak unik; periksa ID record sumber.");
         if(matchingCompensations.length!==1)blockers.push(matchingCompensations.length===0?"Kompensasi tidak ditemukan pada periode.":"Riwayat kompensasi bertumpang tindih.");
         if(comp?.pay_type==="MONTHLY"&&!comp.monthly_prorata_days&&comp.effective_from<salaryPolicyEffectiveFrom)blockers.push("Dasar prorata historis belum ditetapkan; HRD perlu melengkapi tanpa mengubah periode lama.");
         if(comp?.pay_type==="MONTHLY"&&!comp.monthly_prorata_days&&comp.effective_from>=salaryPolicyEffectiveFrom)blockers.push("Dasar prorata belum ditetapkan untuk karyawan ini; pilih 22 atau 25 hari sebelum payroll dilanjutkan.");
@@ -872,11 +883,21 @@ export function PayrollManagement() {
       if(e)throw e;
       if(previous){const d=new Date(effectiveFrom+"T00:00:00");d.setDate(d.getDate()-1);const end=[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");const {error:u}=await db.from("employee_compensation").update({effective_to:end}).eq("id",previous.id);if(u)throw u;}
       const roleComponent=components.find(c=>c.code==="TUNJ_JABATAN");
-      if(roleComponent){
-        const existing=employeeComponents.filter(x=>x.employee_id===compEmployee.id&&x.salary_component_id===roleComponent.id&&x.effective_from===effectiveFrom);
-        if(existing.length)throw new Error("Tunjangan jabatan sudah memiliki catatan pada tanggal berlaku tersebut.");
-        if(roleAmount>0){const {error:roleError}=await db.from("employee_salary_components").insert({employee_id:compEmployee.id,salary_component_id:roleComponent.id,amount:roleAmount,effective_from:effectiveFrom});if(roleError)throw roleError;}
-      } else if(roleAmount>0) throw new Error("Komponen TUNJ_JABATAN belum tersedia. Tambahkan melalui Tambah Komponen terlebih dahulu.");
+      if(roleAmount>0&&!roleComponent)throw new Error("Komponen TUNJ_JABATAN belum tersedia. Tambahkan melalui Tambah Komponen terlebih dahulu.");
+      if(roleComponent&&roleAmount>0){
+        const roleRows=employeeComponents.filter(x=>x.employee_id===compEmployee.id&&x.salary_component_id===roleComponent.id).sort((a,b)=>a.effective_from.localeCompare(b.effective_from));
+        if(roleRows.some(x=>x.effective_from===effectiveFrom))throw new Error("Tunjangan jabatan sudah memiliki catatan pada tanggal berlaku tersebut.");
+        const previousRoleRows=roleRows.filter(x=>x.effective_from<effectiveFrom&&(!x.effective_to||x.effective_to>=effectiveFrom));
+        const nextRoleRow=roleRows.find(x=>x.effective_from>effectiveFrom);
+        const roleEndDate=nextRoleRow?shiftISODate(nextRoleRow.effective_from,-1):null;
+        const closedRoleEnd=shiftISODate(effectiveFrom,-1);
+        for(const previousRole of previousRoleRows){
+          const {error:closeRoleError}=await db.from("employee_salary_components").update({effective_to:closedRoleEnd}).eq("id",previousRole.id);
+          if(closeRoleError)throw new Error("Gagal menutup riwayat Tunjangan Jabatan sebelumnya ("+previousRole.id+"): "+closeRoleError.message);
+        }
+        const {error:roleError}=await db.from("employee_salary_components").insert({employee_id:compEmployee.id,salary_component_id:roleComponent.id,amount:roleAmount,effective_from:effectiveFrom,effective_to:roleEndDate});
+        if(roleError)throw roleError;
+      }
       setNotice("Riwayat kompensasi berhasil disimpan.");setCompOpen(false);setCompEmployeeSearch("");setCompEmployeeId("");setDailyRate("");setMonthlySalary("");setMonthlyProrataDays("25");setRoleAllowance("");setHasRoleAllowance(false);await load();
     }catch(e){setError(errorText(e));}finally{setSaving(false);}
   }
@@ -1440,14 +1461,18 @@ export function PayrollManagement() {
               {loading?<tr><td colSpan={8} className="p-8 text-center text-slate-500">Memuat data kompensasi...</td></tr>:employees.length===0?<tr><td colSpan={8} className="p-8 text-center text-slate-500">Belum ada karyawan aktif pada Master Data Karyawan.</td></tr>:employees.map(employee=>{
                 const comp=activeComp.get(employee.id)||null;
                 const roleComponent=components.find(x=>x.code==="TUNJ_JABATAN");
-                const roleAllowance=comp?employeeComponents.filter(x=>x.employee_id===employee.id&&x.salary_component_id===roleComponent?.id&&x.effective_from<=comp.effective_from&&(!x.effective_to||x.effective_to>=comp.effective_from)).reduce((sum,x)=>sum+Number(x.amount||0),0):0;
+                const roleAllowanceRows=comp?employeeComponents.filter(x=>x.employee_id===employee.id&&x.salary_component_id===roleComponent?.id&&x.effective_from<=comp.effective_from&&(!x.effective_to||x.effective_to>=comp.effective_from)).sort((a,b)=>b.effective_from.localeCompare(a.effective_from)||a.id.localeCompare(b.id)):[];
+                const latestRoleDate=roleAllowanceRows[0]?.effective_from||null;
+                const latestRoleRows=latestRoleDate?roleAllowanceRows.filter(x=>x.effective_from===latestRoleDate):[];
+                const roleAllowance=latestRoleRows.length===1?Number(latestRoleRows[0].amount||0):0;
+                const roleAllowanceHasConflict=latestRoleRows.length>1;
                 const latest=compensations.filter(x=>x.employee_id===employee.id).sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0]||null;
                 const notYetEffective=!comp&&!!latest&&!!currentPeriod&&latest.effective_from>currentPeriod.end_date;
                 return <tr key={employee.id} className="hover:bg-slate-50/70">
                   <td className="p-3 font-medium text-slate-800">{employee.full_name}<p className="font-normal text-slate-400">{employee.npk}</p></td>
                   <td className="p-3">{comp?(comp.pay_type==="DAILY"?"Harian":"Bulanan"):"—"}</td>
                   <td className="p-3">{comp?Number(comp.daily_rate??comp.monthly_salary??0).toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}):"—"}</td>
-                  <td className="p-3">{roleAllowance>0?roleAllowance.toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}):"—"}</td>
+                  <td className="p-3">{roleAllowanceHasConflict?<span className="text-rose-700">Perlu diperiksa</span>:roleAllowance>0?roleAllowance.toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}):"—"}</td>
                   <td className="p-3">{comp?dateLabel(comp.effective_from):latest?dateLabel(latest.effective_from):"—"}</td>
                   <td className="p-3">{comp?(comp.effective_to?dateLabel(comp.effective_to):"Aktif"):latest?.effective_to?dateLabel(latest.effective_to):"—"}</td>
                   <td className="p-3">{comp?<span className="rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-800">Aktif</span>:notYetEffective?<span className="rounded-full bg-sky-50 px-2.5 py-1 font-medium text-sky-800">Belum berlaku</span>:<span className="rounded-full bg-amber-50 px-2.5 py-1 font-medium text-amber-800">Belum diatur</span>}</td>
