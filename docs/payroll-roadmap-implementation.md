@@ -5,7 +5,7 @@
 - Pembayaran: tanggal 5.
 - Basis gaji: harian dan bulanan.
 - Gaji harian: tarif harian x (hari kerja terjadwal - hari tidak dibayar sesuai kebijakan).
-- Gaji bulanan: gaji bulanan dengan prorata 20/25 sesuai konfigurasi karyawan; formula periode parsial menunggu persetujuan aturan prorata.
+- Gaji bulanan: gaji bulanan dengan prorata 22/25 sesuai konfigurasi karyawan; formula periode parsial tetap mengikuti tanggal efektif dan kebijakan prorata yang disetujui.
 - Tunjangan jabatan: komponen tetap terpisah dari gaji pokok, ditampilkan di rincian bruto.
 - Transport dan makan: komponen terpisah; nominal dan frekuensi perlu direkonsiliasi dengan kebijakan efektif.
 - BPJS: hanya bagi karyawan yang ditetapkan; metode nominal/persentase tersimpan tetapi basis dan tarif harus diverifikasi.
