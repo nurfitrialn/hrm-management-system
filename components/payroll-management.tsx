@@ -6,7 +6,7 @@ import { Wallet, RefreshCw, Plus, AlertCircle, CheckCircle2, CalendarDays, Setti
 
 type PeriodStatus = "OPEN" | "PROCESSING" | "REVIEWED" | "APPROVED" | "PAID" | "CLOSED";
 type Period = { id: string; period_code: string; period_label: string; start_date: string; end_date: string; payment_date: string; status: PeriodStatus; created_at: string };
-type Employee = { id: string; npk: string; full_name: string; placement?: string|null; employment_type: string | null };
+type Employee = { id: string; npk: string; full_name: string; placement?: string|null; employment_type: string | null; positions?: {name:string}|null };
 type Compensation = { id: string; employee_id: string; pay_type: "DAILY" | "MONTHLY"; daily_rate: number | null; monthly_salary: number | null; monthly_prorata_days: 20 | 25 | null; effective_from: string; effective_to: string | null };
 type Component = { id: string; code: string; name: string; component_type: "EARNING" | "DEDUCTION"; calculation_method: string; is_taxable: boolean; is_active: boolean };
 type EmployeeComponent = { id: string; employee_id: string; salary_component_id: string; amount: number; effective_from: string; effective_to: string | null };
@@ -167,7 +167,7 @@ export function PayrollManagement() {
   const [bpjsHealthEnabledCompany,setBpjsHealthEnabledCompany]=useState(true);
 
   const [previewOpen,setPreviewOpen]=useState(false);
-  const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{name:string;type:string;method:string;amount:number;note:string}>;offDays:number;scheduledDays:number;unpaidAbsenceDays:number;presentDays:number;payableDays:number;paidSkdDays:number;workAccidentDays:number;unpaidSkdDays:number;basePay:number|null;fixedEarnings:number;fixedDeductions:number;grossKnown:number|null;deductionKnown:number;netKnown:number|null;issues:string[]}>>([]);
+  const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{code:string;name:string;type:string;method:string;amount:number;note:string}>;offDays:number;scheduledDays:number;unpaidAbsenceDays:number;presentDays:number;payableDays:number;paidSkdDays:number;workAccidentDays:number;unpaidSkdDays:number;basePay:number|null;fixedEarnings:number;fixedDeductions:number;overtimeMinutes:number;overtimeAmount:number;overtimeStatus:"KNOWN"|"PENDING"|"EXCLUDED";bpjsAmount:number;bpjsStatus:"KNOWN"|"PENDING";grossKnown:number|null;deductionKnown:number;netKnown:number|null;issues:string[]}>>([]);
   const [previewPolicySet,setPreviewPolicySet]=useState<EffectivePolicySet|null>(null);
   const [previewAudit,setPreviewAudit]=useState<Array<{employee:Employee;category:string;component:string;amount:number|null;status:"KNOWN"|"PENDING"|"EXCLUDED";detail:string}>>([]);
   const [previewLoading,setPreviewLoading]=useState(false);
@@ -189,7 +189,7 @@ export function PayrollManagement() {
       setAuthorized(true);
       const [pp,ee,cc,ss,es,sh]=await Promise.all([
         db.from("payroll_periods").select("id,period_code,period_label,start_date,end_date,payment_date,status,created_at").order("start_date",{ascending:false}).limit(100),
-        db.from("employees").select("id,npk,full_name,placement,employment_type").eq("employment_status","ACTIVE").order("full_name"),
+        db.from("employees").select("id,npk,full_name,placement,employment_type,positions(name)").eq("employment_status","ACTIVE").order("full_name"),
         db.from("employee_compensation").select("id,employee_id,pay_type,daily_rate,monthly_salary,monthly_prorata_days,effective_from,effective_to").order("effective_from",{ascending:false}),
         db.from("salary_components").select("id,code,name,component_type,calculation_method,is_taxable,is_active").order("name"),
         db.from("employee_salary_components").select("id,employee_id,salary_component_id,amount,effective_from,effective_to").order("effective_from",{ascending:false}),
@@ -261,7 +261,7 @@ export function PayrollManagement() {
         const assigned=employeeComponents.filter(x=>x.employee_id===employee.id&&x.effective_from<=currentPeriod.end_date&&(!x.effective_to||x.effective_to>=currentPeriod.start_date));
         const items=assigned.map(x=>{
           const component=components.find(c=>c.id===x.salary_component_id);
-          return {name:component?.name||"Komponen tidak dikenal",type:component?.component_type||"UNKNOWN",method:component?.calculation_method||"FIXED",amount:Number(x.amount||0),note:component?.calculation_method==="PERCENTAGE"?"Persentase belum dihitung":"Nominal tersimpan"};
+          return {code:component?.code||"",name:component?.name||"Komponen tidak dikenal",type:component?.component_type||"UNKNOWN",method:component?.calculation_method||"FIXED",amount:Number(x.amount||0),note:component?.calculation_method==="PERCENTAGE"?"Persentase; dasar hitung harus tersedia":"Nominal tersimpan"};
         });
         const fixedEarnings=items.filter(x=>x.type==="EARNING"&&x.method==="FIXED"&&!x.name.toLowerCase().includes("tunjangan jabatan")).reduce((sum,x)=>sum+x.amount,0);
         // Manual deductions are already included in employee_salary_components above.
@@ -379,18 +379,67 @@ export function PayrollManagement() {
         const monthlyPay=payrollHold?null:monthlySalary===null?null:monthlyPartial&&prorataDays>0?monthlySalary/ prorataDays * Math.min(prorataDays,activeCalendarDays):monthlyPartial?null:monthlySalary;
         if(monthlyPartial&&prorataDays<=0)issues.push("Kompensasi bulanan berubah di tengah periode, tetapi dasar prorata 20/25 hari tidak tersedia.");
         if(monthlyPartial&&activeCalendarDays>prorataDays)issues.push("Hari kalender efektif melebihi basis prorata 20/25; prorata bulanan perlu pemeriksaan HRD.");
-        const grossKnown=basePay===null&&monthlyPay===null?null:(basePay??monthlyPay??0)+fixedEarnings+roleAllowance;
-        const netKnown=grossKnown===null||items.some(x=>x.method==="PERCENTAGE")?null:grossKnown-fixedDeductions;
+        const resolvedBasePay=basePay??monthlyPay;
+        const overtimePolicy=overtimeVersion?.overtime_policy||{};
+        const overtimeMinutes=overtimeRows.reduce((sum,row)=>sum+Math.max(0,Number(row.approved_minutes||0)),0);
+        const positionName=String(employee.positions?.name||"").trim().toLowerCase();
+        const isOvertimeExcluded=Array.isArray(overtimePolicy.excluded_positions)&&overtimePolicy.excluded_positions.some((item:any)=>
+          (item.name&&String(item.name).trim().toLowerCase()===employee.full_name.trim().toLowerCase())||
+          (item.position&&String(item.position).trim().toLowerCase()===positionName)
+        );
+        const overtimePolicyReady=overtimeVersion?.status==="APPROVED"&&overtimePolicy.method==="HOURLY"&&overtimePolicy.company_policy_confirmed===true;
+        let overtimeAmount=0;
+        let overtimeStatus:"KNOWN"|"PENDING"|"EXCLUDED"="KNOWN";
+        if(overtimeMinutes>0){
+          if(isOvertimeExcluded){overtimeStatus="EXCLUDED";issues.push("Terdapat lembur pada karyawan yang tercantum dalam daftar kandidat pengecualian; verifikasi kelayakan jabatan dan dasar hukum sebelum menghitung.");}
+          else if(overtimePolicyReady&&comp&&resolvedBasePay!==null){
+            const settings=comp.pay_type==="DAILY"?overtimePolicy.daily:overtimePolicy.monthly;
+            const divisor=Number(settings?.divisor||overtimePolicy.divisor||173);
+            const factor=Number(settings?.factor||1.2);
+            const basicWage=comp.pay_type==="DAILY"
+              ?Number(comp.daily_rate||0)*(settings?.base==="BASIC_X_26"?26:25)
+              :Number(comp.monthly_salary||0);
+            if(divisor>0&&factor>0&&basicWage>0)overtimeAmount=(overtimeMinutes/60)*(basicWage/divisor)*factor;
+            else {overtimeStatus="PENDING";issues.push("Dasar tarif lembur tidak lengkap; nilai lembur belum dihitung.");}
+          }else{overtimeStatus="PENDING";issues.push("Ada lembur disetujui, tetapi kebijakan lembur belum APPROVED/terkonfirmasi untuk periode ini.");}
+        }
+        const bpjsSettings=bpjsVersion?.bpjs_settings||{};
+        const bpjsFixedItems=items.filter(x=>x.type==="DEDUCTION"&&x.code.startsWith("BPJS_")&&x.method==="FIXED");
+        const bpjsPercentageItems=items.filter(x=>x.type==="DEDUCTION"&&x.code.startsWith("BPJS_")&&x.method==="PERCENTAGE");
+        let bpjsAmount=bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0);
+        let bpjsStatus:"KNOWN"|"PENDING"="KNOWN";
+        const unresolvedPercentageItems=items.filter(x=>x.method==="PERCENTAGE"&&!x.code.startsWith("BPJS_"));
+        for(const item of bpjsPercentageItems){
+          const basisSetting=item.code==="BPJS_KESEHATAN"?bpjsSettings.health:bpjsSettings.employment;
+          if(item.code==="BPJS_KESEHATAN"&&bpjsSettings.health?.enabled===true&&basisSetting?.wage_base&&resolvedBasePay!==null){
+            const wageBase=basisSetting.wage_base==="BASIC_PLUS_FIXED"?resolvedBasePay+roleAllowance:resolvedBasePay;
+            const cap=Number(basisSetting.monthly_wage_cap||0);
+            const cappedBase=cap>0?Math.min(wageBase,cap):wageBase;
+            bpjsAmount+=cappedBase*item.amount/100;
+          }else if(item.code==="BPJS_KETENAGAKERJAAN"&&bpjsSettings.employment?.wage_base&&resolvedBasePay!==null){
+            const wageBase=bpjsSettings.employment.wage_base==="BASIC_PLUS_FIXED"?resolvedBasePay+roleAllowance:resolvedBasePay;
+            bpjsAmount+=wageBase*item.amount/100;
+          }else{
+            bpjsStatus="PENDING";
+            issues.push(item.name+": persentase tersimpan, tetapi dasar upah/versi kebijakan BPJS belum lengkap. Nilai tidak dimasukkan ke netto.");
+          }
+        }
+        if(bpjsFixedItems.length&&bpjsVersion?.status!=="APPROVED"){bpjsStatus="PENDING";issues.push("Potongan BPJS nominal tetap tersedia, tetapi versi kebijakan BPJS belum disetujui untuk periode ini.");}
+        const fixedNonBpjsDeductions=fixedDeductions-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0);
+        const unresolvedPercentage=unresolvedPercentageItems.length>0||bpjsStatus==="PENDING";
+        const grossKnown=basePay===null&&monthlyPay===null?null:(basePay??monthlyPay??0)+fixedEarnings+roleAllowance+overtimeAmount;
+        const netKnown=grossKnown===null||unresolvedPercentage?null:grossKnown-fixedDeductions-(bpjsAmount-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0));
         if(manualDeductionRows.length)issues.push(manualDeductionRows.length+" catatan potongan manual termasuk dalam komponen potongan tetap.");
-        return {employee,compensation:comp,items,offDays,scheduledDays,unpaidAbsenceDays,presentDays,payableDays,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay:payrollHold?null:(basePay??monthlyPay),fixedEarnings:payrollHold?0:fixedEarnings,fixedDeductions,grossKnown:payrollHold?null:grossKnown,deductionKnown:fixedDeductions,netKnown:payrollHold?null:netKnown,issues};
+        if(items.some(x=>["TUNJ_TRANSPORT","TUNJ_MAKAN"].includes(x.code))&&comp?.pay_type==="DAILY")issues.push("Tunjangan transport/makan harian tersimpan sebagai nominal tetap. Basis hari hadir/ketentuan jarak belum tersedia pada catatan komponen; HRD perlu memvalidasi sebelum payroll final.");
+        return {employee,compensation:comp,items,offDays,scheduledDays,unpaidAbsenceDays,presentDays,payableDays,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay:payrollHold?null:resolvedBasePay,fixedEarnings:payrollHold?0:fixedEarnings,fixedDeductions,overtimeMinutes,overtimeAmount,overtimeStatus,bpjsAmount,bpjsStatus,grossKnown:payrollHold?null:grossKnown,deductionKnown:fixedDeductions+(bpjsAmount-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0)),netKnown:payrollHold?null:netKnown,issues};
       }));
       setPreviewEmployees(rows);setPreviewOpen(true);setPreviewPolicySet(effectivePolicySet);
       const auditRows=rows.flatMap(row=>[
         {employee:row.employee,category:"Gaji pokok",component:row.compensation?.pay_type==="DAILY"?"Tarif harian × hari dibayar":"Gaji bulanan/prorata",amount:row.basePay,status:row.basePay!==null?"KNOWN" as const:"PENDING" as const,detail:row.compensation?.pay_type==="DAILY"?row.scheduledDays+" hari kerja terjadwal dikurangi "+row.unpaidAbsenceDays+" hari tidak dibayar sesuai kebijakan.":row.compensation?.pay_type==="MONTHLY"?"Gaji bulanan dan prorata parsial berdasarkan tanggal efektif serta basis 20/25 hari.":"Kalkulasi gaji belum tersedia."},
         ...row.items.map(item=>({employee:row.employee,category:item.type==="EARNING"?"Tunjangan/penghasilan":"Potongan",component:item.name,amount:item.method==="FIXED"?item.amount:null,status:item.method==="FIXED"?"KNOWN" as const:"PENDING" as const,detail:item.method==="FIXED"?"Nominal konfigurasi tersedia; perlu rekonsiliasi tanggal efektif.":"Komponen persentase memerlukan dasar hitung."})),
 
-        {employee:row.employee,category:"Lembur",component:"Lembur disetujui",amount:null,status:"PENDING" as const,detail:"Perlu mesin perhitungan lembur tervalidasi."},
-        {employee:row.employee,category:"BPJS",component:"Potongan BPJS",amount:null,status:"PENDING" as const,detail:"Perlu hitung dari basis upah dan batas tiap program; data per karyawan perlu dicocokkan."},
+        {employee:row.employee,category:"Lembur",component:"Lembur disetujui ("+row.overtimeMinutes+" menit)",amount:row.overtimeStatus==="KNOWN"?row.overtimeAmount:null,status:row.overtimeStatus,detail:row.overtimeStatus==="KNOWN"?"Jam disetujui × tarif dasar per jam × faktor pada kebijakan lembur APPROVED.":row.overtimeStatus==="EXCLUDED"?"Karyawan tercantum dalam daftar kandidat pengecualian; HRD wajib memvalidasi kelayakan jabatan.":"Kebijakan lembur belum siap atau belum terkonfirmasi."},
+        {employee:row.employee,category:"BPJS",component:"Potongan BPJS",amount:row.bpjsStatus==="KNOWN"?row.bpjsAmount:null,status:row.bpjsStatus,detail:row.bpjsStatus==="KNOWN"?"Nominal tetap dan persentase dengan dasar upah serta versi BPJS APPROVED.":"Ada potongan BPJS persentase yang belum memiliki dasar upah/kebijakan efektif yang lengkap."},
         {employee:row.employee,category:"Pajak",component:"PPh 21",amount:0,status:"EXCLUDED" as const,detail:"Dikecualikan sesuai kebijakan perusahaan."},
         {employee:row.employee,category:"Potongan",component:"Potongan selain BPJS",amount:row.fixedDeductions,status:"KNOWN" as const,detail:"Nominal tetap yang tersimpan; perlu pemeriksaan periode efektif."}
       ]);
