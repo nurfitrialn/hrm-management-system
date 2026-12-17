@@ -317,16 +317,48 @@ export function AttendanceDaily(){
           const rule=emp.rule;
           if(!rule){issues.push(emp.full_name+" ("+workDate+"): jabatan belum dipilih atau aturan kerja belum disetel.");continue;}
           const scheduled=scheduleMap.get(employeeId+"|"+workDate);
-          if(scheduled?.schedule_status==="DAY_OFF"||scheduled?.schedule_status==="HOLIDAY"){
-            issues.push(emp.full_name+" ("+workDate+"): ada scan pada jadwal "+scheduled.schedule_status+"; tidak dibuat otomatis, periksa HRD.");
-            continue;
-          }
+          const isRestDayWork=scheduled?.schedule_status==="DAY_OFF"||scheduled?.schedule_status==="HOLIDAY";
           if(!scheduled){
             issues.push(emp.full_name+" ("+workDate+"): jadwal kerja belum ditetapkan; draft ditahan agar absensi tidak terhubung ke jadwal yang salah.");
             continue;
           }
-          if(!scheduled.shift_id||!scheduled.shifts){
+          if(!isRestDayWork&&(!scheduled.shift_id||!scheduled.shifts)){
             issues.push(emp.full_name+" ("+workDate+"): shift belum dipilih pada jadwal; draft ditahan untuk HRD.");
+            continue;
+          }
+          // DAY_OFF/HOLIDAY schedules may intentionally have no shift. Their work
+          // indication is paired from actual scans on that local work date and
+          // remains UNVERIFIED for HRD review. Scheduled shifts keep their own windows.
+          if(isRestDayWork){
+            const nextDay=new Date(workDate+"T00:00:00");nextDay.setDate(nextDay.getDate()+1);
+            const nextKey=dateKey(nextDay);
+            const restScans=allScans.filter(scan=>{
+              const day=dateKey(scan.stamp);
+              return day===workDate||(day===nextKey&&scan.stamp<localStamp(nextKey,6,0));
+            }).sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
+            if(restScans.length<2){
+              issues.push(emp.full_name+" ("+workDate+"): indikasi kerja "+scheduled.schedule_status+" memiliki "+restScans.length+" scan; minimal dua scan diperlukan untuk membentuk pasangan. Log tetap tersimpan untuk pemeriksaan HRD.");
+              continue;
+            }
+            const entry=restScans[0].stamp;
+            const exit=restScans[restScans.length-1].stamp;
+            const unknown=restScans.some(scan=>scan.direction==="UNKNOWN");
+            const effective=Math.max(0,Math.floor((exit.getTime()-entry.getTime())/60000)-(emp.rule?.breakMinutes??50));
+            const note=[
+              "INDIKASI KERJA PADA "+scheduled.schedule_status+".",
+              "Waktu masuk dan pulang ditentukan dari scan aktual pertama dan terakhir pada tanggal kerja (termasuk scan lintas tengah malam sebelum 06.00).",
+              "Jumlah scan terkait: "+restScans.length+".",
+              unknown?"Terdapat arah/keterangan scan yang tidak dikenali.":"Semua scan memiliki arah yang dapat dikenali.",
+              "Durasi dan pemotongan istirahat wajib diperiksa HRD; belum menjadi dasar perhitungan lembur atau payroll.",
+              "Wajib diverifikasi HRD."
+            ].join(" ");
+            preview.push({
+              employee_id:emp.id,work_schedule_id:scheduled.id,npk:emp.npk,name:emp.full_name,attendance_date:workDate,
+              check_in:entry.toISOString(),check_out:exit.toISOString(),status:"PENDING",notes:note,
+              logs:restScans.length,late_minutes:0,effective_work_minutes:effective,
+              shift:scheduled.schedule_status,review:true
+            });
+            issues.push(emp.full_name+" ("+workDate+"): indikasi kerja "+scheduled.schedule_status+" dibuat sebagai draft UNVERIFIED untuk pemeriksaan HRD.");
             continue;
           }
           // Define a shift work window first; include next-calendar-day scans for overnight Shift 2.
