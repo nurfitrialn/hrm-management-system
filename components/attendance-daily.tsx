@@ -476,10 +476,10 @@ export function AttendanceDaily(){
       const db=createClient();
       const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
       const {data:existing,error:existingError}=await db.from("attendance_records")
-        .select("id,employee_id,attendance_date,verification_status")
+        .select("id,employee_id,attendance_date,work_schedule_id,verification_status")
         .gte("attendance_date",draftRange.from).lte("attendance_date",draftRange.to);
       if(existingError)throw existingError;
-      const existingMap=new Map((existing||[]).map((r:{id:string;employee_id:string;attendance_date:string;verification_status:string})=>[r.employee_id+"|"+r.attendance_date,r]));
+      const existingMap=new Map((existing||[]).map((r:{id:string;employee_id:string;attendance_date:string;work_schedule_id:string;verification_status:string})=>[r.employee_id+"|"+r.attendance_date,r]));
       const inserts=draftLogs.filter(d=>!existingMap.has(d.employee_id+"|"+d.attendance_date)).map(d=>({
         employee_id:d.employee_id,work_schedule_id:d.work_schedule_id,attendance_date:d.attendance_date,
         check_in:d.check_in,check_out:d.check_out,late_minutes:d.late_minutes,
@@ -492,10 +492,11 @@ export function AttendanceDaily(){
       for(const d of updates){
         const old=existingMap.get(d.employee_id+"|"+d.attendance_date)!;
         const {error:e}=await db.from("attendance_records").update({
+          work_schedule_id:d.work_schedule_id,
           check_in:d.check_in,check_out:d.check_out,status:d.status,
           late_minutes:d.late_minutes,effective_work_minutes:d.effective_work_minutes,
           notes:d.notes,updated_at:new Date().toISOString()
-        }).eq("id",old.id);
+        }).eq("id",old.id).eq("verification_status","UNVERIFIED");
         if(e)throw e;
       }
       setGenerationSummary("Draft absensi rentang tanggal disimpan. "+inserts.length+" baru, "+updates.length+" diperbarui, "+protectedCount+" terverifikasi/dikunci tidak diubah.");
