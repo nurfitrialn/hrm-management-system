@@ -280,6 +280,7 @@ export function PayrollManagement() {
     if(!previewOpen||!previewReady||previewEmployees.length!==employees.length||previewEmployees.some(row=>row.blockers.length>0)){
       setError("Payroll belum siap. Muat pratinjau terbaru dan selesaikan seluruh temuan sebelum diproses.");return;
     }
+    if(currentRole!=="HRD"&&currentRole!=="SUPER_ADMIN"){setError("Hanya HRD atau Super Admin yang dapat memproses payroll.");return;}
     if(currentPayrollRun&&currentPayrollRun.status!=="REJECTED"){
       setError("Periode ini sudah memiliki payroll run aktif. Gunakan alur adjustment setelah payroll final.");return;
     }
@@ -352,7 +353,7 @@ export function PayrollManagement() {
     setSaving(true);setError("");setNotice("");
     try{
       const db=createClient();
-      const {error:reviewError}=await db.rpc("review_payroll_run",{p_run_id:currentPayrollRun.id,p_note:note.trim()});
+      const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");if(currentPayrollRun.processed_by===user.id)throw new Error("Pemeriksa HRD harus berbeda akun dari pemroses payroll.");const {error:reviewError}=await db.rpc("review_payroll_run",{p_run_id:currentPayrollRun.id,p_note:note.trim()});
       if(reviewError)throw reviewError;
       setNotice("Pemeriksaan HRD tersimpan. Payroll menunggu persetujuan akhir Super Admin.");
       await load();await refreshPayrollRun();
