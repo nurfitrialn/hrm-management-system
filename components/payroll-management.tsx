@@ -521,14 +521,19 @@ export function PayrollManagement() {
         // Manual deductions are already included in employee_salary_components above.
         // Do not add them again to avoid double counting in payroll preview.
         const manualDeductionRows=otherDeductions.filter(x=>x.employee_id===employee.id&&x.effective_from<=currentPeriod.end_date&&(!x.effective_to||x.effective_to>=currentPeriod.start_date));
-        const fixedDeductions=items.filter(x=>x.type==="DEDUCTION"&&x.method==="FIXED").reduce((sum,x)=>sum+x.amount,0);
-        const attendanceRows=(attendanceResult.data||[]).filter(x=>x.employee_id===employee.id);
-        const verifiedAttendanceRows=attendanceRows.filter(x=>["VERIFIED","LOCKED"].includes(String(x.verification_status||"").toUpperCase()));
-        const verifiedAttendanceDates=new Set(verifiedAttendanceRows.map(x=>x.attendance_date));
-        const dayOffRows=(dayOffResult.data||[]).filter(x=>x.employee_id===employee.id);
-        const scheduledRows=(scheduledResult.data||[]).filter(x=>x.employee_id===employee.id);
-        const scheduledDates=new Set(scheduledRows.map(x=>x.work_date));
-        const scheduledDaysRaw=scheduledDates.size;
+         const attendanceRows=(attendanceResult.data||[]).filter(x=>x.employee_id===employee.id);
+         const verifiedAttendanceRows=attendanceRows.filter(x=>["VERIFIED","LOCKED"].includes(String(x.verification_status||"").toUpperCase()));
+         const verifiedAttendanceDates=new Set(verifiedAttendanceRows.map(x=>x.attendance_date));
+         const dayOffRows=(dayOffResult.data||[]).filter(x=>x.employee_id===employee.id);
+         const scheduledRows=(scheduledResult.data||[]).filter(x=>x.employee_id===employee.id);
+         const scheduledDates=new Set(scheduledRows.map(x=>x.work_date));
+         const scheduledDaysRaw=scheduledDates.size;
+         const attendanceScheduleIssues=verifiedAttendanceRows.filter(row=>{
+           if(!row.work_schedule_id)return true;
+           return !scheduledRows.some(schedule=>schedule.work_date===row.attendance_date);
+         });
+         const duplicateVerifiedDates=verifiedAttendanceRows.reduce((counts,row)=>counts.set(row.attendance_date,(counts.get(row.attendance_date)||0)+1),new Map<string,number>());
+         const duplicateAttendanceDays=Array.from(duplicateVerifiedDates.values()).filter(count=>count>1).length;
         const plantOneEmployee=String(employee.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1");
         let plantOneDecisionMap=new Map<string,string>();
         if(plantOneEmployee){
