@@ -367,10 +367,13 @@ export function AttendanceDaily(){
             issues.push(emp.full_name+" ("+workDate+"): waktu scan tidak sesuai shift "+shift+" pada jadwal; periksa HRD.");
             continue;
           }
-          const pairedScans=scansForDate.filter(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd);
-          const outScans=pairedScans.filter(scan=>scan.direction==="OUT").sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
-          const inWindowScans=pairedScans.filter(scan=>scan.direction==="IN").sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
-          const exit=outScans.length?outScans[outScans.length-1].stamp:null;
+          const pairedScans=scansForDate.filter(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd).sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
+          const outScans=pairedScans.filter(scan=>scan.direction==="OUT");
+          const inWindowScans=pairedScans.filter(scan=>scan.direction==="IN");
+          // Use the first valid IN scan as check-in and the final fingerprint timestamp
+          // in the scheduled shift window as check-out, independent of device direction labels.
+          // Intermediate scans are retained/countable for audit; there is no two-scan ceiling.
+          const exit=pairedScans.length>1?pairedScans[pairedScans.length-1].stamp:null;
           const scanCount=pairedScans.length;
           const workday=new Date(workDate+"T00:00:00");
           const dow=workday.getDay();
@@ -384,15 +387,13 @@ export function AttendanceDaily(){
           const cap=dow===6?(saturdayShiftCode?Math.max(0,300-breakMinutes):rule.saturday):rule.weekday;
           const elapsed=exit?Math.max(0,Math.round((exit.getTime()-entry.getTime())/60000)):0;
           const effective=exit?Math.max(0,Math.min(cap,elapsed-breakMinutes)):0;
-          const needsReview=!exit||scanCount<2||inWindowScans.length>1||outScans.length>1||unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd);
+          const needsReview=!exit||unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd);
           const notes=[
             "Draft dari fingerprint Solution ("+shift+").",
-            "Masuk: scan IN pertama pada jendela shift; pulang: scan OUT terakhir pada jendela shift.",
-            "Scan tambahan dipertahankan untuk audit dan ditandai untuk pemeriksaan HRD.",
+            "Masuk: scan IN pertama pada jendela shift; pulang: fingerprint terakhir dalam jendela shift, tanpa membatasi jumlah scan.",
+            "Seluruh scan dalam jendela shift dihitung dan dipertahankan untuk audit; scan di antara masuk dan scan terakhir tidak mengganti jam masuk/pulang.",
             "Jumlah scan terkait: "+scanCount+".",
-            scanCount>2?"Terdapat scan tambahan; periksa rangkaian scan HRD.":null,
-            outScans.length>1?"Terdapat beberapa scan keluar; sistem memakai scan terakhir sebagai kandidat pulang, HRD wajib memeriksa.":null,
-            inWindowScans.length>1?"Terdapat scan masuk berulang, misalnya setelah istirahat; periksa pasangan scan HRD.":null,
+            scanCount>2?"Terdapat "+(scanCount-2)+" scan tambahan di antara scan masuk pertama dan fingerprint terakhir; seluruhnya tetap tercatat untuk audit.":null,
             unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd)?"Terdapat scan dengan keterangan tidak dikenali dalam jendela kerja.":null,
             !exit?"Scan pulang belum dapat ditentukan otomatis.":null,
             "Istirahat utama dan break tambahan total "+breakMinutes+" menit dikurangkan dari jam efektif.",
