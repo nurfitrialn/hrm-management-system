@@ -317,16 +317,23 @@ export function AttendanceDaily(){
           const rule=emp.rule;
           if(!rule){issues.push(emp.full_name+" ("+workDate+"): jabatan belum dipilih atau aturan kerja belum disetel.");continue;}
           const scheduled=scheduleMap.get(employeeId+"|"+workDate);
-          if(scheduled?.schedule_status==="DAY_OFF"||scheduled?.schedule_status==="HOLIDAY"){
-            issues.push(emp.full_name+" ("+workDate+"): ada scan pada jadwal "+scheduled.schedule_status+"; tidak dibuat otomatis, periksa HRD.");
-            continue;
-          }
+          const isRestDayWork=scheduled?.schedule_status==="DAY_OFF"||scheduled?.schedule_status==="HOLIDAY";
           if(!scheduled){
             issues.push(emp.full_name+" ("+workDate+"): jadwal kerja belum ditetapkan; draft ditahan agar absensi tidak terhubung ke jadwal yang salah.");
             continue;
           }
-          if(!scheduled.shift_id||!scheduled.shifts){
+          if(!isRestDayWork&&(!scheduled.shift_id||!scheduled.shifts)){
             issues.push(emp.full_name+" ("+workDate+"): shift belum dipilih pada jadwal; draft ditahan untuk HRD.");
+            continue;
+          }
+          // DAY_OFF/HOLIDAY schedules may intentionally have no shift. Their work
+          // indication is paired from actual scans on that local work date and
+          // remains UNVERIFIED for HRD review. Scheduled shifts keep their own windows.
+          if(isRestDayWork){
+            // Hari libur bukan absensi harian. Log fingerprint mentah tetap disimpan
+            // dan akan diproses sebagai kandidat pada menu Manajemen Lembur.
+            // Jangan membuat attendance_records, paid days, atau status hadir.
+            issues.push(emp.full_name+" ("+workDate+"): scan pada "+scheduled.schedule_status+" tidak dibuat sebagai absensi harian; proses melalui kandidat lembur fingerprint untuk pemeriksaan HRD.");
             continue;
           }
           // Define a shift work window first; include next-calendar-day scans for overnight Shift 2.
@@ -444,10 +451,10 @@ export function AttendanceDaily(){
       const db=createClient();
       const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
       const {data:existing,error:existingError}=await db.from("attendance_records")
-        .select("id,employee_id,attendance_date,verification_status")
+        .select("id,employee_id,attendance_date,work_schedule_id,verification_status")
         .gte("attendance_date",draftRange.from).lte("attendance_date",draftRange.to);
       if(existingError)throw existingError;
-      const existingMap=new Map((existing||[]).map((r:{id:string;employee_id:string;attendance_date:string;verification_status:string})=>[r.employee_id+"|"+r.attendance_date,r]));
+      const existingMap=new Map((existing||[]).map((r:{id:string;employee_id:string;attendance_date:string;work_schedule_id:string;verification_status:string})=>[r.employee_id+"|"+r.attendance_date,r]));
       const inserts=draftLogs.filter(d=>!existingMap.has(d.employee_id+"|"+d.attendance_date)).map(d=>({
         employee_id:d.employee_id,work_schedule_id:d.work_schedule_id,attendance_date:d.attendance_date,
         check_in:d.check_in,check_out:d.check_out,late_minutes:d.late_minutes,
@@ -459,12 +466,14 @@ export function AttendanceDaily(){
       if(inserts.length){const {error:e}=await db.from("attendance_records").insert(inserts);if(e)throw e;}
       for(const d of updates){
         const old=existingMap.get(d.employee_id+"|"+d.attendance_date)!;
-        const {error:e}=await db.from("attendance_records").update({
+        const {data:updated,error:e}=await db.from("attendance_records").update({
+          work_schedule_id:d.work_schedule_id,
           check_in:d.check_in,check_out:d.check_out,status:d.status,
           late_minutes:d.late_minutes,effective_work_minutes:d.effective_work_minutes,
           notes:d.notes,updated_at:new Date().toISOString()
-        }).eq("id",old.id);
+        }).eq("id",old.id).eq("verification_status","UNVERIFIED").select("id");
         if(e)throw e;
+        if(!updated?.length)throw new Error("Draft absensi "+d.npk+" tanggal "+d.attendance_date+" tidak diperbarui karena statusnya berubah atau sudah diverifikasi. Muat ulang data sebelum mencoba lagi.");
       }
       setGenerationSummary("Draft absensi rentang tanggal disimpan. "+inserts.length+" baru, "+updates.length+" diperbarui, "+protectedCount+" terverifikasi/dikunci tidak diubah.");
       setDraftLogs([]);setDraftRange(null);await load();
@@ -473,23 +482,28 @@ export function AttendanceDaily(){
   }
 
   function openEdit(row:Attendance){
+    if(row.verification_status!=="UNVERIFIED"){
+      setError("Absensi VERIFIED/LOCKED dilindungi. Batalkan verifikasi secara resmi terlebih dahulu sebelum koreksi.");
+      return;
+    }
     setSelected(row);setDraft({status:row.status,notes:row.notes||"",check_in:toLocalInput(row.check_in),check_out:toLocalInput(row.check_out)});setError("");setNotice("");
   }
   async function save(){
     if(!selected)return;
+    if(selected.verification_status!=="UNVERIFIED"){setError("Absensi VERIFIED/LOCKED tidak dapat diubah.");return;}
     if(draft.check_in&&draft.check_out&&new Date(draft.check_out)<=new Date(draft.check_in)){setError("Jam pulang harus setelah jam masuk.");return;}
     setSaving(true);setError("");
     try{
       const supabase=createClient();
       const payload={status:draft.status,notes:draft.notes.trim()||null,check_in:toIso(draft.check_in),check_out:toIso(draft.check_out),updated_at:new Date().toISOString()};
-      const {error:updateError}=await supabase.from("attendance_records").update(payload).eq("id",selected.id);
+      const {error:updateError}=await supabase.from("attendance_records").update(payload).eq("id",selected.id).eq("verification_status","UNVERIFIED");
       if(updateError)throw updateError;
       setSelected(null);setNotice("Data absensi berhasil diperbarui.");await load();
     }catch(e){setError(messageOf(e));}
     finally{setSaving(false);}
   }
   async function deleteAttendance(row:Attendance){
-    if(row.verification_status==="LOCKED") {setError("Absensi yang dikunci tidak dapat dihapus.");return;}
+    if(row.verification_status!=="UNVERIFIED") {setError("Absensi VERIFIED/LOCKED tidak dapat dihapus.");return;}
     if(!window.confirm("Hapus catatan absensi karyawan ini untuk tanggal "+row.attendance_date+"?"))return;
     setSaving(true);setError("");setNotice("");
     try{
@@ -533,7 +547,7 @@ export function AttendanceDaily(){
     <section className="flex flex-wrap items-center justify-end gap-2 rounded-xl border border-slate-200 bg-white p-3"><button onClick={()=>{setManualPlacementFilter(locationTab==="PLANT1"?"Plant 1":"Plant 2");setManualDepartmentFilter("ALL");setManualPositionFilter("ALL");setManualEmployeeId("");setManualOpen(true);}} disabled={manualEmployees.length===0} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-3 text-sm font-semibold text-white">Input Absensi Manual</button><button onClick={exportCsv} disabled={!filtered.length} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 disabled:opacity-40"><Download size={15}/> Ekspor CSV</button></section>
     <section className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-end"><label className={label}>Tanggal awal<input type="date" value={dateFrom} max={dateTo} onChange={e=>{setDateFrom(e.target.value);setDraftLogs([]);setDraftRange(null);setMappingAlertIssues([]);}} className={field}/></label><label className={label}>Tanggal akhir<input type="date" value={dateTo} min={dateFrom} onChange={e=>{setDateTo(e.target.value);setDraftLogs([]);setDraftRange(null);setMappingAlertIssues([]);}} className={field}/></label><div className="flex-1 text-xs text-slate-500"><CalendarDays size={15} className="mb-1 inline"/> Menampilkan dan membentuk absensi untuk seluruh rentang tanggal. Maksimal 62 hari per proses.</div></section>
     {locationTab==="PLANT1"&&plantOneEmployees.length>0&&<section className="rounded-2xl border border-amber-200 bg-amber-50/40 p-4"><h2 className="font-semibold text-slate-900">Pemeriksaan Absensi Plant 1</h2><p className="mt-1 text-xs text-slate-600">Baris di bawah bukan status ALPA. Ini hanya tanggal kerja yang belum memiliki rekaman absensi. HRD harus menentukan perlakuan secara manual sebelum payroll diproses.</p><div className="mt-3 max-h-60 overflow-auto"><table className="w-full text-left text-xs"><thead className="sticky top-0 bg-amber-50 text-slate-500"><tr><th className="p-2">Tanggal</th><th className="p-2">NPK</th><th className="p-2">Nama</th><th className="p-2">Status</th><th className="p-2">Keputusan HRD</th><th className="p-2">Catatan</th><th className="p-2">Aksi</th></tr></thead><tbody>{plantOneMissing.map(item=>{const key=item.employee.id+"|"+item.date;const decision=plantDecisionMap.get(key);return <tr key={key} className="border-t border-amber-100"><td className="p-2">{item.date}</td><td className="p-2">{item.employee.npk}</td><td className="p-2">{item.employee.full_name}</td><td className="p-2 font-semibold text-amber-800">Belum Ada Absensi</td><td className="p-2"><select value={decision?.decision||"PENDING_HRD"} onChange={e=>setDecisionChoice(e.target.value as PlantDecision)} className="h-8 rounded border border-slate-200 bg-white px-2"><option value="PENDING_HRD">Belum diputuskan</option><option value="APPROVED_OFF">OFF disetujui</option><option value="UNPAID_ABSENCE">Tidak dibayar</option><option value="PAID_ABSENCE">Dibayar / perlakuan khusus</option></select></td><td className="p-2"><input defaultValue={decision?.note||""} onChange={e=>setDecisionNote(e.target.value)} placeholder="Catatan HRD" className="h-8 w-40 rounded border border-slate-200 px-2"/></td><td className="p-2"><button type="button" disabled={saving} onClick={()=>void savePlantDecision(item.employee,item.date)} className="rounded bg-[#176044] px-3 py-1.5 text-xs font-semibold text-white">Simpan</button></td></tr>})}{plantOneMissing.length===0&&<tr><td colSpan={7} className="p-3 text-center text-slate-500">Semua tanggal kerja Plant 1 pada periode ini sudah memiliki catatan absensi.</td></tr>}</tbody></table></div></section>}
-    {locationTab==="PLANT2"&&<section className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4"><div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div className="min-w-0 flex-1"><h2 className="font-semibold text-slate-900">Pembentukan Absensi dari Fingerprint</h2><p className="mt-1 text-xs text-slate-600">Pilih departemen dan jabatan agar draft hanya dibentuk untuk karyawan yang dipilih. Hasil tetap Belum Diverifikasi sampai diperiksa HRD.</p><div className="mt-3 grid gap-2 sm:grid-cols-2"><label className={label}>Filter Departemen<select value={draftDepartmentFilter} onChange={e=>{setDraftDepartmentFilter(e.target.value);setDraftLogs([]);setDraftRange(null);setGenerationSummary("");setMappingAlertIssues([]);}} className={field}><option value="ALL">Semua departemen</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label><label className={label}>Filter Jabatan<select value={draftPositionFilter} onChange={e=>{setDraftPositionFilter(e.target.value);setDraftLogs([]);setDraftRange(null);setGenerationSummary("");setMappingAlertIssues([]);}} className={field}><option value="ALL">Semua jabatan</option>{positions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label></div><p className="mt-2 text-xs text-slate-500">Pilihan saat ini: {draftDepartmentFilter==="ALL"?"Semua departemen":deptMap.get(draftDepartmentFilter)||"Departemen"} · {draftPositionFilter==="ALL"?"Semua jabatan":posMap.get(draftPositionFilter)||"Jabatan"}</p></div><button onClick={()=>void prepareAttendanceDraft()} disabled={generating||dateTo<dateFrom} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{generating?"Memproses...":"Bentuk Draft Absensi"}</button></div>{generationSummary&&<p className="mt-3 text-sm text-emerald-800">{generationSummary}</p>}{draftLogs.length>0&&<><div className="mt-3 overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs"><thead><tr className="border-b border-emerald-100 text-slate-500"><th className="p-2">Tanggal</th><th className="p-2">NPK</th><th className="p-2">Nama</th><th className="p-2">Masuk (kandidat)</th><th className="p-2">Pulang (kandidat)</th><th className="p-2">Jumlah Scan</th><th className="p-2">Shift</th><th className="p-2">Pemeriksaan</th><th className="p-2">Status</th></tr></thead><tbody>{draftLogs.map(d=><tr key={d.employee_id+"|"+d.attendance_date} className="border-b border-emerald-50"><td className="p-2 whitespace-nowrap">{new Date(d.attendance_date+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"short",year:"numeric"})}</td><td className="p-2">{d.npk}</td><td className="p-2">{d.name}</td><td className="p-2">{d.check_in?new Date(d.check_in).toLocaleTimeString("id-ID"):"—"}</td><td className="p-2">{d.check_out?new Date(d.check_out).toLocaleTimeString("id-ID"):"—"}</td><td className="p-2">{d.logs}</td><td className="p-2">{d.shift}</td><td className="p-2">{d.review?"Perlu diperiksa":"Normal"}</td><td className="p-2">{d.status==="PENDING"?"Perlu Verifikasi":"Scan Tidak Lengkap"}</td></tr>)}</tbody></table></div><div className="mt-3 flex justify-end"><button onClick={()=>void saveAttendanceDraft()} disabled={saving} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{saving?"Menyimpan...":"Simpan Draft Absensi"}</button></div></>}</section>
+    {locationTab==="PLANT2"&&<section className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4"><div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div className="min-w-0 flex-1"><h2 className="font-semibold text-slate-900">Pembentukan Absensi dari Fingerprint</h2><p className="mt-1 text-xs text-slate-600">Pilih departemen dan jabatan agar draft hanya dibentuk untuk karyawan yang dipilih. Hasil tetap Belum Diverifikasi sampai diperiksa HRD.</p><div className="mt-3 grid gap-2 sm:grid-cols-2"><label className={label}>Filter Departemen<select value={draftDepartmentFilter} onChange={e=>{setDraftDepartmentFilter(e.target.value);setDraftLogs([]);setDraftRange(null);setGenerationSummary("");setMappingAlertIssues([]);}} className={field}><option value="ALL">Semua departemen</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label><label className={label}>Filter Jabatan<select value={draftPositionFilter} onChange={e=>{setDraftPositionFilter(e.target.value);setDraftLogs([]);setDraftRange(null);setGenerationSummary("");setMappingAlertIssues([]);}} className={field}><option value="ALL">Semua jabatan</option>{positions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label></div><p className="mt-2 text-xs text-slate-500">Pilihan saat ini: {draftDepartmentFilter==="ALL"?"Semua departemen":deptMap.get(draftDepartmentFilter)||"Departemen"} · {draftPositionFilter==="ALL"?"Semua jabatan":posMap.get(draftPositionFilter)||"Jabatan"}</p></div><button onClick={()=>void prepareAttendanceDraft()} disabled={generating||dateTo<dateFrom} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{generating?"Memproses...":"Bentuk Draft Absensi"}</button></div>{generationSummary&&<p className="mt-3 text-sm text-emerald-800">{generationSummary}</p>}{draftLogs.length>0&&<><div className="mt-3 overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs"><thead><tr className="border-b border-emerald-100 text-slate-500"><th className="p-2">Tanggal</th><th className="p-2">NPK</th><th className="p-2">Nama</th><th className="p-2">Masuk (kandidat)</th><th className="p-2">Pulang (kandidat)</th><th className="p-2">Jumlah Scan</th><th className="p-2">Shift</th><th className="p-2">Pemeriksaan</th><th className="p-2">Status</th></tr></thead><tbody>{draftLogs.map(d=><tr key={d.employee_id+"|"+d.attendance_date} className="border-b border-emerald-50"><td className="p-2 whitespace-nowrap">{new Date(d.attendance_date+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"short",year:"numeric"})}</td><td className="p-2">{d.npk}</td><td className="p-2">{d.name}</td><td className="p-2">{d.check_in?new Date(d.check_in).toLocaleTimeString("id-ID"):"—"}</td><td className="p-2">{d.check_out?new Date(d.check_out).toLocaleTimeString("id-ID"):"—"}</td><td className="p-2">{d.logs}</td><td className="p-2">{d.shift==="DAY_OFF"?"Hari Libur Mingguan":d.shift==="HOLIDAY"?"Libur Nasional":d.shift}</td><td className="p-2">{d.review?"Perlu diperiksa":"Normal"}</td><td className="p-2">{d.status==="PENDING"?"Perlu Verifikasi":"Scan Tidak Lengkap"}</td></tr>)}</tbody></table></div><div className="mt-3 flex justify-end"><button onClick={()=>void saveAttendanceDraft()} disabled={saving} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{saving?"Menyimpan...":"Simpan Draft Absensi"}</button></div></>}</section>
     
     }{/* Plant 2 fingerprint workflow */}<section className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-end"><label className={label}>Tanggal awal<input type="date" value={dateFrom} max={dateTo} onChange={e=>{setDateFrom(e.target.value);setDraftLogs([]);setDraftRange(null);setMappingAlertIssues([]);}} className={field}/></label><label className={label}>Tanggal akhir<input type="date" value={dateTo} min={dateFrom} onChange={e=>{setDateTo(e.target.value);setDraftLogs([]);setDraftRange(null);setMappingAlertIssues([]);}} className={field}/></label><div className="flex-1 text-xs text-slate-500"><CalendarDays size={15} className="mb-1 inline"/> Menampilkan dan membentuk absensi untuk seluruh rentang tanggal. Maksimal 62 hari per proses.</div></section>
     
