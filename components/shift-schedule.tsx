@@ -136,7 +136,7 @@ export function ShiftSchedule(){
     const {error}=await db.from("work_schedules").upsert(payload.slice(i,i+500),{onConflict:"employee_id,work_date"});
     if(error)throw error;
    }
-   setScheduleNotice("Jadwal "+modeLabel+" berhasil diterapkan untuk "+visibleEmployees.length+" karyawan. Hari OFF dan libur khusus dipertahankan.");
+   setScheduleNotice("Jadwal "+modeLabel+" berhasil diterapkan untuk "+visibleEmployees.length+" karyawan. Hari libur dan libur khusus dipertahankan.");
    await loadScheduleData();
   }catch(e){setScheduleError(errorText(e));}finally{setScheduleSaving(false);}
  }
