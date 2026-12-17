@@ -9,7 +9,7 @@ alter table public.employee_compensation
 alter table public.employee_compensation
   add constraint employee_compensation_monthly_prorata_days_check
   check (
-    (pay_type = 'MONTHLY' and monthly_prorata_days in (20, 25))
+    (pay_type = 'MONTHLY' and monthly_prorata_days in (20, 22, 25))
     or (pay_type = 'DAILY' and monthly_prorata_days is null)
   ) not valid;
 
@@ -33,6 +33,6 @@ set pph21_mode = 'EXCLUDED',
 where policy_code = 'DEFAULT';
 
 comment on column public.employee_compensation.monthly_prorata_days is
-'Fixed prorata denominator for monthly-paid employee: 20 or 25 days. HR must assign the correct basis per employee; no automatic default.';
+'Fixed prorata denominator for monthly-paid employee: 20, 22, or 25 days. Existing employee compensation records retain their saved basis; new standard is 22 days from 2026-12-17 unless HR selects 25.';
 comment on column public.company_payroll_policies.absence_policy is
 'Approved absence-pay treatment by attendance/leave category. Empty categories are not assumed paid or unpaid; HR must configure and approve them before payroll finalization.';
