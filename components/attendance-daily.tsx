@@ -330,12 +330,13 @@ export function AttendanceDaily(){
           // indication is paired from actual scans on that local work date and
           // remains UNVERIFIED for HRD review. Scheduled shifts keep their own windows.
           if(isRestDayWork){
-            const nextDay=new Date(workDate+"T00:00:00");nextDay.setDate(nextDay.getDate()+1);
-            const nextKey=dateKey(nextDay);
-            const restScans=allScans.filter(scan=>{
-              const day=dateKey(scan.stamp);
-              return day===workDate||(day===nextKey&&scan.stamp<localStamp(nextKey,6,0));
-            }).sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
+            // A schedule marked DAY_OFF/HOLIDAY has no shift window. Only
+            // scans on that local calendar date can be attributed to it.
+            // Overnight pairing is reserved for an explicit overnight shift
+            // (for example S2), so the next workday's early scans cannot leak
+            // into this rest-day record.
+            const restScans=allScans.filter(scan=>dateKey(scan.stamp)===workDate)
+              .sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
             if(restScans.length<2){
               issues.push(emp.full_name+" ("+workDate+"): indikasi kerja "+scheduled.schedule_status+" memiliki "+restScans.length+" scan; minimal dua scan diperlukan untuk membentuk pasangan. Log tetap tersimpan untuk pemeriksaan HRD.");
               continue;
@@ -346,7 +347,7 @@ export function AttendanceDaily(){
             const effective=Math.max(0,Math.floor((exit.getTime()-entry.getTime())/60000)-(emp.rule?.breakMinutes??50));
             const note=[
               "INDIKASI KERJA PADA "+scheduled.schedule_status+".",
-              "Waktu masuk dan pulang ditentukan dari scan aktual pertama dan terakhir pada tanggal kerja (termasuk scan lintas tengah malam sebelum 06.00).",
+              "Waktu masuk dan pulang ditentukan dari scan pertama dan terakhir pada tanggal kalender kerja ini. Scan hari berikutnya tidak digabung karena jadwal libur tidak memiliki shift lintas tengah malam.",
               "Jumlah scan terkait: "+restScans.length+".",
               unknown?"Terdapat arah/keterangan scan yang tidak dikenali.":"Semua scan memiliki arah yang dapat dikenali.",
               "Durasi dan pemotongan istirahat wajib diperiksa HRD; belum menjadi dasar perhitungan lembur atau payroll.",
@@ -506,23 +507,28 @@ export function AttendanceDaily(){
   }
 
   function openEdit(row:Attendance){
+    if(row.verification_status!=="UNVERIFIED"){
+      setError("Absensi VERIFIED/LOCKED dilindungi. Batalkan verifikasi secara resmi terlebih dahulu sebelum koreksi.");
+      return;
+    }
     setSelected(row);setDraft({status:row.status,notes:row.notes||"",check_in:toLocalInput(row.check_in),check_out:toLocalInput(row.check_out)});setError("");setNotice("");
   }
   async function save(){
     if(!selected)return;
+    if(selected.verification_status!=="UNVERIFIED"){setError("Absensi VERIFIED/LOCKED tidak dapat diubah.");return;}
     if(draft.check_in&&draft.check_out&&new Date(draft.check_out)<=new Date(draft.check_in)){setError("Jam pulang harus setelah jam masuk.");return;}
     setSaving(true);setError("");
     try{
       const supabase=createClient();
       const payload={status:draft.status,notes:draft.notes.trim()||null,check_in:toIso(draft.check_in),check_out:toIso(draft.check_out),updated_at:new Date().toISOString()};
-      const {error:updateError}=await supabase.from("attendance_records").update(payload).eq("id",selected.id);
+      const {error:updateError}=await supabase.from("attendance_records").update(payload).eq("id",selected.id).eq("verification_status","UNVERIFIED");
       if(updateError)throw updateError;
       setSelected(null);setNotice("Data absensi berhasil diperbarui.");await load();
     }catch(e){setError(messageOf(e));}
     finally{setSaving(false);}
   }
   async function deleteAttendance(row:Attendance){
-    if(row.verification_status==="LOCKED") {setError("Absensi yang dikunci tidak dapat dihapus.");return;}
+    if(row.verification_status!=="UNVERIFIED") {setError("Absensi VERIFIED/LOCKED tidak dapat dihapus.");return;}
     if(!window.confirm("Hapus catatan absensi karyawan ini untuk tanggal "+row.attendance_date+"?"))return;
     setSaving(true);setError("");setNotice("");
     try{
