@@ -267,7 +267,7 @@ begin
   update public.payroll_runs set status='APPROVED',approved_by=v_user,approved_at=now() where id=p_run_id;
   if v_run.run_type='NORMAL' then update public.payroll_periods set status='APPROVED' where id=v_run.payroll_period_id; end if;
   insert into public.payroll_run_approvals(payroll_run_id,action,actor_id,actor_role,note,before_status,after_status)
-  values(p_run_id,'APPROVED',v_user,p_note,'REVIEWED','APPROVED');
+  values(p_run_id,'APPROVED',v_user,v_role,p_note,'REVIEWED','APPROVED');
 end;
 $$;
 
@@ -289,7 +289,7 @@ begin
   update public.payroll_runs set status='REJECTED',rejected_by=v_user,rejected_at=now(),rejection_note=p_reason where id=p_run_id;
   if v_run.run_type='NORMAL' then update public.payroll_periods set status='PROCESSING' where id=v_run.payroll_period_id; end if;
   insert into public.payroll_run_approvals(payroll_run_id,action,actor_id,actor_role,note,before_status,after_status)
-  values(p_run_id,'REJECTED',v_user,p_reason,'REVIEWED','REJECTED');
+  values(p_run_id,'REJECTED',v_user,v_role,p_reason,'REVIEWED','REJECTED');
 end;
 $$;
 
@@ -344,7 +344,13 @@ declare
   v_run_id uuid;
   v_status text;
 begin
-  v_run_id:=case when tg_op='DELETE' then old.payroll_run_id else new.payroll_run_id end;
+  if tg_table_name='payroll_details' then
+    v_run_id:=case when tg_op='DELETE' then old.payroll_run_id else new.payroll_run_id end;
+  else
+    select payroll_run_id into v_run_id
+    from public.payroll_details
+    where id=case when tg_op='DELETE' then old.payroll_detail_id else new.payroll_detail_id end;
+  end if;
   select status into v_status from public.payroll_runs where id=v_run_id for update;
   if v_status is null or v_status not in ('DRAFT','CALCULATED') then
     raise exception 'Snapshot payroll hanya boleh diubah sebelum pemeriksaan HRD. Gunakan adjustment setelah payroll final.';
