@@ -307,15 +307,6 @@ export function AttendanceDaily(){
       for(let day=startDay;day<=endDay;day.setDate(day.getDate()+1)){
         const workDate=dateKey(day);
         for(const [employeeId,allScans] of employeeLogs){
-          // A scan after midnight already consumed as the previous day's Shift 2 exit
-          // must not become a second attendance event for the current calendar date.
-          const consumedByPreviousShift=allScans.some(scan=>{
-            if(dateKey(scan.stamp)!==workDate||scan.stamp>localStamp(workDate,6,0))return false;
-            const prior=new Date(workDate+"T00:00:00");prior.setDate(prior.getDate()-1);
-            const priorKey=dateKey(prior);
-            return allScans.some(candidate=>dateKey(candidate.stamp)===priorKey&&candidate.direction==="IN"&&candidate.stamp>=localStamp(priorKey,14,0));
-          });
-          if(consumedByPreviousShift)continue;
           const emp=empMap.get(employeeId);
           if(!emp)continue;
           const approvedSickness=sicknessMap.get(employeeId+"|"+workDate);
@@ -341,57 +332,64 @@ export function AttendanceDaily(){
           // Define a shift work window first; include next-calendar-day scans for overnight Shift 2.
           const shift2Start=localStamp(workDate,14,0);
           const shift1Start=localStamp(workDate,0,0);
-          const shift1End=localStamp(workDate,23,59);
           const previousDay=new Date(workDate+"T00:00:00");previousDay.setDate(previousDay.getDate()-1);
           const previousKey=dateKey(previousDay);
           const nextDay=new Date(workDate+"T00:00:00");nextDay.setDate(nextDay.getDate()+1);
           const nextKey=dateKey(nextDay);
-          const shift2End=localStamp(nextKey,6,0);
-          const previousShift2Start=localStamp(previousKey,14,0);
-          const previousShift2End=localStamp(workDate,6,0);
-          const previousDayScans=allScans.filter(scan=>dateKey(scan.stamp)===previousKey&&scan.stamp>=previousShift2Start&&scan.stamp<=previousShift2End);
-          const previousHasShift2Entry=previousDayScans.some(scan=>scan.direction==="IN");
-          const carriedOverScans=previousHasShift2Entry?allScans.filter(scan=>dateKey(scan.stamp)===workDate&&scan.stamp<=localStamp(workDate,6,0)):[];
-          const scansForDate=[...carriedOverScans,...allScans.filter(scan=>{
-            const day=dateKey(scan.stamp);
-            return day===workDate || (day===nextKey && scan.stamp<=shift2End);
-          })].sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
-          const inScans=scansForDate.filter(scan=>scan.direction==="IN"&&dateKey(scan.stamp)===workDate&&scan.stamp>=shift1Start);
-          const unknownScans=scansForDate.filter(scan=>scan.direction==="UNKNOWN");
-          const shift2Candidates=inScans.filter(scan=>scan.stamp>=shift2Start);
-          const shift1Candidates=inScans.filter(scan=>scan.stamp<shift2Start);
-          const entryCandidates=shift2Candidates.length?shift2Candidates:shift1Candidates;
-          if(!entryCandidates.length){
-            if(scansForDate.some(scan=>scan.direction==="OUT"))issues.push(emp.full_name+" ("+workDate+"): ada scan pulang tanpa scan masuk; perlu pemeriksaan HRD.");
-            else if(unknownScans.length)issues.push(emp.full_name+" ("+workDate+"): keterangan scan tidak dikenali; tidak dibuat otomatis.");
-            continue;
-          }
-          const entry=entryCandidates[0].stamp;
           const scheduleShift=scheduled.shifts as {shift_code:string;start_time:string;end_time:string;break_minutes:number;is_overnight:boolean};
           const shift2=scheduleShift.shift_code==="S2" || scheduleShift.is_overnight;
           const fixedMorning=scheduleShift.shift_code==="NS5"||scheduleShift.shift_code==="NS6";
           const shift=scheduleShift.shift_code;
+          const shift2End=localStamp(nextKey,6,0);
+          const scheduledEnd=String(scheduleShift.end_time).slice(0,5).split(":").map(Number);
+          const shiftWindowEnd=shift2?localStamp(nextKey,scheduledEnd[0],scheduledEnd[1]):localStamp(workDate,scheduledEnd[0],scheduledEnd[1]);
+          // Saturday shifts have an earlier operational end, including S2 at 21:00.
+          const workdayForWindow=new Date(workDate+"T00:00:00");
+          const saturdayWindow=workdayForWindow.getDay()===6;
+          const operationalEnd=saturdayWindow
+            ?(shift==="S2"?localStamp(workDate,21,0):(["S1","NS6"].includes(shift)?localStamp(workDate,13,0):shiftWindowEnd))
+            :shiftWindowEnd;
+          const shiftWindowCutoff=new Date(operationalEnd.getTime()+240*60000);
+          // Scan ownership follows this work schedule: current-day scans plus next-day
+          // scans only for overnight shifts. No previous shift can consume this day's IN.
+          const scansForDate=allScans.filter(scan=>{
+            const day=dateKey(scan.stamp);
+            if(shift2)return (day===workDate&&scan.stamp>=localStamp(workDate,14,0))||(day===nextKey&&scan.stamp<=shiftWindowCutoff);
+            return day===workDate&&scan.stamp>=shift1Start&&scan.stamp<=shiftWindowCutoff;
+          }).sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
+          const shiftScans=scansForDate;
+          const inScans=shiftScans.filter(scan=>scan.direction==="IN");
+          const unknownScans=shiftScans.filter(scan=>scan.direction==="UNKNOWN");
+          const shift2Candidates=inScans.filter(scan=>scan.stamp>=shift2Start);
+          const shift1Candidates=inScans.filter(scan=>scan.stamp<shift2Start);
+          const entryCandidates=shift2?shift2Candidates:shift1Candidates;
+          if(!entryCandidates.length){
+            const checkoutScans=shiftScans.filter(scan=>scan.direction==="OUT");
+            if(checkoutScans.length){
+              const checkout=checkoutScans[checkoutScans.length-1].stamp;
+              preview.push({
+                employee_id:emp.id,work_schedule_id:scheduled.id,npk:emp.npk,name:emp.full_name,attendance_date:workDate,
+                check_in:null,check_out:checkout.toISOString(),status:"MISSING_IN",notes:"Scan keluar ditemukan tanpa scan masuk yang valid. Perlu pemeriksaan dan koreksi HRD.",
+                logs:shiftScans.length,late_minutes:0,effective_work_minutes:0,shift,review:true
+              });
+              continue;
+            }
+            if(unknownScans.length)issues.push(emp.full_name+" ("+workDate+"): keterangan scan tidak dikenali; tidak dibuat otomatis.");
+            continue;
+          }
+          const entry=entryCandidates[0].stamp;
           const scheduledStart=String(scheduleShift.start_time).slice(0,5).split(":").map(Number);
           const expectedStart=localStamp(workDate,scheduledStart[0],scheduledStart[1]);
-          const scheduledEnd=String(scheduleShift.end_time).slice(0,5).split(":").map(Number);
           const workdayForShift=new Date(workDate+"T00:00:00");
           const isSaturday=workdayForShift.getDay()===6;
-          const saturdayShortShift=isSaturday&&["S1","NS6"].includes(shift);
-          const saturdayShift2=isSaturday&&shift==="S2";
-          const saturdayEnd=(saturdayShortShift?localStamp(workDate,13,0):saturdayShift2?localStamp(workDate,21,0):null);
-          const scheduledWindowEnd=saturdayEnd||(shift2?shift2End:localStamp(workDate,scheduledEnd[0],scheduledEnd[1]));
-          // Saturday S1/NS6 ends at 13:00 and S2 ends at 21:00.
-          // Allow up to four hours after the scheduled end for late checkout/overtime scans.
-          // Overnight shifts keep their existing next-day collection boundary to avoid
-          // absorbing the following day's morning attendance into the previous shift.
-          const saturdayOvertimeShift=isSaturday&&["S1","S2","NS6"].includes(shift);
-          const allowPostShiftScans=!shift2||fixedMorning||saturdayOvertimeShift;
-          const windowEnd=new Date(scheduledWindowEnd.getTime()+(allowPostShiftScans?240*60000:0));
+          const saturdayShiftCode=isSaturday&&["S1","S2","NS6"].includes(shift);
+          const scheduledWindowEnd=operationalEnd;
+          const windowEnd=shiftWindowCutoff;
           if((shift2&&entry<localStamp(workDate,14,0))||(!shift2&&!fixedMorning&&entry>=localStamp(workDate,14,0))){
             issues.push(emp.full_name+" ("+workDate+"): waktu scan tidak sesuai shift "+shift+" pada jadwal; periksa HRD.");
             continue;
           }
-          const pairedScans=scansForDate.filter(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd).sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
+          const pairedScans=shiftScans.filter(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd).sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
           const outScans=pairedScans.filter(scan=>scan.direction==="OUT");
           const inWindowScans=pairedScans.filter(scan=>scan.direction==="IN");
           // Use the first valid IN scan as check-in and the final fingerprint timestamp
@@ -406,7 +404,6 @@ export function AttendanceDaily(){
             continue;
           }
           const late=Math.max(0,Math.round((entry.getTime()-expectedStart.getTime())/60000));
-          const saturdayShiftCode=dow===6&&["S1","S2","NS6"].includes(shift);
           const breakMinutes=(scheduleShift.break_minutes??rule.breakMinutes)+(rule.shortBreakMinutes??10);
           const cap=dow===6?(saturdayShiftCode?Math.max(0,300-breakMinutes):rule.saturday):rule.weekday;
           const elapsed=exit?Math.max(0,Math.round((exit.getTime()-entry.getTime())/60000)):0;
