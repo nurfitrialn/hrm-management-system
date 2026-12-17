@@ -158,21 +158,34 @@ export function EmployeeMaster() {
   function openEdit(row:Employee){setEditingId(row.id);setDraft({npk:row.npk,full_name:row.full_name,email:row.email||"",phone:row.phone||"",placement:row.placement||"",birth_place:row.birth_place||"",birth_date:row.birth_date||"",address:row.address||"",kelurahan:row.kelurahan||"",kecamatan:row.kecamatan||"",kabupaten_kota:row.kabupaten_kota||"",provinsi:row.provinsi||"",nik:row.nik||"",department_id:row.department_id||"",position_id:row.position_id||"",employment_type:row.employment_type||"DAILY",employment_status:row.employment_status,join_date:row.join_date,end_date:row.end_date||""});setNotice("");setModal(true);}
 
   async function save() {
-    if(!draft.npk.trim()||!draft.full_name.trim()||!draft.join_date){setNotice("NPK, nama lengkap, dan tanggal masuk wajib diisi.");return;}
+    const normalizedNpk=draft.npk.trim().toUpperCase();
+    if(!normalizedNpk||!draft.full_name.trim()||!draft.join_date){setNotice("NPK, nama lengkap, dan tanggal masuk wajib diisi.");return;}
+    if(!/^[A-Z0-9._/-]{3,30}$/.test(normalizedNpk)){setNotice("Format NPK tidak valid. Gunakan 3–30 karakter berupa huruf, angka, titik, garis miring, atau tanda hubung.");return;}
+    const duplicate=rows.find(r=>r.npk.trim().toUpperCase()===normalizedNpk&&r.id!==editingId);
+    if(duplicate){setNotice("NPK "+normalizedNpk+" sudah digunakan oleh "+duplicate.full_name+". Gunakan NPK yang unik.");return;}
     if(["RESIGNED","CONTRACT_ENDED","INACTIVE"].includes(draft.employment_status)&&!draft.end_date){setNotice("Tanggal akhir kerja wajib diisi untuk status nonaktif.");return;}
     if(draft.end_date&&draft.end_date<draft.join_date){setNotice("Tanggal akhir kerja tidak boleh sebelum tanggal masuk.");return;}
     setSaving(true);setNotice("");
     try{
       const supabase=createClient();
+      const {data:{user},error:authError}=await supabase.auth.getUser();
+      if(authError)throw authError;
+      if(!user)throw new Error("Sesi login berakhir. Silakan masuk kembali.");
+      const {data:profile,error:profileError}=await supabase.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();
+      if(profileError)throw profileError;
+      if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Akses ditolak. Hanya Super Admin atau HRD yang dapat mengubah NPK.");
+      const {data:existing,error:checkError}=await supabase.from("employees").select("id,full_name").eq("npk",normalizedNpk).neq("id",editingId||"00000000-0000-0000-0000-000000000000").limit(1);
+      if(checkError)throw checkError;
+      if(existing?.length)throw new Error("NPK "+normalizedNpk+" sudah digunakan oleh "+existing[0].full_name+".");
       const payload={
-        npk:draft.npk.trim().toUpperCase(),full_name:draft.full_name.trim(),
+        npk:normalizedNpk,full_name:draft.full_name.trim(),
         email:draft.email.trim()||null,phone:draft.phone.trim()||null,placement:draft.placement.trim()||null,birth_place:draft.birth_place.trim()||null,birth_date:draft.birth_date||null,address:draft.address.trim()||null,kelurahan:draft.kelurahan.trim()||null,kecamatan:draft.kecamatan.trim()||null,kabupaten_kota:draft.kabupaten_kota.trim()||null,provinsi:draft.provinsi.trim()||null,nik:draft.nik.trim()||null,
         department_id:draft.department_id||null,position_id:draft.position_id||null,
         employment_type:draft.employment_type||null,employment_status:draft.employment_status,
         join_date:draft.join_date,end_date:draft.end_date||null,updated_at:new Date().toISOString()
       };
       const result=editingId?await supabase.from("employees").update(payload).eq("id",editingId):await supabase.from("employees").insert(payload);
-      if(result.error) throw result.error;
+      if(result.error)throw result.error;
       setModal(false);setNotice(editingId?"Data karyawan berhasil diperbarui.":"Karyawan berhasil ditambahkan.");
       await load();
     }catch(e){setNotice(e instanceof Error?e.message:"Data gagal disimpan.");}
@@ -543,7 +556,7 @@ export function EmployeeMaster() {
       </div>}
     </div>
     {modal&&<div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><div className="my-6 w-full max-w-3xl rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">{editingId?"Edit Karyawan":"Tambah Karyawan"}</h2><p className="mt-1 text-xs text-slate-500">Lengkapi informasi dasar karyawan.</p></div><button onClick={()=>setModal(false)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X size={18}/></button></div><div className="grid gap-4 p-5 sm:grid-cols-2">
-      <label className={label}>NPK *<input value={draft.npk} onChange={e=>setDraft({...draft,npk:e.target.value})} className={field} placeholder="Contoh: APP001" disabled={!!editingId}/></label>
+      <label className={label}>NPK *<input value={draft.npk} onChange={e=>setDraft({...draft,npk:e.target.value.toUpperCase()})} className={field} placeholder="Contoh: APP001" maxLength={30} autoComplete="off"/>{editingId&&<span className="mt-1 block text-[11px] font-normal text-slate-500">NPK dapat dikoreksi. Pastikan NPK baru sesuai dokumen resmi dan belum digunakan karyawan lain.</span>}</label>
       <label className={label}>Nama lengkap *<input value={draft.full_name} onChange={e=>setDraft({...draft,full_name:e.target.value})} className={field} placeholder="Nama sesuai identitas"/></label>
       <label className={label}>Email<input type="email" value={draft.email} onChange={e=>setDraft({...draft,email:e.target.value})} className={field}/></label>
       <label className={label}>Nomor telepon<input value={draft.phone} onChange={e=>setDraft({...draft,phone:e.target.value})} className={field}/></label>
