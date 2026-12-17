@@ -358,8 +358,19 @@ export function AttendanceDaily(){
           const shift1Candidates=inScans.filter(scan=>scan.stamp<shift2Start);
           const entryCandidates=shift2?shift2Candidates:shift1Candidates;
           if(!entryCandidates.length){
-            if(scansForDate.some(scan=>scan.direction==="OUT"))issues.push(emp.full_name+" ("+workDate+"): ada scan pulang tanpa scan masuk; perlu pemeriksaan HRD.");
-            else if(unknownScans.length)issues.push(emp.full_name+" ("+workDate+"): keterangan scan tidak dikenali; tidak dibuat otomatis.");
+            const hasCheckout=scansForDate.some(scan=>scan.direction==="OUT");
+            if(hasCheckout){
+              // Preserve incomplete evidence as a draft for HRD instead of dropping
+              // a checkout-only day from the attendance review queue.
+              const checkout=scansForDate.filter(scan=>scan.direction==="OUT").slice(-1)[0].stamp;
+              preview.push({
+                employee_id:emp.id,work_schedule_id:scheduled.id,npk:emp.npk,name:emp.full_name,attendance_date:workDate,
+                check_in:null,check_out:checkout.toISOString(),status:"MISSING_IN",notes:"Scan keluar ditemukan tanpa scan masuk yang valid. Perlu pemeriksaan dan koreksi HRD.",
+                logs:scansForDate.length,late_minutes:0,effective_work_minutes:0,shift,review:true
+              });
+              continue;
+            }
+            if(unknownScans.length)issues.push(emp.full_name+" ("+workDate+"): keterangan scan tidak dikenali; tidak dibuat otomatis.");
             continue;
           }
           const entry=entryCandidates[0].stamp;
