@@ -932,15 +932,17 @@ export function PayrollManagement() {
     finally{setSaving(false);}
   }
   const allowanceEmployee=employees.find(e=>e.id===allowanceEmployeeId);
+  const allowanceEmployeeCompensation=allowanceEmployee?compensations.filter(c=>c.employee_id===allowanceEmployee.id&&c.effective_from<=allowanceEffectiveFrom&&(!c.effective_to||c.effective_to>=allowanceEffectiveFrom)).sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0]||compensations.filter(c=>c.employee_id===allowanceEmployee.id).sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0]:undefined;
   const allowanceMatches=allowanceEmployeeSearch.trim()?employees.filter(e=>(e.npk+" "+e.full_name).toLowerCase().includes(allowanceEmployeeSearch.trim().toLowerCase())).slice(0,10):[];
   const allowanceComponents=components.filter(c=>c.is_active&&c.component_type==="EARNING"&&c.code===(activeTab==="meal"?"TUNJ_MAKAN":"TUNJ_TRANSPORT"));
   const allowanceFrequency=(_code:string)=>"Terpisah · Ditampilkan sebagai komponen tersendiri";
   async function saveAllowance(event:FormEvent<HTMLFormElement>){
     event.preventDefault();setSaving(true);setError("");setNotice("");
     if(!allowanceEmployee){setError("Pilih karyawan terlebih dahulu.");setSaving(false);return;}
-    const component=allowanceComponents.find(c=>c.id===allowanceComponentId);
+    if(!allowanceEmployeeCompensation){setError("Karyawan belum memiliki jenis penggajian. Atur gaji pokok terlebih dahulu pada tab Kompensasi Karyawan.");setSaving(false);return;}
+    const component=allowanceComponents[0];
     const amount=Number(allowanceAmount);
-    if(!component){setError("Pilih jenis tunjangan.");setSaving(false);return;}
+    if(!component){setError("Komponen "+(activeTab==="meal"?"uang makan":"transport")+" belum tersedia. Tambahkan komponen melalui Tambah Komponen terlebih dahulu.");setSaving(false);return;}
     if(!Number.isFinite(amount)||amount<0){setError("Nominal tunjangan tidak valid.");setSaving(false);return;}
     try{
       const db=createClient();const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
@@ -1246,9 +1248,9 @@ export function PayrollManagement() {
       <label className={fieldLabel}>Cari karyawan (NPK/Nama)<input value={allowanceEmployeeSearch} onChange={e=>{setAllowanceEmployeeSearch(e.target.value);setAllowanceEmployeeId("");}} required={!allowanceEmployee} className={input} placeholder="Ketik NPK atau nama"/></label>
       {allowanceEmployeeSearch&&!allowanceEmployee&&<div className="max-h-36 overflow-auto rounded-xl border border-slate-200">{allowanceMatches.map(e=><button type="button" key={e.id} onClick={()=>{setAllowanceEmployeeId(e.id);setAllowanceEmployeeSearch(e.npk+" — "+e.full_name);}} className="flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-emerald-50"><span>{e.full_name}</span><span className="text-slate-500">{e.npk}</span></button>)}</div>}
       {allowanceEmployee&&<div className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{allowanceEmployee.npk} · {allowanceEmployee.full_name}</div>}
-      <label className={fieldLabel}>Jenis tunjangan<select required value={allowanceComponentId} onChange={e=>setAllowanceComponentId(e.target.value)} className={input}><option value="">Pilih tunjangan</option>{allowanceComponents.map(a=><option key={a.id} value={a.id}>{a.name} — {a.code==="TUNJ_JABATAN"?"Tetap bulanan, bagian dari gaji":"Komponen terpisah"}</option>)}</select></label>
-      {allowanceComponentId&&<p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">{allowanceFrequency(allowanceComponents.find(a=>a.id===allowanceComponentId)?.code||"")}. Tunjangan jabatan diperlakukan sebagai penghasilan tetap; transport dan makan dicatat pada baris terpisah.</p>}
-      <label className={fieldLabel}>Nominal per periode (Rp)<input required type="number" min="0" step="1000" value={allowanceAmount} onChange={e=>setAllowanceAmount(e.target.value)} className={input}/></label>
+      <label className={fieldLabel}>Jenis penggajian<select value={allowanceEmployeeCompensation?.pay_type||""} disabled className={input+" bg-slate-50"}><option value="">Belum ada pengaturan gaji</option><option value="DAILY">Harian</option><option value="MONTHLY">Bulanan</option></select></label>
+      <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">{allowanceEmployeeCompensation?("Jenis penggajian mengikuti data kompensasi aktif karyawan: "+(allowanceEmployeeCompensation.pay_type==="DAILY"?"Harian":"Bulanan")+"."): "Karyawan belum memiliki data kompensasi. Atur gaji pokok terlebih dahulu pada tab Kompensasi Karyawan."}</p>
+      <label className={fieldLabel}>Nominal "+(activeTab==="meal"?"uang makan":"tunjangan transport")+" ("+(allowanceEmployeeCompensation?.pay_type==="DAILY"?"per hari":"per bulan")+") (Rp)<input required type="number" min="0" step="1000" value={allowanceAmount} onChange={e=>setAllowanceAmount(e.target.value)} className={input}/></label>
       <label className={fieldLabel}>Berlaku mulai<input required type="date" value={allowanceEffectiveFrom} onChange={e=>setAllowanceEffectiveFrom(e.target.value)} className={input}/></label>
       <p className="text-xs text-slate-500">Nominal disimpan sebagai komponen penghasilan karyawan. Nilai ini belum otomatis dihitung ke pembayaran sampai mesin payroll diaktifkan.</p>
       <ModalButtons saving={saving} onCancel={()=>setAllowanceOpen(false)}/>
