@@ -330,36 +330,10 @@ export function AttendanceDaily(){
           // indication is paired from actual scans on that local work date and
           // remains UNVERIFIED for HRD review. Scheduled shifts keep their own windows.
           if(isRestDayWork){
-            // A schedule marked DAY_OFF/HOLIDAY has no shift window. Only
-            // scans on that local calendar date can be attributed to it.
-            // Overnight pairing is reserved for an explicit overnight shift
-            // (for example S2), so the next workday's early scans cannot leak
-            // into this rest-day record.
-            const restScans=allScans.filter(scan=>dateKey(scan.stamp)===workDate)
-              .sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
-            if(restScans.length<2){
-              issues.push(emp.full_name+" ("+workDate+"): indikasi kerja "+scheduled.schedule_status+" memiliki "+restScans.length+" scan; minimal dua scan diperlukan untuk membentuk pasangan. Log tetap tersimpan untuk pemeriksaan HRD.");
-              continue;
-            }
-            const entry=restScans[0].stamp;
-            const exit=restScans[restScans.length-1].stamp;
-            const unknown=restScans.some(scan=>scan.direction==="UNKNOWN");
-            const effective=Math.max(0,Math.floor((exit.getTime()-entry.getTime())/60000)-(emp.rule?.breakMinutes??50));
-            const note=[
-              "INDIKASI KERJA PADA "+scheduled.schedule_status+".",
-              "Waktu masuk dan pulang ditentukan dari scan pertama dan terakhir pada tanggal kalender kerja ini. Scan hari berikutnya tidak digabung karena jadwal libur tidak memiliki shift lintas tengah malam.",
-              "Jumlah scan terkait: "+restScans.length+".",
-              unknown?"Terdapat arah/keterangan scan yang tidak dikenali.":"Semua scan memiliki arah yang dapat dikenali.",
-              "Durasi dan pemotongan istirahat wajib diperiksa HRD; belum menjadi dasar perhitungan lembur atau payroll.",
-              "Wajib diverifikasi HRD."
-            ].join(" ");
-            preview.push({
-              employee_id:emp.id,work_schedule_id:scheduled.id,npk:emp.npk,name:emp.full_name,attendance_date:workDate,
-              check_in:entry.toISOString(),check_out:exit.toISOString(),status:"PENDING",notes:note,
-              logs:restScans.length,late_minutes:0,effective_work_minutes:effective,
-              shift:scheduled.schedule_status,review:true
-            });
-            issues.push(emp.full_name+" ("+workDate+"): indikasi kerja "+scheduled.schedule_status+" dibuat sebagai draft UNVERIFIED untuk pemeriksaan HRD.");
+            // Hari libur bukan absensi harian. Log fingerprint mentah tetap disimpan
+            // dan akan diproses sebagai kandidat pada menu Manajemen Lembur.
+            // Jangan membuat attendance_records, paid days, atau status hadir.
+            issues.push(emp.full_name+" ("+workDate+"): scan pada "+scheduled.schedule_status+" tidak dibuat sebagai absensi harian; proses melalui kandidat lembur fingerprint untuk pemeriksaan HRD.");
             continue;
           }
           // Define a shift work window first; include next-calendar-day scans for overnight Shift 2.
