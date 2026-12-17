@@ -189,8 +189,7 @@ export function PayrollManagement() {
 
   const [previewDepartmentFilter,setPreviewDepartmentFilter]=useState("ALL");
   const [previewPositionFilter,setPreviewPositionFilter]=useState("ALL");
-  const [previewSearch,setPreviewSearch]=useState("");
-  const [previewMainTab,setPreviewMainTab]=useState<"summary"|"audit"|"variance">("summary");
+  const [previewSearch,setPreviewSearch]=useState("");  const [previewMainTab,setPreviewMainTab]=useState<"summary"|"audit"|"variance">("summary");
   const [previewOpen,setPreviewOpen]=useState(false);
   const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{code:string;name:string;type:string;method:string;amount:number;note:string}>;offDays:number;scheduledDays:number;unpaidAbsenceDays:number;presentDays:number;lateMinutes:number;payableDays:number;unresolvedDays:number;paidSkdDays:number;workAccidentDays:number;unpaidSkdDays:number;basePay:number|null;fixedEarnings:number;fixedDeductions:number;overtimeMinutes:number;overtimeAmount:number;overtimeStatus:"KNOWN"|"PENDING";bpjsAmount:number;bpjsStatus:"KNOWN"|"PENDING";previousNet:number|null;netDelta:number|null;grossKnown:number|null;deductionKnown:number;netKnown:number|null;issues:string[];blockers:string[]}>>([]);
   const [previewPolicySet,setPreviewPolicySet]=useState<EffectivePolicySet|null>(null);
