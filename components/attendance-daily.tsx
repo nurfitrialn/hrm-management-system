@@ -492,13 +492,14 @@ export function AttendanceDaily(){
       if(inserts.length){const {error:e}=await db.from("attendance_records").insert(inserts);if(e)throw e;}
       for(const d of updates){
         const old=existingMap.get(d.employee_id+"|"+d.attendance_date)!;
-        const {error:e}=await db.from("attendance_records").update({
+        const {data:updated,error:e}=await db.from("attendance_records").update({
           work_schedule_id:d.work_schedule_id,
           check_in:d.check_in,check_out:d.check_out,status:d.status,
           late_minutes:d.late_minutes,effective_work_minutes:d.effective_work_minutes,
           notes:d.notes,updated_at:new Date().toISOString()
-        }).eq("id",old.id).eq("verification_status","UNVERIFIED");
+        }).eq("id",old.id).eq("verification_status","UNVERIFIED").select("id");
         if(e)throw e;
+        if(!updated?.length)throw new Error("Draft absensi "+d.npk+" tanggal "+d.attendance_date+" tidak diperbarui karena statusnya berubah atau sudah diverifikasi. Muat ulang data sebelum mencoba lagi.");
       }
       setGenerationSummary("Draft absensi rentang tanggal disimpan. "+inserts.length+" baru, "+updates.length+" diperbarui, "+protectedCount+" terverifikasi/dikunci tidak diubah.");
       setDraftLogs([]);setDraftRange(null);await load();
