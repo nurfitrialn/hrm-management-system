@@ -587,7 +587,6 @@ export function PayrollManagement() {
          if(duplicateAttendanceDays>0)issues.push(duplicateAttendanceDays+" tanggal memiliki lebih dari satu absensi terverifikasi; payroll harus direkonsiliasi.");
          if(overlappingRoleAllowanceCount>0)issues.push(overlappingRoleAllowanceCount+" riwayat Tunjangan Jabatan lama bertumpang tindih. Sistem hanya menggunakan satu record terbaru; riwayat lama tidak dihapus.");
          if(roleAllowanceAmbiguous)issues.push("Ada lebih dari satu record Tunjangan Jabatan dengan tanggal efektif terbaru yang sama. Nominal tidak dijumlahkan; HRD harus memeriksa record sumber sebelum payroll dilanjutkan.");
-        const issues:string[]=[];
         if(overlappingRoleAllowanceCount>0)issues.push(overlappingRoleAllowanceCount+" riwayat Tunjangan Jabatan lama bertumpang tindih. Sistem hanya menggunakan satu record terbaru; riwayat lama tidak dihapus.");
         if(roleAllowanceAmbiguous)issues.push("Ada lebih dari satu record Tunjangan Jabatan dengan tanggal efektif terbaru yang sama. Nominal tidak dijumlahkan; HRD harus memeriksa record sumber sebelum payroll dilanjutkan.");
         const absencePolicy=absenceVersion.absence_policy||{};
@@ -710,9 +709,6 @@ export function PayrollManagement() {
         if(manualDeductionRows.length)issues.push(manualDeductionRows.length+" catatan potongan manual termasuk dalam komponen potongan tetap.");
         if(items.some(x=>["TUNJ_TRANSPORT","TUNJ_MAKAN"].includes(x.code))&&comp?.pay_type==="DAILY")issues.push("Tunjangan transport/makan harian tersimpan sebagai nominal tetap. Basis hari hadir/ketentuan jarak belum tersedia pada catatan komponen; HRD perlu memvalidasi sebelum payroll final.");
         const previousPayroll=previousPayrollByEmployee.get(employee.id);
-        const currentNet=payrollHold?null:netKnown;
-        const blockers:string[]=[];
-        if(roleAllowanceAmbiguous)blockers.push("Record Tunjangan Jabatan pada tanggal efektif terbaru tidak unik; periksa ID record sumber.");
          const blockers:string[]=[];
          if(attendanceScheduleIssues.length)blockers.push(attendanceScheduleIssues.length+" absensi terverifikasi tidak memiliki relasi jadwal kerja yang valid.");
          if(duplicateAttendanceDays>0)blockers.push(duplicateAttendanceDays+" tanggal memiliki lebih dari satu absensi terverifikasi.");
@@ -730,6 +726,11 @@ export function PayrollManagement() {
          if(approvedLeave.length&&!isPkwtt)blockers.push("Perlakuan cuti berbayar non-PKWTT belum dikonfirmasi.");
          if(overtimeStatus==="PENDING")blockers.push("Perhitungan lembur belum tervalidasi.");
          if(bpjsStatus==="PENDING")blockers.push("Perhitungan BPJS belum tervalidasi.");
+         if(unresolvedPercentage)blockers.push("Ada komponen persentase tanpa dasar perhitungan tervalidasi.");
+         if(items.some(x=>["TUNJ_TRANSPORT","TUNJ_MAKAN"].includes(x.code))&&comp?.pay_type==="DAILY")blockers.push("Formula transport/makan harian belum diterapkan pada basis kehadiran/jarak.");
+         if(monthlyPartial&&prorataDays<=0)blockers.push("Dasar prorata periode parsial tidak tersedia.");
+         if(monthlyPartial&&activeCalendarDays>prorataDays)blockers.push("Hari kalender efektif melebihi dasar prorata 22/25.");
+         if(grossKnown===null||currentNet===null)blockers.push("Bruto atau netto belum dapat dihitung.");
          if(unresolvedPercentage)blockers.push("Ada komponen persentase tanpa dasar perhitungan tervalidasi.");
          if(items.some(x=>["TUNJ_TRANSPORT","TUNJ_MAKAN"].includes(x.code))&&comp?.pay_type==="DAILY")blockers.push("Formula transport/makan harian belum diterapkan pada basis kehadiran/jarak.");
          if(monthlyPartial&&prorataDays<=0)blockers.push("Dasar prorata periode parsial tidak tersedia.");
