@@ -381,9 +381,12 @@ export function AttendanceDaily(){
           const saturdayEnd=(saturdayShortShift?localStamp(workDate,13,0):saturdayShift2?localStamp(workDate,21,0):null);
           const scheduledWindowEnd=saturdayEnd||(shift2?shift2End:localStamp(workDate,scheduledEnd[0],scheduledEnd[1]));
           // Saturday S1/NS6 ends at 13:00 and S2 ends at 21:00.
-          // Allow later checkout scans to be paired so overtime can be detected.
+          // Allow up to four hours after the scheduled end for late checkout/overtime scans.
+          // Overnight shifts keep their existing next-day collection boundary to avoid
+          // absorbing the following day's morning attendance into the previous shift.
           const saturdayOvertimeShift=isSaturday&&["S1","S2","NS6"].includes(shift);
-          const windowEnd=new Date(scheduledWindowEnd.getTime()+((fixedMorning||saturdayOvertimeShift)?240*60000:0));
+          const allowPostShiftScans=!shift2||fixedMorning||saturdayOvertimeShift;
+          const windowEnd=new Date(scheduledWindowEnd.getTime()+(allowPostShiftScans?240*60000:0));
           if((shift2&&entry<localStamp(workDate,14,0))||(!shift2&&!fixedMorning&&entry>=localStamp(workDate,14,0))){
             issues.push(emp.full_name+" ("+workDate+"): waktu scan tidak sesuai shift "+shift+" pada jadwal; periksa HRD.");
             continue;
