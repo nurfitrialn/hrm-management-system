@@ -126,21 +126,22 @@ export function AttendanceDaily(){
     if(manualPlacementFilter!=="ALL"&&normalizePlacement(placement)!==normalizePlacement(manualPlacementFilter)){setError("Penempatan karyawan tidak sesuai filter yang dipilih.");return;}
     if(manualDepartmentFilter!=="ALL"&&employee.department_id!==manualDepartmentFilter){setError("Departemen karyawan tidak sesuai filter yang dipilih.");return;}
     if(manualPositionFilter!=="ALL"&&employee.position_id!==manualPositionFilter){setError("Jabatan karyawan tidak sesuai filter yang dipilih.");return;}
-    if(!manualDate||new Date(manualDate+"T00:00:00").getDay()===0){setError("Tanggal absensi harus Senin–Sabtu.");return;}
+    const isPlantOne=normalizePlacement(placement).includes("plant 1");
+    if(!manualDate){setError("Tanggal absensi wajib diisi.");return;}
+    if(isPlantOne&&new Date(manualDate+"T00:00:00").getDay()===0){setError("Absensi manual Plant 1 hanya dapat diinput Senin–Sabtu.");return;}
     if(manualOut<=manualIn){setError("Jam pulang harus setelah jam masuk.");return;}
     setSaving(true);
     try{
       const db=createClient();
       const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
       const [{data:schedule,error:scheduleError},{data:existing,error:existingError}]=await Promise.all([
-        db.from("work_schedules").select("id,schedule_status,shifts:shifts(shift_code,break_minutes,is_overnight)").eq("employee_id",manualEmployeeId).eq("work_date",manualDate).maybeSingle(),
+        db.from("work_schedules").select("id,schedule_status,shifts:shifts(shift_code,break_minutes,is_overnight,start_time,end_time)").eq("employee_id",manualEmployeeId).eq("work_date",manualDate).maybeSingle(),
         db.from("attendance_records").select("id,verification_status").eq("employee_id",manualEmployeeId).eq("attendance_date",manualDate).maybeSingle()
       ]);
       if(scheduleError)throw scheduleError;if(existingError)throw existingError;
       const shift=Array.isArray((schedule as any)?.shifts)?(schedule as any).shifts[0]:(schedule as any)?.shifts;
       if(!schedule?.id||schedule.schedule_status!=="SCHEDULED")throw new Error("Jadwal kerja karyawan untuk tanggal ini belum dibentuk. Terapkan jadwal terlebih dahulu.");
       if(existing)throw new Error("Absensi pada tanggal ini sudah tercatat. Gunakan koreksi absensi untuk memperbaruinya.");
-      const isPlantOne=normalizePlacement(placement).includes("plant 1");
       if(isPlantOne&&shift?.shift_code!=="PLANT1")throw new Error("Jadwal Plant 1 belum sesuai. Terapkan jadwal Plant 1 terlebih dahulu.");
       if(!isPlantOne&&!shift?.shift_code)throw new Error("Jadwal/shift karyawan belum memiliki kode shift yang valid.");
       const start=new Date(manualDate+"T"+manualIn+":00");
@@ -150,7 +151,7 @@ export function AttendanceDaily(){
       const elapsed=Math.max(0,Math.floor((end.getTime()-start.getTime())/60000));
       const breakMinutes=isPlantOne?60:Number(shift?.break_minutes??50);
       const effective=Math.max(0,elapsed-breakMinutes);
-      const scheduledStart=String((schedule as any)?.shifts?.start_time||"08:00").slice(0,5);
+      const scheduledStart=String(shift?.start_time||"08:00").slice(0,5);
       const standardStart=isPlantOne?"08:00":scheduledStart;
       const late=Math.max(0,Math.floor((start.getTime()-new Date(manualDate+"T"+standardStart+":00").getTime())/60000));
       const status:AttendanceStatus=late>0?"LATE":"PRESENT";
