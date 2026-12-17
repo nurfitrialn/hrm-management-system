@@ -171,7 +171,7 @@ begin
 
   for v_row in select value from jsonb_array_elements(p_details) loop
     if coalesce((v_row->>'ready')::boolean,false) is not true then raise exception 'Ada rincian karyawan yang belum siap diproses.'; end if;
-    if (v_row->>'total_earnings')::numeric<0 or (v_row->>'total_deductions')::numeric<0 or (v_row->>'net_pay')::numeric<0 then raise exception 'Nilai bruto, potongan, dan netto tidak boleh negatif.'; end if;
+    if p_run_type='NORMAL' and ((v_row->>'total_earnings')::numeric<0 or (v_row->>'total_deductions')::numeric<0 or (v_row->>'net_pay')::numeric<0) then raise exception 'Nilai bruto, potongan, dan netto payroll normal tidak boleh negatif.'; end if;
     insert into public.payroll_details(
       payroll_run_id,employee_id,employee_name_snapshot,employee_npk_snapshot,
       department_snapshot,position_snapshot,pay_type_snapshot,daily_rate_snapshot,
