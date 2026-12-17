@@ -562,14 +562,14 @@ export function PayrollManagement() {
     const db=createClient();
     const insertedIds:string[]=[];
     const changedIntervals:Array<{id:string;oldEnd:string|null}>=[];
+    const recordsByEmployee=new Map<string,Compensation[]>();
+    compensations.forEach(item=>recordsByEmployee.set(item.employee_id,[...(recordsByEmployee.get(item.employee_id)||[]),{...item}]));
     try{
       const sorted=[...valid].sort((a,b)=>(a.employeeId||"").localeCompare(b.employeeId||"")||a.effectiveFrom.localeCompare(b.effectiveFrom));
       for(const row of sorted){
         const employee=employees.find(e=>e.id===row.employeeId);
         if(!employee)throw new Error("Karyawan "+row.npk+" tidak lagi tersedia sebagai karyawan aktif.");
-        const records=compensations.filter(item=>item.employee_id===employee.id).concat(
-          sorted.filter(other=>other.employeeId===employee.id&&insertedIds.length>0&&false).map(()=>({} as Compensation))
-        ).sort((a,b)=>a.effective_from.localeCompare(b.effective_from));
+        const records=recordsByEmployee.get(employee.id)||[];
         const previous=records.filter(item=>item.effective_from<row.effectiveFrom).pop();
         const next=records.find(item=>item.effective_from>row.effectiveFrom);
         const newEnd=next?shiftISODate(next.effective_from,-1):null;
@@ -583,11 +583,14 @@ export function PayrollManagement() {
         insertedIds.push(inserted.id);
         if(previous){
           changedIntervals.push({id:previous.id,oldEnd:previous.effective_to});
-          const {error:updateError}=await db.from("employee_compensation").update({effective_to:shiftISODate(row.effectiveFrom,-1)}).eq("id",previous.id);
+          const closedEnd=shiftISODate(row.effectiveFrom,-1);
+          const {error:updateError}=await db.from("employee_compensation").update({effective_to:closedEnd}).eq("id",previous.id);
           if(updateError)throw new Error(employee.npk+": gagal menutup periode kompensasi sebelumnya: "+updateError.message);
+          previous.effective_to=closedEnd;
         }
-        // Include the newly inserted row so multiple effective dates for one employee in the same workbook remain chronological.
-        compensations.push({id:inserted.id,employee_id:employee.id,pay_type:row.payType,daily_rate:row.payType==="DAILY"?row.amount:null,monthly_salary:row.payType==="MONTHLY"?row.amount:null,monthly_prorata_days:row.payType==="MONTHLY"?row.prorataDays:null,effective_from:row.effectiveFrom,effective_to:newEnd});
+        // Keep a local chronological copy; React state is refreshed once the entire import succeeds.
+        records.push({id:inserted.id,employee_id:employee.id,pay_type:row.payType,daily_rate:row.payType==="DAILY"?row.amount:null,monthly_salary:row.payType==="MONTHLY"?row.amount:null,monthly_prorata_days:row.payType==="MONTHLY"?row.prorataDays:null,effective_from:row.effectiveFrom,effective_to:newEnd});
+        recordsByEmployee.set(employee.id,records);
       }
       setNotice(sorted.length+" catatan kompensasi berhasil diimpor dan rentang riwayat diperbarui.");
       setCompImportOpen(false);setCompPreview([]);await load();
