@@ -285,12 +285,33 @@ export function AttendanceDaily(){
             return;
           }
         }else{
-          // Import already stores the HRD-confirmed NPK snapshot on each accepted raw log.
-          // Use it for historical logs when no effective-dated device mapping exists.
-          const importedEmployee=log.npk?Array.from(empMap.values()).find((e:any)=>e.npk===log.npk):undefined;
-          if(importedEmployee)employeeId=importedEmployee.id;
-          else{
-            mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): belum memiliki pemetaan aktif dan NPK hasil import tidak cocok dengan master karyawan; log ditahan untuk HRD.");
+          // A post-midnight Shift 2 scan may belong to the previous work date.
+          // Reuse the prior mapping only when there is a prior-day Shift 2 IN
+          // from the same device and the imported employee agrees with that mapping.
+          const priorDate=new Date(stamp);
+          priorDate.setDate(priorDate.getDate()-1);
+          const priorKey=dateKey(priorDate);
+          const previousDayCandidates=mappings.filter(m=>
+            m.device_user_id.trim()===deviceId&&
+            m.effective_from<=priorKey&&
+            (!m.effective_to||m.effective_to>=priorKey)
+          );
+          if(previousDayCandidates.length===1){
+            const priorEmployee=previousDayCandidates[0].employee_id;
+            const importedEmployee=log.npk?Array.from(empMap.values()).find((e:any)=>e.npk===log.npk):undefined;
+            const hasPreviousShiftEntry=raw.some(candidate=>{
+              if(candidate.id===log.id||candidate.device_user_id!==deviceId||!candidate.scan_at)return false;
+              const candidateStamp=new Date(candidate.scan_at);
+              return !Number.isNaN(candidateStamp.getTime())&&dateKey(candidateStamp)===priorKey&&
+                candidateStamp>=localStamp(priorKey,14,0)&&
+                scanDirection(candidate.raw_payload||{})==="IN";
+            });
+            if(hasPreviousShiftEntry&&(!importedEmployee||importedEmployee.id===priorEmployee)){
+              employeeId=priorEmployee;
+            }
+          }
+          if(!employeeId){
+            mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): belum memiliki pemetaan aktif untuk tanggal scan; log ditahan untuk HRD.");
             return;
           }
         }
