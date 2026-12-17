@@ -7,7 +7,7 @@ import { Clock3, RefreshCw, CheckCircle2, XCircle, AlertCircle, Eye, Plus, Searc
 type Status = "SUBMITTED" | "APPROVED" | "REJECTED" | "PAID";
 type OrgRelation = {name:string} | {name:string}[] | null;
 function relationName(value:OrgRelation){return Array.isArray(value)?value[0]?.name||"—":value?.name||"—";}
-type Employee = { id: string; npk: string; full_name: string; placement?: string | null; departments?: {name:string}|null; positions?: {name:string}|null };
+type Employee = { id: string; npk: string; full_name: string; placement?: string | null; departments?: OrgRelation; positions?: OrgRelation };
 type Overtime = {
   id: string; employee_id: string; work_date: string; start_at: string; end_at: string;
   approved_minutes: number; status: Status; approved_by: string | null; approved_at: string | null; notes: string | null; source_attendance_id?: string | null; source_type?: string; source_work_schedule_id?: string | null; source_fingerprint_in_log_id?: string | null; source_fingerprint_out_log_id?: string | null;
