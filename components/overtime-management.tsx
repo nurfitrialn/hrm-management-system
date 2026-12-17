@@ -136,8 +136,9 @@ export function OvertimeManagement() {
   const filtered = useMemo(() => rows.filter(r => {
     const q = search.trim().toLowerCase();
     const matchesText = !q || [r.employee?.npk || "", r.employee?.full_name || "", r.notes || ""].some(v => v.toLowerCase().includes(q));
-    return matchesText && (filter === "ALL" || r.status === filter);
-  }), [rows, search, filter]);
+    const kind = r.source_type === "HOLIDAY_FINGERPRINT" ? (r.source_schedule_status === "DAY_OFF" ? "DAY_OFF" : "HOLIDAY") : "ORDINARY";
+    return matchesText && (filter === "ALL" || r.status === filter) && (recordTypeFilter === "ALL" || kind === recordTypeFilter);
+  }), [rows, search, filter, recordTypeFilter]);
 
   const candidateDuration=(row:AttendanceCandidate)=>overtimeNetMinutes(row);
   async function submitCandidate(row:AttendanceCandidate){
@@ -284,6 +285,7 @@ export function OvertimeManagement() {
     </section>
     </>}
     {activeTab==="candidates"&&<section className="space-y-4">
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex flex-col gap-3 md:flex-row"><div className="relative min-w-0 flex-1"><Search size={16} className="absolute left-3 top-3 text-slate-400"/><input value={candidateSearch} onChange={e=>setCandidateSearch(e.target.value)} placeholder="Cari NPK, nama, departemen, jabatan, atau Plant..." className={input+" pl-9"}/></div><p className="self-center text-xs text-slate-500">{filteredHolidayCandidates.length} dari {holidayCandidates.length} kandidat</p></div></section>
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="font-semibold text-slate-900">Deteksi Potensi Lembur dari Fingerprint</h2>
         <p className="mt-1 text-xs text-slate-500">Kandidat hari libur dibaca langsung dari attendance_raw_logs dan work_schedules, tanpa membuat attendance_records. Scan tidak lengkap memerlukan pemeriksaan HRD.</p>
