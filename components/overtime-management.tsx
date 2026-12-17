@@ -8,7 +8,7 @@ type Status = "SUBMITTED" | "APPROVED" | "REJECTED" | "PAID";
 type Employee = { id: string; npk: string; full_name: string };
 type Overtime = {
   id: string; employee_id: string; work_date: string; start_at: string; end_at: string;
-  approved_minutes: number; status: Status; approved_by: string | null; approved_at: string | null; notes: string | null; source_attendance_id?: string | null;
+  approved_minutes: number; status: Status; approved_by: string | null; approved_at: string | null; notes: string | null; source_attendance_id?: string | null; source_type?: string; source_work_schedule_id?: string | null; source_fingerprint_in_log_id?: string | null; source_fingerprint_out_log_id?: string | null;
   employee?: { npk: string; full_name: string } | null;
 };
 type Filter = "ALL" | Status;
