@@ -6,7 +6,7 @@ import { Wallet, RefreshCw, Plus, AlertCircle, CheckCircle2, CalendarDays, Setti
 
 type PeriodStatus = "OPEN" | "PROCESSING" | "REVIEWED" | "APPROVED" | "PAID" | "CLOSED";
 type Period = { id: string; period_code: string; period_label: string; start_date: string; end_date: string; payment_date: string; status: PeriodStatus; created_at: string };
-type Employee = { id: string; npk: string; full_name: string; placement?: string|null; employment_type: string | null; positions?: {name:string}|{name:string}[]|null };
+type Employee = { id: string; npk: string; full_name: string; placement?: string|null; employment_type: string | null; departments?: {name:string}|{name:string}[]|null; positions?: {name:string}|{name:string}[]|null };
 type Compensation = { id: string; employee_id: string; pay_type: "DAILY" | "MONTHLY"; daily_rate: number | null; monthly_salary: number | null; monthly_prorata_days: 20 | 25 | null; effective_from: string; effective_to: string | null };
 type Component = { id: string; code: string; name: string; component_type: "EARNING" | "DEDUCTION"; calculation_method: string; is_taxable: boolean; is_active: boolean };
 type EmployeeComponent = { id: string; employee_id: string; salary_component_id: string; amount: number; effective_from: string; effective_to: string | null };
@@ -110,6 +110,7 @@ export function PayrollManagement() {
 
   const [loading,setLoading]=useState(true);
   const [authorized,setAuthorized]=useState<boolean|null>(null);
+  const [currentRole,setCurrentRole]=useState<"SUPER_ADMIN"|"HRD"|null>(null);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -187,6 +188,10 @@ export function PayrollManagement() {
   const [previewLoading,setPreviewLoading]=useState(false);
   const [previousPayrollPeriodLabel,setPreviousPayrollPeriodLabel]=useState<string|null>(null);
   const [previousBaselineWarning,setPreviousBaselineWarning]=useState("");
+  const [previewReady,setPreviewReady]=useState(false);
+  const [currentPayrollRun,setCurrentPayrollRun]=useState<any|null>(null);
+  const [runApprovals,setRunApprovals]=useState<any[]>([]);
+  const [paymentReference,setPaymentReference]=useState("");
   const [activeTab,setActiveTab]=useState<"settings"|"compensation"|"transport"|"meal"|"bpjs"|"deductions"|"preview"|"raises">("settings");
 
 
@@ -202,10 +207,10 @@ export function PayrollManagement() {
       const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();
       if(pError)throw pError;
       if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role)){setAuthorized(false);throw new Error("Akun belum mendapat persetujuan akses HRM. Hubungi Super Admin.");}
-      setAuthorized(true);
+      setAuthorized(true);setCurrentRole(profile.role as "SUPER_ADMIN"|"HRD");
       const [pp,ee,cc,ss,es,sh,mr]=await Promise.all([
         db.from("payroll_periods").select("id,period_code,period_label,start_date,end_date,payment_date,status,created_at").order("start_date",{ascending:false}).limit(100),
-        db.from("employees").select("id,npk,full_name,placement,employment_type,positions(name)").eq("employment_status","ACTIVE").order("full_name"),
+        db.from("employees").select("id,npk,full_name,placement,employment_type,departments(name),positions(name)").eq("employment_status","ACTIVE").order("full_name"),
         db.from("employee_compensation").select("id,employee_id,pay_type,daily_rate,monthly_salary,monthly_prorata_days,effective_from,effective_to").order("effective_from",{ascending:false}),
         db.from("salary_components").select("id,code,name,component_type,calculation_method,is_taxable,is_active").order("name"),
         db.from("employee_salary_components").select("id,employee_id,salary_component_id,amount,effective_from,effective_to").order("effective_from",{ascending:false}),
