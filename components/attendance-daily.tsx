@@ -397,16 +397,27 @@ export function AttendanceDaily(){
           const entryCandidates=shift2?shift2Candidates:shift1Candidates;
           if(!entryCandidates.length){
             const checkoutScans=shiftScans.filter(scan=>scan.direction==="OUT");
-            if(checkoutScans.length){
-              const checkout=checkoutScans[checkoutScans.length-1].stamp;
+            // Some Solution exports omit the direction/status field entirely. If
+            // exactly one physical scan exists in the scheduled window and no
+            // valid IN exists, retain it as a checkout-only record for HRD review
+            // instead of silently dropping the raw fingerprint.
+            const singleUndirectedScan=shiftScans.length===1&&shiftScans[0].direction==="UNKNOWN"
+              ?shiftScans[0]:null;
+            const checkout=checkoutScans.length
+              ?checkoutScans[checkoutScans.length-1].stamp
+              :singleUndirectedScan?.stamp||null;
+            if(checkout){
               preview.push({
                 employee_id:emp.id,work_schedule_id:scheduled.id,npk:emp.npk,name:emp.full_name,attendance_date:workDate,
-                check_in:null,check_out:checkout.toISOString(),status:"MISSING_IN",notes:"Scan keluar ditemukan tanpa scan masuk yang valid. Perlu pemeriksaan dan koreksi HRD.",
+                check_in:null,check_out:checkout.toISOString(),status:"MISSING_IN",
+                notes:singleUndirectedScan
+                  ?"Satu scan ditemukan tanpa arah IN/OUT dan tanpa scan masuk yang valid. Ditampilkan sebagai kandidat jam pulang; wajib diperiksa HRD."
+                  :"Scan keluar ditemukan tanpa scan masuk yang valid. Perlu pemeriksaan dan koreksi HRD.",
                 logs:shiftScans.length,late_minutes:0,effective_work_minutes:0,shift,review:true
               });
               continue;
             }
-            if(unknownScans.length)issues.push(emp.full_name+" ("+workDate+"): keterangan scan tidak dikenali; tidak dibuat otomatis.");
+            if(unknownScans.length)issues.push(emp.full_name+" ("+workDate+"): keterangan scan tidak dikenali; lebih dari satu scan tanpa arah dan tanpa scan masuk valid, perlu pemeriksaan HRD.");
             continue;
           }
           const entry=entryCandidates[0].stamp;
