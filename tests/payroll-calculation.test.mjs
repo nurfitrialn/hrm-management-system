@@ -60,7 +60,7 @@ test("daily transport returns pending when daily rate or verified day count is i
 });
 test("monthly transport retains configured 22-day prorata independently from daily transport",()=>{
   const daily=calculateDailyTransport(15000,24);
-  const monthly=calculateMonthlyProrata(330000,22,24);
+  const monthly=calculateMonthlyProrata(330000,22,18);
   assert.equal(daily.amount,360000);
-  assert.equal(monthly.amount,360000);
+  assert.equal(monthly.amount,270000);
 });
