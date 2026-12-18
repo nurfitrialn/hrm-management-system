@@ -1407,7 +1407,9 @@ export function PayrollManagement() {
       const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
       const {data:contractRows,error:contractError}=await db.from("employee_contracts").select("id,employee_id,contract_type,start_date,end_date,status").in("employee_id",bpjsBulkSelected).eq("contract_type","PKWTT").eq("status","ACTIVE").lte("start_date",bpjsBulkEffectiveFrom).or("end_date.is.null,end_date.gte."+bpjsBulkEffectiveFrom).limit(20000);
       if(contractError)throw contractError;
-      const validIds=new Set((contractRows||[]).map((row:any)=>row.employee_id));
+      const contractCountByEmployee=new Map<string,number>();
+      for(const row of (contractRows||[]) as any[])contractCountByEmployee.set(row.employee_id,(contractCountByEmployee.get(row.employee_id)||0)+1);
+      const validIds=new Set([...contractCountByEmployee.entries()].filter(([,count])=>count===1).map(([id])=>id));
       const rejected=bpjsBulkSelected.filter(id=>!validIds.has(id));
       const details:string[]=[];
       let created=0,updated=0,skipped=rejected.length,failed=0;
