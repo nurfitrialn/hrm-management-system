@@ -32,6 +32,10 @@ begin
     raise exception 'Jenis kontrak tidak valid.';
   end if;
 
+  if p_contract_type = 'PKWTT' and p_end_date is not null then
+    raise exception 'Kontrak PKWTT tidak boleh memiliki tanggal akhir kecuali kebijakan atau dokumen legal mengharuskannya.';
+  end if;
+
   if p_end_date is not null and p_end_date < p_start_date then
     raise exception 'Tanggal akhir kontrak tidak boleh sebelum tanggal mulai.';
   end if;
