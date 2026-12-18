@@ -30,6 +30,8 @@ jobs:
           node-version: 20
       - name: Install dependencies
         run: npm install
+      - name: Run payroll calculation tests
+        run: npm test
       - name: Validate TypeScript
         run: npx tsc --noEmit
       - name: Build static site once
