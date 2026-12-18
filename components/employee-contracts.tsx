@@ -258,19 +258,18 @@ export function EmployeeContracts(){
     contractId=renewed;
    }else{
     // First contract record must not call a renewal RPC.
-    const {data:created,error:createError}=await db.from("employee_contracts").insert({
-      employee_id:draft.employee_id,
-      contract_number:draft.contract_number.trim()||null,
-      contract_type:draft.contract_type,
-      start_date:draft.start_date,
-      end_date:draft.end_date||null,
-      notes:draft.notes.trim()||null,
-      project:draft.project.trim()||null,
-      status:"ACTIVE",
-      created_by:user.id
-    }).select("id").single();
+    const {data:created,error:createError}=await db.rpc("create_initial_employee_contract",{
+      p_employee_id:draft.employee_id,
+      p_contract_number:draft.contract_number.trim()||null,
+      p_contract_type:draft.contract_type,
+      p_start_date:draft.start_date,
+      p_end_date:draft.end_date||null,
+      p_notes:draft.notes.trim()||null,
+      p_project:draft.project.trim()||null,
+      p_document_path:uploadedPath
+    });
     if(createError)throw createError;
-    contractId=created?.id||null;
+    contractId=created||null;
    }
    if(!contractId)throw new Error("Penyimpanan tidak mengembalikan ID kontrak. Periksa histori kontrak sebelum mencoba ulang.");
    if(uploadedPath){
