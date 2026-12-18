@@ -518,7 +518,7 @@ export function PayrollManagement() {
           const component=components.find(c=>c.id===x.salary_component_id);
           return {code:component?.code||"",name:component?.name||"Komponen tidak dikenal",type:component?.component_type||"UNKNOWN",method:component?.calculation_method||"FIXED",amount:Number(x.amount||0),note:component?.calculation_method==="PERCENTAGE"?"Persentase; dasar hitung harus tersedia":"Nominal tersimpan"};
         });
-        const fixedEarnings=items.filter(x=>x.type==="EARNING"&&x.method==="FIXED"&&!x.name.toLowerCase().includes("tunjangan jabatan")).reduce((sum,x)=>sum+x.amount,0);
+        const fixedEarnings=items.filter(x=>x.type==="EARNING"&&x.method==="FIXED"&&!["TUNJ_JABATAN","TUNJ_TRANSPORT"].includes(x.code)).reduce((sum,x)=>sum+x.amount,0);
         // Manual deductions are already included in employee_salary_components above.
         // Do not add them again to avoid double counting in payroll preview.
         const manualDeductionRows=otherDeductions.filter(x=>x.employee_id===employee.id&&x.effective_from<=currentPeriod.end_date&&(!x.effective_to||x.effective_to>=currentPeriod.start_date));
@@ -590,7 +590,8 @@ export function PayrollManagement() {
         if(overlappingRoleAllowanceCount>0)issues.push(overlappingRoleAllowanceCount+" riwayat Tunjangan Jabatan lama bertumpang tindih. Sistem hanya menggunakan satu record terbaru; riwayat lama tidak dihapus.");
         if(roleAllowanceAmbiguous)issues.push("Ada lebih dari satu record Tunjangan Jabatan dengan tanggal efektif terbaru yang sama. Nominal tidak dijumlahkan; HRD harus memeriksa record sumber sebelum payroll dilanjutkan.");
         const absencePolicy=absenceVersion.absence_policy||{};
-        const approvedPaidLeaveDays=approvedLeave.reduce((n,x)=>n+Number(x.requested_days||0),0);
+        const approvedPaidLeaveDates=new Set<string>(Array.from(approvedLeaveDates).filter(date=>approvedLeave.some(leave=>leave.is_paid&&leave.start_date<=date&&leave.end_date>=date)));
+        const approvedPaidLeaveDays=approvedPaidLeaveDates.size;
         const employeeEmployment=(employee as any).employment_status||(employee as any).employment_type||"";
         const isPkwtt=["PKWTT","PERMANENT","TETAP"].includes(String(employeeEmployment).toUpperCase());
         if(approvedLeave.length&&isPkwtt&&effectivePolicy.pkwtt_paid_leave){
@@ -633,7 +634,7 @@ export function PayrollManagement() {
         const unpaidLeaveDays=unpaidLeaveRows.reduce((n,x)=>n+Number(x.requested_days||0),0);
         const unpaidAbsenceDates=new Set<string>([...unpaidAlphaDates,...unpaidPermissionDates,...Array.from(plantOneUnpaidAbsenceDates)]);
         const unpaidAbsenceDays=unpaidAbsenceDates.size;
-        const approvedLeaveDays=approvedLeaveRows.reduce((n,x)=>n+Number(x.requested_days||0),0);
+        const approvedLeaveDays=approvedLeaveDates.size;
         
         const payrollHold=false;
         const unresolvedPayableDates=new Set<string>(unresolvedScheduleDates);
@@ -703,7 +704,7 @@ export function PayrollManagement() {
           if(transportDistance===null||!tier){transportAmount=null;transportStatus="PENDING";transportDetail="Jarak perjalanan karyawan belum tersedia atau tidak masuk tier kebijakan.";}
           else if(unresolvedScheduleDates.length){transportAmount=null;transportStatus="PENDING";transportDetail=unresolvedScheduleDates.length+" hari kerja belum terverifikasi; jumlah hari transport harian belum final.";}
           else{
-            const eligibleDays=Math.max(0,presentDays-(transportPolicy.exclude_work_accident===true?workAccidentDays:0));
+            const eligibleDays=Math.max(0,presentDays-(transportPolicy.exclude_work_accident===true?Array.from(verifiedAccidentDates).filter(date=>verifiedPresentDates.has(date)).length:0));
             transportAmount=eligibleDays*Number(tier.daily_amount||0);
             transportStatus="KNOWN";
             transportDetail="Transport harian: "+eligibleDays+" hari eligible × tarif jarak "+transportDistance+" km.";
