@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 
 type Employee = {
-  id: string; npk: string; full_name: string; email: string | null; phone: string | null; placement: string | null; birth_place:string|null; birth_date:string|null; address:string|null; kelurahan:string|null; kecamatan:string|null; kabupaten_kota:string|null; provinsi:string|null; nik:string|null;
+  id: string; npk: string; full_name: string; email: string | null; phone: string | null; placement: string | null; transport_distance_km:number|null; birth_place:string|null; birth_date:string|null; address:string|null; kelurahan:string|null; kecamatan:string|null; kabupaten_kota:string|null; provinsi:string|null; nik:string|null;
   department_id: string | null; position_id: string | null; employment_type: string | null;
   employment_status: "ACTIVE"|"INACTIVE"|"RESIGNED"|"CONTRACT_ENDED";
   join_date: string; end_date: string | null;
@@ -18,11 +18,11 @@ type Lookup = { id: string; name: string };
 type PositionLookup=Lookup & { employee_group?:string; workdays_per_week?:number; effective_minutes_per_day?:number; saturday_effective_minutes?:number; break_minutes?:number; default_employment_type?:"DAILY"|"MONTHLY" };
 type ImportRow={skipExisting?:boolean;line:number;npk:string;full_name:string;email:string;phone:string;department:string;position:string;placement:string;birth_place:string;birth_date:string;nik:string;address:string;kelurahan:string;kecamatan:string;kabupaten_kota:string;provinsi:string;employment_type:string;employment_status:Employee["employment_status"];join_date:string;department_id:string|null;position_id:string|null;issue:string};
 type Draft = {
-  npk:string; full_name:string; email:string; phone:string; placement:string; birth_place:string; birth_date:string; address:string; kelurahan:string; kecamatan:string; kabupaten_kota:string; provinsi:string; nik:string; department_id:string;
+  npk:string; full_name:string; email:string; phone:string; placement:string; transport_distance_km:string; birth_place:string; birth_date:string; address:string; kelurahan:string; kecamatan:string; kabupaten_kota:string; provinsi:string; nik:string; department_id:string;
   position_id:string; employment_type:string; employment_status:Employee["employment_status"];
   join_date:string; end_date:string;
 };
-const emptyDraft=():Draft=>({npk:"",full_name:"",email:"",phone:"",placement:"",birth_place:"",birth_date:"",address:"",kelurahan:"",kecamatan:"",kabupaten_kota:"",provinsi:"",nik:"",department_id:"",position_id:"",employment_type:"DAILY",employment_status:"ACTIVE",join_date:new Date().toISOString().slice(0,10),end_date:""});
+const emptyDraft=():Draft=>({npk:"",full_name:"",email:"",phone:"",placement:"",transport_distance_km:"",birth_place:"",birth_date:"",address:"",kelurahan:"",kecamatan:"",kabupaten_kota:"",provinsi:"",nik:"",department_id:"",position_id:"",employment_type:"DAILY",employment_status:"ACTIVE",join_date:new Date().toISOString().slice(0,10),end_date:""});
 const statusLabels:Record<Employee["employment_status"],string>={ACTIVE:"Aktif",INACTIVE:"Tidak Aktif",RESIGNED:"Resign",CONTRACT_ENDED:"Kontrak Berakhir"};
 const relationName=(value:{name:string}|{name:string}[]|null|undefined)=>Array.isArray(value)?value[0]?.name||"":value?.name||"";
 
@@ -64,7 +64,7 @@ export function EmployeeMaster() {
       if(profileError) throw profileError;
       if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role)){setRows([]);setError("Akses ditolak. Menu Data Karyawan hanya dapat dikelola oleh Super Admin atau HRD.");return;}
       const [employeesResult,departmentsResult,positionsResult]=await Promise.all([
-        supabase.from("employees").select("id,npk,full_name,email,phone,placement,birth_place,birth_date,address,kelurahan,kecamatan,kabupaten_kota,provinsi,nik,department_id,position_id,employment_type,employment_status,join_date,end_date,departments(name),positions(name)").order("full_name"),
+        supabase.from("employees").select("id,npk,full_name,email,phone,placement,transport_distance_km,birth_place,birth_date,address,kelurahan,kecamatan,kabupaten_kota,provinsi,nik,department_id,position_id,employment_type,employment_status,join_date,end_date,departments(name),positions(name)").order("full_name"),
         supabase.from("departments").select("id,name").eq("is_active",true).order("name"),
         supabase.from("positions").select("*").eq("is_active",true).order("name")
       ]);
@@ -155,7 +155,7 @@ export function EmployeeMaster() {
   }
 
   function openNew(){setEditingId(null);const first=positions[0];setDraft({...emptyDraft(),position_id:first?.id||"",employment_type:first?.default_employment_type||"DAILY"});setNotice("");setModal(true);}
-  function openEdit(row:Employee){setEditingId(row.id);setDraft({npk:row.npk,full_name:row.full_name,email:row.email||"",phone:row.phone||"",placement:row.placement||"",birth_place:row.birth_place||"",birth_date:row.birth_date||"",address:row.address||"",kelurahan:row.kelurahan||"",kecamatan:row.kecamatan||"",kabupaten_kota:row.kabupaten_kota||"",provinsi:row.provinsi||"",nik:row.nik||"",department_id:row.department_id||"",position_id:row.position_id||"",employment_type:row.employment_type||"DAILY",employment_status:row.employment_status,join_date:row.join_date,end_date:row.end_date||""});setNotice("");setModal(true);}
+  function openEdit(row:Employee){setEditingId(row.id);setDraft({npk:row.npk,full_name:row.full_name,email:row.email||"",phone:row.phone||"",placement:row.placement||"",transport_distance_km:row.transport_distance_km===null||row.transport_distance_km===undefined?"":String(row.transport_distance_km),birth_place:row.birth_place||"",birth_date:row.birth_date||"",address:row.address||"",kelurahan:row.kelurahan||"",kecamatan:row.kecamatan||"",kabupaten_kota:row.kabupaten_kota||"",provinsi:row.provinsi||"",nik:row.nik||"",department_id:row.department_id||"",position_id:row.position_id||"",employment_type:row.employment_type||"DAILY",employment_status:row.employment_status,join_date:row.join_date,end_date:row.end_date||""});setNotice("");setModal(true);}
 
   async function save() {
     const normalizedNpk=draft.npk.trim().toUpperCase();
@@ -164,7 +164,8 @@ export function EmployeeMaster() {
     const duplicate=rows.find(r=>r.npk.trim().toUpperCase()===normalizedNpk&&r.id!==editingId);
     if(duplicate){setNotice("NPK "+normalizedNpk+" sudah digunakan oleh "+duplicate.full_name+". Gunakan NPK yang unik.");return;}
     if(["RESIGNED","CONTRACT_ENDED","INACTIVE"].includes(draft.employment_status)&&!draft.end_date){setNotice("Tanggal akhir kerja wajib diisi untuk status nonaktif.");return;}
-    if(draft.end_date&&draft.end_date<draft.join_date){setNotice("Tanggal akhir kerja tidak boleh sebelum tanggal masuk.");return;}
+    if(draft.transport_distance_km.trim()&&(!Number.isFinite(Number(draft.transport_distance_km))||Number(draft.transport_distance_km)<0||Number(draft.transport_distance_km)>500)) {setNotice("Jarak transport harus 0–500 km.");return;}
+     if(draft.end_date&&draft.end_date<draft.join_date){setNotice("Tanggal akhir kerja tidak boleh sebelum tanggal masuk.");return;}
     setSaving(true);setNotice("");
     try{
       const supabase=createClient();
@@ -179,7 +180,7 @@ export function EmployeeMaster() {
       if(existing?.length)throw new Error("NPK "+normalizedNpk+" sudah digunakan oleh "+existing[0].full_name+".");
       const payload={
         npk:normalizedNpk,full_name:draft.full_name.trim(),
-        email:draft.email.trim()||null,phone:draft.phone.trim()||null,placement:draft.placement.trim()||null,birth_place:draft.birth_place.trim()||null,birth_date:draft.birth_date||null,address:draft.address.trim()||null,kelurahan:draft.kelurahan.trim()||null,kecamatan:draft.kecamatan.trim()||null,kabupaten_kota:draft.kabupaten_kota.trim()||null,provinsi:draft.provinsi.trim()||null,nik:draft.nik.trim()||null,
+        email:draft.email.trim()||null,phone:draft.phone.trim()||null,placement:draft.placement.trim()||null,transport_distance_km:draft.transport_distance_km.trim()?Number(draft.transport_distance_km):null,birth_place:draft.birth_place.trim()||null,birth_date:draft.birth_date||null,address:draft.address.trim()||null,kelurahan:draft.kelurahan.trim()||null,kecamatan:draft.kecamatan.trim()||null,kabupaten_kota:draft.kabupaten_kota.trim()||null,provinsi:draft.provinsi.trim()||null,nik:draft.nik.trim()||null,
         department_id:draft.department_id||null,position_id:draft.position_id||null,
         employment_type:draft.employment_type||null,employment_status:draft.employment_status,
         join_date:draft.join_date,end_date:draft.end_date||null,updated_at:new Date().toISOString()
@@ -561,7 +562,8 @@ export function EmployeeMaster() {
       <label className={label}>Email<input type="email" value={draft.email} onChange={e=>setDraft({...draft,email:e.target.value})} className={field}/></label>
       <label className={label}>Nomor telepon<input value={draft.phone} onChange={e=>setDraft({...draft,phone:e.target.value})} className={field}/></label>
       <label className={label}>Lokasi (Penempatan)<select value={draft.placement} onChange={e=>setDraft({...draft,placement:e.target.value})} className={field}><option value="">Pilih lokasi</option><option value="Plant 1">Plant 1</option><option value="Plant 2">Plant 2</option></select></label>
-      <label className={label}>Tempat lahir<input value={draft.birth_place} onChange={e=>setDraft({...draft,birth_place:e.target.value})} className={field} placeholder="Kota kelahiran"/></label>
+      <label className={label}>Jarak transport (km)<input type="number" min="0" max="500" step="0.1" value={draft.transport_distance_km} onChange={e=>setDraft({...draft,transport_distance_km:e.target.value})} className={field} placeholder="Contoh: 8.5"/><span className="mt-1 block text-[11px] font-normal text-slate-500">Jarak satu arah dari rumah ke tempat kerja. Kosong berarti perlu validasi HRD.</span></label>
+       <label className={label}>Tempat lahir<input value={draft.birth_place} onChange={e=>setDraft({...draft,birth_place:e.target.value})} className={field} placeholder="Kota kelahiran"/></label>
       <label className={label}>Tanggal lahir<input type="date" value={draft.birth_date} onChange={e=>setDraft({...draft,birth_date:e.target.value})} className={field}/></label>
       <label className={label}>NIK<input value={draft.nik} onChange={e=>setDraft({...draft,nik:e.target.value})} className={field} placeholder="Nomor Induk Kependudukan" maxLength={16}/></label>
       <label className={label+" sm:col-span-2"}>Alamat / Jalan<input value={draft.address} onChange={e=>setDraft({...draft,address:e.target.value})} className={field} placeholder="Nama jalan, nomor rumah, RT/RW"/></label>
