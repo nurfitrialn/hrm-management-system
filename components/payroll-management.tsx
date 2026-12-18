@@ -602,8 +602,7 @@ export function PayrollManagement() {
         }
         if(approvedLeave.length&&!isPkwtt)issues.push("Cuti disetujui untuk non-PKWTT: perlakuan pembayaran harus diperiksa sesuai kebijakan yang berlaku.");
         for(const category of ["ALPHA","SICK","PERMISSION","PAID_LEAVE","UNPAID_LEAVE"]){if(!absencePolicy[category]||absencePolicy[category]==="UNCONFIGURED")issues.push("Kebijakan ketidakhadiran "+category+" belum ditetapkan pada versi "+absenceVersion.version+".");}
-        if(comp?.pay_type==="MONTHLY"&&!comp.monthly_prorata_days&&comp.effective_from<salaryPolicyEffectiveFrom)issues.push("Dasar prorata historis belum ditetapkan untuk karyawan ini; kebijakan baru tidak diterapkan mundur.");
-        if(comp?.pay_type==="MONTHLY"&&!comp.monthly_prorata_days&&comp.effective_from>=salaryPolicyEffectiveFrom)issues.push("Dasar prorata untuk kompensasi baru belum ditetapkan; HRD perlu menentukan 22 atau 25 hari per karyawan.");
+        if(comp?.pay_type==="MONTHLY"&&!comp.monthly_prorata_days)issues.push("Basis prorata tidak tersimpan di record kompensasi; digunakan default "+salaryDefaultDays+" hari dari kebijakan yang efektif untuk periode ini.");
 
         if(matchingCompensations.length===0)issues.push("Kompensasi tidak ditemukan untuk periode.");
         if(matchingCompensations.length>1)issues.push("Terdapat "+matchingCompensations.length+" riwayat kompensasi yang bertumpang tindih; gaji pokok ditahan sampai interval diperbaiki.");
@@ -650,7 +649,7 @@ export function PayrollManagement() {
         if(comp?.pay_type==="DAILY"&&scheduledDays===0)issues.push("Jadwal kerja SCHEDULED tidak ditemukan untuk periode ini; gaji harian ditahan sampai jadwal kerja dilengkapi.");
         if(comp?.pay_type==="DAILY"&&unpaidAbsenceDays>scheduledDays)issues.push("Jumlah hari tidak dibayar melebihi hari kerja terjadwal; periksa data absensi dan cuti.");
         const monthlySalary=comp?.pay_type==="MONTHLY"?Number(comp.monthly_salary||0):null;
-        const prorataDays=comp?.pay_type==="MONTHLY"?Number(comp.monthly_prorata_days||0):0;
+        const prorataDays=comp?.pay_type==="MONTHLY"?Number(comp.monthly_prorata_days||salaryDefaultDays):0;
         const effectiveStart=comp&&comp.effective_from>currentPeriod.start_date?comp.effective_from:currentPeriod.start_date;
         const effectiveEnd=comp?.effective_to&&comp.effective_to<currentPeriod.end_date?comp.effective_to:currentPeriod.end_date;
         const periodStartDate=new Date(currentPeriod.start_date+"T00:00:00");
@@ -752,8 +751,7 @@ export function PayrollManagement() {
         const blockers:string[]=[];
         if(roleAllowanceAmbiguous)blockers.push("Record Tunjangan Jabatan pada tanggal efektif terbaru tidak unik; periksa ID record sumber.");
         if(matchingCompensations.length!==1)blockers.push(matchingCompensations.length===0?"Kompensasi tidak ditemukan pada periode.":"Riwayat kompensasi bertumpang tindih.");
-        if(comp?.pay_type==="MONTHLY"&&!comp.monthly_prorata_days&&comp.effective_from<salaryPolicyEffectiveFrom)blockers.push("Dasar prorata historis belum ditetapkan; HRD perlu melengkapi tanpa mengubah periode lama.");
-        if(comp?.pay_type==="MONTHLY"&&!comp.monthly_prorata_days&&comp.effective_from>=salaryPolicyEffectiveFrom)blockers.push("Dasar prorata belum ditetapkan untuk karyawan ini; pilih 22 atau 25 hari sebelum payroll dilanjutkan.");
+
         if(scheduledDaysRaw===0)blockers.push("Jadwal kerja SCHEDULED tidak ditemukan pada periode.");
         if(unresolvedScheduleDates.length)issues.push(unresolvedScheduleDates.length+" hari kerja belum memiliki absensi terverifikasi atau keputusan pengecualian.");
         if(offScheduleConflicts>0)blockers.push(offScheduleConflicts+" konflik jadwal OFF dan absensi.");
