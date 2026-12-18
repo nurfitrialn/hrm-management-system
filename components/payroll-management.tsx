@@ -616,7 +616,7 @@ export function PayrollManagement() {
         if(comp?.pay_type==="MONTHLY")issues.push("Gaji bulanan menggunakan gaji tetap; prorata 22/25 hanya diterapkan pada periode parsial setelah tanggal efektif kompensasi diverifikasi.");
         if(overlappingLeaveDays>0)issues.push(overlappingLeaveDays+" permohonan cuti/izin melewati batas periode; hari yang masuk periode perlu diperiksa sebelum pengurangan gaji.");
         if(verifiedAttendanceRows.length===0&&workAccidentDays===0)issues.push("Tidak ada absensi terverifikasi/terkunci dalam periode.");
-        if(unresolvedScheduleDates.length)issues.push(unresolvedScheduleDates.length+" hari kerja terjadwal belum memiliki absensi terverifikasi atau keputusan pengecualian; perhitungan payroll karyawan ditahan.");
+        if(unresolvedScheduleDates.length)issues.push(unresolvedScheduleDates.length+" hari kerja terjadwal belum memiliki absensi terverifikasi atau keputusan pengecualian; nominal sementara hanya mencakup hari yang sudah terverifikasi.");
         if(plantOneApprovedOffDates.size)issues.push(plantOneApprovedOffDates.size+" hari kerja Plant 1 ditetapkan OFF oleh HRD dan dikeluarkan dari hari kerja dibayar.");
         if(plantOneUnpaidAbsenceDates.size)issues.push(plantOneUnpaidAbsenceDates.size+" hari kerja Plant 1 ditetapkan tidak dibayar oleh HRD.");
         if(workAccidentDays>0)issues.push("Hari kecelakaan kerja yang diverifikasi HRD dihitung sebagai hari dibayar untuk gaji pokok dan tunjangan tetap; tunjangan transport dan makan harian tidak dibayarkan pada tanggal tidak hadir; tidak ada potongan alpha.");
@@ -645,7 +645,7 @@ export function PayrollManagement() {
         const paidExceptionDates=new Set<string>([...Array.from(plantOneDecisionMap.entries()).filter(([,v])=>v==="PAID_ABSENCE").map(([date])=>date)]);
         const payableDailyDates=new Set<string>([...Array.from(verifiedPresentDates),...Array.from(paidExceptionDates),...Array.from(verifiedAccidentDates)]);
         const payableDays=comp?.pay_type==="DAILY"?Math.max(0,payableDailyDates.size-unpaidAbsenceDays):0;
-        if(unresolvedScheduleDates.length)issues.push(unresolvedScheduleDates.length+" hari kerja terjadwal belum terverifikasi/terselesaikan; nominal sementara dihitung dari hari terverifikasi dan ditandai PERLU VALIDASI.");
+        if(unresolvedScheduleDates.length)issues.push(unresolvedScheduleDates.length+" hari kerja terjadwal belum terverifikasi/terselesaikan; nominal upah adalah sementara dan payroll final tetap diblokir sampai HRD menyelesaikannya.");
         const basePay=comp?.pay_type==="DAILY"&&scheduledDays>0&&Number(comp.daily_rate||0)>0?Number(comp.daily_rate||0)*payableDays:null;
         if(comp?.pay_type==="DAILY"&&scheduledDays===0)issues.push("Jadwal kerja SCHEDULED tidak ditemukan untuk periode ini; gaji harian ditahan sampai jadwal kerja dilengkapi.");
         if(comp?.pay_type==="DAILY"&&unpaidAbsenceDays>scheduledDays)issues.push("Jumlah hari tidak dibayar melebihi hari kerja terjadwal; periksa data absensi dan cuti.");
@@ -748,7 +748,7 @@ export function PayrollManagement() {
         if(manualDeductionRows.length)issues.push(manualDeductionRows.length+" catatan potongan manual termasuk dalam komponen potongan tetap.");
         if(transportStatus==="PENDING")issues.push("Komponen transport belum dapat difinalisasi; lihat rincian transport dan alasan validasi.");
         const previousPayroll=previousPayrollByEmployee.get(employee.id);
-        const currentNet=payrollHold?null:netKnown;
+        const currentNet=unresolvedScheduleDates.length>0?null:netKnown;
         const blockers:string[]=[];
         if(roleAllowanceAmbiguous)blockers.push("Record Tunjangan Jabatan pada tanggal efektif terbaru tidak unik; periksa ID record sumber.");
         if(matchingCompensations.length!==1)blockers.push(matchingCompensations.length===0?"Kompensasi tidak ditemukan pada periode.":"Riwayat kompensasi bertumpang tindih.");
@@ -773,8 +773,8 @@ export function PayrollManagement() {
       }));
       setPreviewEmployees(rows);setPreviewOpen(true);setPreviewPolicySet(effectivePolicySet);
       const auditRows=rows.flatMap(row=>[
-        {employee:row.employee,category:"Gaji pokok",component:row.compensation?.pay_type==="DAILY"?"Tarif harian × hari dibayar":"Gaji bulanan/prorata",amount:row.basePay,status:row.basePay!==null?"KNOWN" as const:"PENDING" as const,detail:row.compensation?.pay_type==="DAILY"?row.scheduledDays+" hari kerja terjadwal dikurangi "+row.unpaidAbsenceDays+" hari tidak dibayar sesuai kebijakan.":row.compensation?.pay_type==="MONTHLY"?"Gaji bulanan dan prorata parsial berdasarkan tanggal efektif serta basis 22/25 hari.":"Kalkulasi gaji belum tersedia."},
-        {employee:row.employee,category:"Absensi",component:"Hadir "+row.presentDays+" hari · Terlambat "+row.lateMinutes+" menit",amount:null,status:row.unresolvedDays===0?"KNOWN" as const:"PENDING" as const,detail:row.unresolvedDays===0?"Data jadwal dan absensi terverifikasi/pengecualian terselesaikan.":row.unresolvedDays+" hari jadwal belum terverifikasi; nilai payroll ditahan."},
+        {employee:row.employee,category:"Gaji pokok",component:row.compensation?.pay_type==="DAILY"?"Tarif harian × hari dibayar":"Gaji bulanan/prorata",amount:row.basePay,status:row.unresolvedDays>0?"PENDING" as const:row.basePay!==null?"KNOWN" as const:"PENDING" as const,detail:row.compensation?.pay_type==="DAILY"?row.scheduledDays+" hari kerja terjadwal; "+row.payableDays+" hari dibayar dari absensi/pengecualian valid. "+(row.unresolvedDays?row.unresolvedDays+" hari belum terverifikasi; nominal sementara.":""):row.compensation?.pay_type==="MONTHLY"?"Gaji bulanan dan prorata parsial berdasarkan tanggal efektif serta basis 22/25 hari.":"Kalkulasi gaji belum tersedia."},
+        {employee:row.employee,category:"Absensi",component:"Hadir "+row.presentDays+" hari · Terlambat "+row.lateMinutes+" menit",amount:null,status:row.unresolvedDays===0?"KNOWN" as const:"PENDING" as const,detail:row.unresolvedDays===0?"Data jadwal dan absensi terverifikasi/pengecualian terselesaikan.":row.unresolvedDays+" hari jadwal belum terverifikasi; hanya nominal hari terverifikasi yang ditampilkan dan proses final tetap ditahan."},
         ...row.items.map(item=>({employee:row.employee,category:item.type==="EARNING"?"Tunjangan/penghasilan":"Potongan",component:item.name,amount:item.method==="FIXED"?item.amount:null,status:item.method==="FIXED"?"KNOWN" as const:"PENDING" as const,detail:item.method==="FIXED"?"Nominal konfigurasi tersedia; perlu rekonsiliasi tanggal efektif.":"Komponen persentase memerlukan dasar hitung."})),
 
         {employee:row.employee,category:"Transport",component:"Tunjangan Transport",amount:row.transportStatus==="KNOWN"?row.transportAmount:null,status:row.transportStatus==="KNOWN"?"KNOWN" as const:"PENDING" as const,detail:row.transportDetail},
