@@ -1418,11 +1418,20 @@ export function PayrollManagement() {
           const {data:existing,error:existingError}=await db.from("employee_salary_components").select("id,amount,effective_from,effective_to").eq("employee_id",employeeId).eq("salary_component_id",component.id).lte("effective_from",bpjsBulkEffectiveFrom).or("effective_to.is.null,effective_to.gte."+bpjsBulkEffectiveFrom).limit(20);
           if(existingError){failed++;details.push(employeeId+": gagal memeriksa "+definition.code+".");continue;}
           if((existing||[]).length>1){skipped++;details.push(employeeId+": "+definition.code+" memiliki beberapa penetapan aktif; perlu rekonsiliasi.");continue;}
+          if((existing||[]).length>1){skipped++;details.push(employeeId+": "+definition.code+" memiliki beberapa penetapan aktif; perlu rekonsiliasi.");continue;}
           if((existing||[]).length===1){
             const row=existing![0];
-            const {error:updateError}=await db.from("employee_salary_components").update({amount:Number(definition.amount),effective_from:bpjsBulkEffectiveFrom}).eq("id",row.id);
-            if(updateError){failed++;details.push(employeeId+": gagal memperbarui "+definition.code+": "+updateError.message);continue;}
-            updated++;
+            if(row.effective_from===bpjsBulkEffectiveFrom){
+              const {error:updateError}=await db.from("employee_salary_components").update({amount:Number(definition.amount)}).eq("id",row.id);
+              if(updateError){failed++;details.push(employeeId+": gagal memperbarui "+definition.code+": "+updateError.message);continue;}
+              updated++;
+            }else{
+              const {error:closeError}=await db.from("employee_salary_components").update({effective_to:new Date(new Date(bpjsBulkEffectiveFrom+"T00:00:00").getTime()-86400000).toISOString().slice(0,10)}).eq("id",row.id);
+              if(closeError){failed++;details.push(employeeId+": gagal menutup periode lama "+definition.code+": "+closeError.message);continue;}
+              const {error:insertError}=await db.from("employee_salary_components").insert({employee_id:employeeId,salary_component_id:component.id,amount:Number(definition.amount),effective_from:bpjsBulkEffectiveFrom});
+              if(insertError){failed++;details.push(employeeId+": periode lama sudah ditutup tetapi penetapan baru gagal untuk "+definition.code+": "+insertError.message);continue;}
+              updated++;
+            }
           }else{
             const {error:insertError}=await db.from("employee_salary_components").insert({employee_id:employeeId,salary_component_id:component.id,amount:Number(definition.amount),effective_from:bpjsBulkEffectiveFrom});
             if(insertError){failed++;details.push(employeeId+": gagal menambahkan "+definition.code+": "+insertError.message);continue;}
