@@ -1,0 +1,44 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateApprovedOvertime, uniqueDates } from "../lib/payroll-calculation.mjs";
+
+test("daily pay counts unique verified payable dates and excludes unpaid dates",()=>{
+  const result=calculateDailyPay(115000,["2026-11-30","2026-11-30","2026-12-01"],["2026-12-01"]);
+  assert.equal(result.payableDays,1); assert.equal(result.amount,115000); assert.equal(result.status,"KNOWN");
+});
+test("daily pay returns pending when daily rate missing",()=>{
+  assert.equal(calculateDailyPay(null,["2026-11-30"]).status,"PENDING");
+});
+test("monthly transport prorata uses configured 22-day denominator",()=>{
+  const result=calculateMonthlyProrata(220000,22,18);
+  assert.equal(result.amount,180000); assert.equal(result.status,"KNOWN");
+});
+test("monthly transport supports legacy 20 and 25 day bases",()=>{
+  assert.equal(calculateMonthlyProrata(200000,20,10).amount,100000);
+  assert.equal(calculateMonthlyProrata(250000,25,10).amount,100000);
+});
+test("daily distance transport resolves all three PT APP tiers",()=>{
+  const tiers=[{min_km:0,max_km:9.9999,daily_amount:10000},{min_km:10,max_km:20,daily_amount:15000},{min_km:20.0001,max_km:null,daily_amount:20000}];
+  assert.equal(calculateDailyDistanceTransport(8,20,tiers).amount,200000);
+  assert.equal(calculateDailyDistanceTransport(10,20,tiers).amount,300000);
+  assert.equal(calculateDailyDistanceTransport(22,20,tiers).amount,400000);
+});
+test("daily distance transport never invents amount without employee distance",()=>{
+  const result=calculateDailyDistanceTransport(null,20,[{min_km:0,max_km:null,daily_amount:10000}]);
+  assert.equal(result.status,"PENDING"); assert.equal(result.amount,null);
+});
+test("overtime calculation refuses unapproved or unconfirmed policy",()=>{
+  const result=calculateApprovedOvertime(120,"MONTHLY",null,5000000,{status:"DRAFT",method:"HOURLY",company_policy_confirmed:false});
+  assert.equal(result.status,"PENDING"); assert.equal(result.amount,null);
+});
+test("overtime calculation uses only complete approved parameters",()=>{
+  const result=calculateApprovedOvertime(120,"MONTHLY",null,5000000,{status:"APPROVED",method:"HOURLY",company_policy_confirmed:true,monthly:{divisor:173,factor:1.2}});
+  assert.equal(result.status,"KNOWN"); assert.ok(Math.abs(result.amount-(2*5000000/173*1.2))<0.00001);
+});
+test("overtime daily formula requires explicit 25 or 26 base",()=>{
+  const policy={status:"APPROVED",method:"HOURLY",company_policy_confirmed:true,daily:{divisor:173,factor:0.2,base:"BASIC_X_25"}};
+  assert.ok(Math.abs(calculateApprovedOvertime(60,"DAILY",115000,null,policy).amount-(115000*25/173*0.2))<0.00001);
+});
+test("same attendance scan date is only counted once",()=>{
+  assert.deepEqual(uniqueDates(["2026-12-01","2026-12-01","2026-12-02"]),["2026-12-01","2026-12-02"]);
+});
