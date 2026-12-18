@@ -172,6 +172,7 @@ export function PayrollManagement() {
   const [bpjsTableType,setBpjsTableType]=useState("ALL");
   const [bpjsTableStatus,setBpjsTableStatus]=useState("ALL");
   const [bpjsTableDepartment,setBpjsTableDepartment]=useState("ALL");
+  const [bpjsEditingAssignmentId,setBpjsEditingAssignmentId]=useState("");
   const [bpjsHealthEmployerRate,setBpjsHealthEmployerRate]=useState("4");
   const [bpjsHealthEmployeeRate,setBpjsHealthEmployeeRate]=useState("1");
   const [bpjsHealthWageBase,setBpjsHealthWageBase]=useState<"BASIC_PLUS_FIXED"|"BASIC_ONLY">("BASIC_PLUS_FIXED");
@@ -1345,12 +1346,43 @@ export function PayrollManagement() {
     catch(e){setError(errorText(e));}
     finally{setSaving(false);}
   }
+  function startEditBpjs(item:EmployeeComponent){
+    const component=components.find(c=>c.id===item.salary_component_id);
+    const employee=employees.find(e=>e.id===item.employee_id);
+    if(!component||!employee){setError("Data komponen atau karyawan BPJS tidak ditemukan.");return;}
+    setBpjsEditingAssignmentId(item.id);
+    setBpjsEmployeeId(employee.id);
+    setBpjsEmployeeSearch(employee.npk+" — "+employee.full_name);
+    setBpjsEffectiveFrom(item.effective_from);
+    if(component.code==="BPJS_KESEHATAN"){
+      setBpjsHealthEnabled(true);setBpjsEmploymentEnabled(false);
+      setBpjsHealthAmount(String(item.amount));setBpjsHealthMethod(component.calculation_method==="PERCENTAGE"?"PERCENTAGE":"FIXED");
+    }else{
+      setBpjsHealthEnabled(false);setBpjsEmploymentEnabled(true);
+      setBpjsEmploymentAmount(String(item.amount));setBpjsEmploymentMethod(component.calculation_method==="PERCENTAGE"?"PERCENTAGE":"FIXED");
+    }
+    setError("");setNotice("");setBpjsOpen(true);
+  }
   async function saveBpjs(event:FormEvent<HTMLFormElement>){
     event.preventDefault();setSaving(true);setError("");setNotice("");
     if(!bpjsEmployee){setError("Pilih karyawan terlebih dahulu.");setSaving(false);return;}
     if(!bpjsHealthEnabled&&!bpjsEmploymentEnabled){setError("Aktifkan minimal satu jenis BPJS untuk karyawan ini.");setSaving(false);return;}
     const db=createClient();
     try{
+      if(bpjsEditingAssignmentId){
+        const existing=employeeComponents.find(item=>item.id===bpjsEditingAssignmentId);
+        const existingComponent=existing?components.find(component=>component.id===existing.salary_component_id):null;
+        if(!existing||!existingComponent)throw new Error("Penetapan BPJS yang akan diedit tidak ditemukan.");
+        const amount=Number(existingComponent.code==="BPJS_KESEHATAN"?bpjsHealthAmount:bpjsEmploymentAmount);
+        if(!Number.isFinite(amount)||amount<=0)throw new Error("Nominal/persentase potongan BPJS harus lebih dari nol.");
+        if(existingComponent.calculation_method==="PERCENTAGE"&&amount>100)throw new Error("Persentase potongan tidak boleh melebihi 100%.");
+        const {error:updateError}=await db.from("employee_salary_components").update({amount,effective_from:bpjsEffectiveFrom}).eq("id",bpjsEditingAssignmentId);
+        if(updateError)throw updateError;
+        setNotice("Nominal dan tanggal efektif penetapan BPJS berhasil diperbarui. Metode perhitungan bersama tidak diubah.");
+        setBpjsOpen(false);setBpjsEditingAssignmentId("");setBpjsEmployeeSearch("");setBpjsEmployeeId("");
+        setBpjsHealthEnabled(false);setBpjsEmploymentEnabled(false);setBpjsHealthAmount("");setBpjsEmploymentAmount("");
+        await load();return;
+      }
       const definitions=[
         {enabled:bpjsHealthEnabled,code:"BPJS_KESEHATAN",amount:bpjsHealthAmount,method:bpjsHealthMethod},
         {enabled:bpjsEmploymentEnabled,code:"BPJS_KETENAGAKERJAAN",amount:bpjsEmploymentAmount,method:bpjsEmploymentMethod}
@@ -1720,7 +1752,7 @@ export function PayrollManagement() {
             <thead className="sticky top-0 bg-slate-50 text-slate-500"><tr><th className="px-3 py-3">No.</th><th className="px-3 py-3">NPK</th><th className="px-3 py-3">Nama Karyawan</th><th className="px-3 py-3">Jenis BPJS</th><th className="px-3 py-3">Komponen Potongan</th><th className="px-3 py-3">Dasar Perhitungan</th><th className="px-3 py-3 text-right">Persentase</th><th className="px-3 py-3 text-right">Nominal Potongan</th><th className="px-3 py-3">Berlaku Sejak</th><th className="px-3 py-3">Status</th><th className="px-3 py-3 text-right">Aksi</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
               {loading?<tr><td colSpan={11} className="p-8 text-center text-slate-500">Memuat data BPJS...</td></tr>:!currentPeriod?<tr><td colSpan={11} className="p-8 text-center text-slate-500">Pilih periode payroll terlebih dahulu.</td></tr>:bpjsFilteredRows.length===0?<tr><td colSpan={11} className="p-8 text-center text-slate-500">Belum ada penetapan BPJS yang sesuai periode dan filter ini.</td></tr>:bpjsFilteredRows.map((row,index)=><tr key={row.id} className="hover:bg-slate-50/70">
-                <td className="px-3 py-3">{index+1}</td><td className="px-3 py-3 font-medium">{row.employee?.npk||"—"}</td><td className="px-3 py-3"><b>{row.employee?.full_name||"Karyawan tidak ditemukan"}</b><div className="text-slate-400">{(Array.isArray(row.employee?.departments)?row.employee?.departments[0]?.name:row.employee?.departments?.name)||"—"}</div></td><td className="px-3 py-3">{row.type==="HEALTH"?"BPJS Kesehatan":row.type==="EMPLOYMENT"?"BPJS Ketenagakerjaan":"BPJS lainnya"}</td><td className="px-3 py-3">{row.component?.name||"Potongan BPJS"}</td><td className="px-3 py-3">{row.basis}</td><td className="px-3 py-3 text-right">{row.rate===null?"—":row.rate.toLocaleString("id-ID")+"%"}</td><td className="px-3 py-3 text-right font-semibold">{row.amount===null?<span className="font-normal text-amber-700">Belum dihitung</span>:payrollMoney(row.amount)}{row.amountNote&&<div className="mt-1 max-w-[220px] text-[10px] font-normal text-slate-400">{row.amountNote}</div>}</td><td className="px-3 py-3 whitespace-nowrap">{dateLabel(row.effectiveFrom)}</td><td className="px-3 py-3">{row.status==="ACTIVE"?<span className="rounded-full bg-emerald-50 px-2 py-1 text-emerald-800">Aktif</span>:row.status==="DUPLICATE"?<span className="rounded-full bg-rose-50 px-2 py-1 text-rose-800">Duplikasi</span>:<span className="rounded-full bg-amber-50 px-2 py-1 text-amber-800">Perlu pemeriksaan</span>}</td><td className="px-3 py-3 text-right"><button onClick={()=>void deleteEmployeeComponent(employeeComponents.find(item=>item.id===row.id)!)} disabled={saving} title="Hapus penetapan BPJS" className="rounded-lg border border-rose-200 p-1.5 text-rose-700 disabled:opacity-40"><Trash2 size={13}/></button></td>
+                <td className="px-3 py-3">{index+1}</td><td className="px-3 py-3 font-medium">{row.employee?.npk||"—"}</td><td className="px-3 py-3"><b>{row.employee?.full_name||"Karyawan tidak ditemukan"}</b><div className="text-slate-400">{(Array.isArray(row.employee?.departments)?row.employee?.departments[0]?.name:row.employee?.departments?.name)||"—"}</div></td><td className="px-3 py-3">{row.type==="HEALTH"?"BPJS Kesehatan":row.type==="EMPLOYMENT"?"BPJS Ketenagakerjaan":"BPJS lainnya"}</td><td className="px-3 py-3">{row.component?.name||"Potongan BPJS"}</td><td className="px-3 py-3">{row.basis}</td><td className="px-3 py-3 text-right">{row.rate===null?"—":row.rate.toLocaleString("id-ID")+"%"}</td><td className="px-3 py-3 text-right font-semibold">{row.amount===null?<span className="font-normal text-amber-700">Belum dihitung</span>:payrollMoney(row.amount)}{row.amountNote&&<div className="mt-1 max-w-[220px] text-[10px] font-normal text-slate-400">{row.amountNote}</div>}</td><td className="px-3 py-3 whitespace-nowrap">{dateLabel(row.effectiveFrom)}</td><td className="px-3 py-3">{row.status==="ACTIVE"?<span className="rounded-full bg-emerald-50 px-2 py-1 text-emerald-800">Aktif</span>:row.status==="DUPLICATE"?<span className="rounded-full bg-rose-50 px-2 py-1 text-rose-800">Duplikasi</span>:<span className="rounded-full bg-amber-50 px-2 py-1 text-amber-800">Perlu pemeriksaan</span>}</td><td className="px-3 py-3 text-right"><div className="inline-flex gap-1"><button onClick={()=>startEditBpjs(employeeComponents.find(item=>item.id===row.id)!)} disabled={saving} title="Edit nominal dan tanggal efektif" className="rounded-lg border border-slate-200 p-1.5 text-slate-700 disabled:opacity-40"><Pencil size={13}/></button><button onClick={()=>void deleteEmployeeComponent(employeeComponents.find(item=>item.id===row.id)!)} disabled={saving} title="Hapus penetapan BPJS" className="rounded-lg border border-rose-200 p-1.5 text-rose-700 disabled:opacity-40"><Trash2 size={13}/></button></div></td>
               </tr>)}
             </tbody>
             <tfoot className="bg-slate-50 font-semibold"><tr><td colSpan={7} className="px-3 py-3">Total potongan pada baris yang dapat dihitung</td><td className="px-3 py-3 text-right">{bpjsGrandTotal===null?"Belum lengkap":payrollMoney(bpjsGrandTotal)}</td><td colSpan={3} className="px-3 py-3 text-xs font-normal text-slate-500">Total hanya lengkap jika seluruh komponen memiliki nominal valid.</td></tr></tfoot>
@@ -2013,15 +2045,15 @@ export function PayrollManagement() {
         <div className="flex justify-end gap-2 pt-2"><button type="button" onClick={()=>setPolicyCorrectionTarget(null)} disabled={saving} className="h-10 rounded-xl border border-slate-200 px-4 text-sm">Batal</button><button type="submit" disabled={saving||!policyCorrectionDate||policyCorrectionReason.trim().length<8} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{saving?"Menyimpan...":"Simpan Koreksi"}</button></div>
       </form>
     </Modal>}
-    {bpjsOpen&&<Modal title="Atur Potongan BPJS per Karyawan" onClose={()=>setBpjsOpen(false)}><form onSubmit={saveBpjs} className="space-y-4">
+    {bpjsOpen&&<Modal title={bpjsEditingAssignmentId?"Edit Penetapan BPJS Karyawan":"Atur Potongan BPJS per Karyawan"} onClose={()=>{setBpjsOpen(false);setBpjsEditingAssignmentId("");}}><form onSubmit={saveBpjs} className="space-y-4">
       <label className={fieldLabel}>Cari karyawan (NPK/Nama)<input value={bpjsEmployeeSearch} onChange={e=>{setBpjsEmployeeSearch(e.target.value);setBpjsEmployeeId("");}} required={!bpjsEmployee} className={input} placeholder="Ketik NPK atau nama"/></label>
       {bpjsEmployeeSearch&&!bpjsEmployee&&<div className="max-h-36 overflow-auto rounded-xl border border-slate-200">{bpjsMatches.map(e=><button type="button" key={e.id} onClick={()=>{setBpjsEmployeeId(e.id);setBpjsEmployeeSearch(e.npk+" — "+e.full_name);}} className="flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-emerald-50"><span>{e.full_name}</span><span className="text-slate-500">{e.npk}</span></button>)}</div>}
       {bpjsEmployee&&<div className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{bpjsEmployee.npk} · {bpjsEmployee.full_name}</div>}
-      <div className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">Untuk masing-masing jenis BPJS, pilih salah satu metode: Nominal (Rp) atau Persentase (%). Persentase disimpan sebagai metode komponen; dasar upah dan tarif resminya harus dikonfirmasi sebelum digunakan oleh mesin hitung payroll. Pengaturan hanya berlaku bagi karyawan terpilih.</div>
+      <div className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">{bpjsEditingAssignmentId?"Mode edit hanya mengubah nominal/persentase dan tanggal efektif pada penetapan karyawan ini. Metode komponen dikunci karena merupakan pengaturan master bersama yang dapat memengaruhi karyawan lain.":"Untuk masing-masing jenis BPJS, pilih salah satu metode: Nominal (Rp) atau Persentase (%). Persentase disimpan sebagai metode komponen; dasar upah dan tarif resminya harus dikonfirmasi sebelum digunakan oleh mesin hitung payroll. Pengaturan hanya berlaku bagi karyawan terpilih."}</div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={bpjsHealthEnabled} onChange={e=>setBpjsHealthEnabled(e.target.checked)}/> Potongan BPJS Kesehatan</label>
-      {bpjsHealthEnabled&&<div className="space-y-2"><label className={fieldLabel}>Metode potongan BPJS Kesehatan<select value={bpjsHealthMethod} onChange={e=>setBpjsHealthMethod(e.target.value as "FIXED"|"PERCENTAGE")} className={input}><option value="FIXED">Nominal (Rp)</option><option value="PERCENTAGE">Persentase (%)</option></select></label><label className={fieldLabel}>{bpjsHealthMethod==="FIXED"?"Nominal potongan per periode (Rp)":"Persentase potongan (%)"}<input type="number" min="0.01" max={bpjsHealthMethod==="PERCENTAGE"?100:undefined} step="0.01" required value={bpjsHealthAmount} onChange={e=>setBpjsHealthAmount(e.target.value)} className={input}/></label></div>}
+      {bpjsHealthEnabled&&<div className="space-y-2"><label className={fieldLabel}>Metode potongan BPJS Kesehatan<select value={bpjsHealthMethod} disabled={!!bpjsEditingAssignmentId} onChange={e=>setBpjsHealthMethod(e.target.value as "FIXED"|"PERCENTAGE")} className={input+" disabled:bg-slate-100 disabled:text-slate-500"}><option value="FIXED">Nominal (Rp)</option><option value="PERCENTAGE">Persentase (%)</option></select></label><label className={fieldLabel}>{bpjsHealthMethod==="FIXED"?"Nominal potongan per periode (Rp)":"Persentase potongan (%)"}<input type="number" min="0.01" max={bpjsHealthMethod==="PERCENTAGE"?100:undefined} step="0.01" required value={bpjsHealthAmount} onChange={e=>setBpjsHealthAmount(e.target.value)} className={input}/></label></div>}
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={bpjsEmploymentEnabled} onChange={e=>setBpjsEmploymentEnabled(e.target.checked)}/> Potongan BPJS Ketenagakerjaan</label>
-      {bpjsEmploymentEnabled&&<div className="space-y-2"><label className={fieldLabel}>Metode potongan BPJS Ketenagakerjaan<select value={bpjsEmploymentMethod} onChange={e=>setBpjsEmploymentMethod(e.target.value as "FIXED"|"PERCENTAGE")} className={input}><option value="FIXED">Nominal (Rp)</option><option value="PERCENTAGE">Persentase (%)</option></select></label><label className={fieldLabel}>{bpjsEmploymentMethod==="FIXED"?"Nominal potongan per periode (Rp)":"Persentase potongan (%)"}<input type="number" min="0.01" max={bpjsEmploymentMethod==="PERCENTAGE"?100:undefined} step="0.01" required value={bpjsEmploymentAmount} onChange={e=>setBpjsEmploymentAmount(e.target.value)} className={input}/></label></div>}
+      {bpjsEmploymentEnabled&&<div className="space-y-2"><label className={fieldLabel}>Metode potongan BPJS Ketenagakerjaan<select value={bpjsEmploymentMethod} disabled={!!bpjsEditingAssignmentId} onChange={e=>setBpjsEmploymentMethod(e.target.value as "FIXED"|"PERCENTAGE")} className={input+" disabled:bg-slate-100 disabled:text-slate-500"}><option value="FIXED">Nominal (Rp)</option><option value="PERCENTAGE">Persentase (%)</option></select></label><label className={fieldLabel}>{bpjsEmploymentMethod==="FIXED"?"Nominal potongan per periode (Rp)":"Persentase potongan (%)"}<input type="number" min="0.01" max={bpjsEmploymentMethod==="PERCENTAGE"?100:undefined} step="0.01" required value={bpjsEmploymentAmount} onChange={e=>setBpjsEmploymentAmount(e.target.value)} className={input}/></label></div>}
       <label className={fieldLabel}>Berlaku mulai<input type="date" required value={bpjsEffectiveFrom} onChange={e=>setBpjsEffectiveFrom(e.target.value)} className={input}/></label>
       <p className="text-xs text-slate-500">Pengaturan ini hanya disimpan pada karyawan terpilih. Belum memengaruhi perhitungan gaji karena payroll masih dalam mode persiapan.</p>
       <ModalButtons saving={saving} onCancel={()=>setBpjsOpen(false)}/>
