@@ -324,7 +324,10 @@ export function PayrollManagement() {
         }));
         if((row.basePay||0)!==0)lineItems.unshift({salary_component_id:null,description:"Gaji Pokok",item_type:"EARNING",amount:row.basePay||0,source_reference:"BASIC_PAY",calculation_snapshot:{pay_type:row.compensation?.pay_type||null,payable_days:row.payableDays}});
         if(bpjsPercentage>0)lineItems.push({salary_component_id:null,description:"BPJS persentase terhitung",item_type:"DEDUCTION",amount:bpjsPercentage,source_reference:"BPJS_PERCENTAGE",calculation_snapshot:{total_bpjs:row.bpjsAmount,fixed_bpjs:bpjsFixed}});
-        if(row.transportStatus==="KNOWN"&&Number(row.transportAmount||0)>0)lineItems.push({salary_component_id:components.find(component=>component.code==="TUNJ_TRANSPORT")?.id||null,description:"Tunjangan Transport",item_type:"EARNING",amount:Number(row.transportAmount||0),source_reference:"TRANSPORT_POLICY",calculation_snapshot:{status:row.transportStatus,detail:row.transportDetail,policy_version:previewPolicySet?.bySection?.transport?.version||null}});
+        if(row.transportStatus==="KNOWN"&&Number(row.transportAmount||0)>0){
+          const transportComponent=components.find(component=>component.code==="TUNJ_TRANSPORT");
+          lineItems.push({salary_component_id:transportComponent?.id||null,description:"Tunjangan Transport",item_type:"EARNING",amount:Number(row.transportAmount||0),source_reference:"TRANSPORT_POLICY",calculation_snapshot:{status:row.transportStatus,detail:row.transportDetail,policy_version:previewPolicySet?.bySection?.transport?.version||null}});
+        }
         if(row.overtimeStatus==="KNOWN"&&Number(row.overtimeAmount||0)>0)lineItems.push({salary_component_id:null,description:"Lembur disetujui",item_type:"EARNING",amount:Number(row.overtimeAmount||0),source_reference:"OVERTIME_APPROVED",calculation_snapshot:{approved_minutes:row.overtimeMinutes,policy_version:previewPolicySet?.bySection?.overtime?.version||null}});
         const department=Array.isArray(row.employee.departments)?row.employee.departments[0]?.name:(row.employee.departments as any)?.name||null;
         const position=Array.isArray(row.employee.positions)?row.employee.positions[0]?.name:(row.employee.positions as any)?.name||null;
@@ -626,7 +629,7 @@ export function PayrollManagement() {
         const roleAllowance=items.filter(x=>x.type==="EARNING"&&x.method==="FIXED"&&x.name.toLowerCase().includes("tunjangan jabatan")).reduce((sum,x)=>sum+x.amount,0);
         // Daily payroll follows scheduled workdays, less only explicitly unpaid absence days.
         // OFF/HOLIDAY are excluded because they are not SCHEDULED rows.
-        const presentDays=Array.from(verifiedAttendanceByDate.values()).filter(x=>["PRESENT","LATE"].includes(String(x.status).toUpperCase())).length;
+        const presentDays=Array.from(verifiedAttendanceByDate.values()).filter(x=>scheduledDates.has(x.attendance_date)&&["PRESENT","LATE"].includes(String(x.status).toUpperCase())).length;
         const lateMinutes=verifiedAttendanceRows.reduce((sum,x)=>sum+Math.max(0,Number(x.late_minutes||0)),0);
         const unpaidAlphaDates=new Set(verifiedAttendanceRows.filter(x=>scheduledDates.has(x.attendance_date)&&String(x.status).toUpperCase()==="ABSENT"&&absencePolicy.ALPHA==="UNPAID").map(x=>x.attendance_date));
         const unpaidPermissionDates=new Set(verifiedAttendanceRows.filter(x=>scheduledDates.has(x.attendance_date)&&String(x.status).toUpperCase()==="PERMISSION"&&absencePolicy.PERMISSION==="UNPAID").map(x=>x.attendance_date));
