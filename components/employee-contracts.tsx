@@ -20,6 +20,19 @@ type PrintTarget = { employee:Employee; contract:Contract };
 const today=()=>new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Jakarta"});
 const dateLabel=(v:string|null)=>v?new Date(v+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"long",year:"numeric"}):"Tidak ditentukan";
 const blank=():Draft=>({employee_id:"",contract_number:"",contract_type:"PHL",start_date:today(),end_date:"",notes:"",project:""});
+const formatSupabaseError=(value:unknown)=>{
+ if(value&&typeof value==="object"){
+  const err=value as {message?:unknown;code?:unknown;details?:unknown;hint?:unknown;statusCode?:unknown;error?:unknown};
+  const message=typeof err.message==="string"?err.message:typeof err.error==="string"?err.error:"Operasi gagal tanpa pesan dari server.";
+  const parts=[message,err.code?("Kode: "+String(err.code)):null,err.details?("Detail: "+String(err.details)):null,err.hint?("Petunjuk: "+String(err.hint)):null,err.statusCode?("HTTP: "+String(err.statusCode)):null].filter(Boolean);
+  console.error("Supabase contract operation error",value);
+  return parts.join(" · ");
+ }
+ if(value instanceof Error){console.error("Contract operation error",value);return value.message;}
+ console.error("Unknown contract operation error",value);
+ return "Operasi kontrak gagal. Periksa log diagnostik dan coba kembali.";
+};
+
 const field="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100";
 const label="block text-xs font-medium text-slate-600";
 const relationName=(value:{name:string}|{name:string}[]|null|undefined)=>Array.isArray(value)?value[0]?.name||"":value?.name||"";
@@ -181,23 +194,46 @@ export function EmployeeContracts(){
  async function save(){
   if(!draft.employee_id||!draft.start_date){setError("Karyawan dan tanggal mulai kontrak wajib diisi.");return;}
   if(draft.end_date&&draft.end_date<draft.start_date){setError("Tanggal akhir kontrak tidak boleh sebelum tanggal mulai.");return;}
+  if(draft.contract_type==="PKWTT"&&draft.end_date){setError("Kontrak PKWTT menggunakan tanggal akhir kosong kecuali terdapat ketentuan berakhir yang terdokumentasi.");return;}
   if(documentFile){
    const validType=["application/pdf","image/jpeg","image/png"].includes(documentFile.type);
    if(!validType){setError("Dokumen harus berformat PDF, JPG, atau PNG.");return;}
    if(documentFile.size>MAX_CONTRACT_FILE_SIZE){setError("Ukuran dokumen maksimal 10 MB.");return;}
   }
   setSaving(true);setError("");setNotice("");
+  let uploadedPath:string|null=null;
   try{
    const db=createClient();
-   const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
-   const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(pError)throw pError;
-   if(!profile?.is_active||![ "SUPER_ADMIN","HRD" ].includes(profile.role))throw new Error("Akses ditolak.");
-   const active=contracts.filter(c=>c.employee_id===draft.employee_id&&c.status==="ACTIVE").sort((a,b)=>b.start_date.localeCompare(a.start_date))[0];
+   const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir. Silakan masuk kembali.");
+   const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();
+   if(pError)throw pError;
+   if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Akses ditolak. Hanya Super Admin dan HRD aktif yang dapat mengelola kontrak.");
+
    const employee=employees.find(e=>e.id===draft.employee_id);
-   if(active&&draft.start_date<=active.start_date)throw new Error("Tanggal mulai kontrak baru harus lebih baru dari kontrak aktif.");
-   if(active&&active.end_date&&draft.start_date<=active.end_date)throw new Error("Tanggal mulai kontrak baru harus setelah tanggal akhir kontrak aktif.");
-   if(!active&&employee?.end_date&&draft.start_date<=employee.end_date)throw new Error("Tanggal mulai kontrak baru harus setelah tanggal akhir kerja pada Master Data.");
-   let uploadedPath:string|null=null;
+   if(!employee)throw new Error("Data karyawan tidak ditemukan. Muat ulang halaman dan pilih kembali karyawan.");
+
+   // Re-read the canonical contract history before deciding whether this is a first record or a renewal.
+   const {data:latestRows,error:historyError}=await db.from("employee_contracts")
+    .select("id,contract_number,contract_type,start_date,end_date,status")
+    .eq("employee_id",draft.employee_id)
+    .order("start_date",{ascending:false})
+    .limit(100);
+   if(historyError)throw historyError;
+   const activeRows=(latestRows||[]).filter(row=>row.status==="ACTIVE");
+   if(activeRows.length>1)throw new Error("Ditemukan "+activeRows.length+" kontrak aktif untuk karyawan ini. Tidak ada data yang diubah. Periksa Riwayat Kontrak dan selesaikan duplikasi terlebih dahulu.");
+   const active=activeRows[0]||null;
+   const renewal=!!active;
+
+   if(renewal&&draft.start_date<=active!.start_date){
+    throw new Error("Tanggal mulai "+contractTypeLabel(draft.contract_type)+" ("+dateLabel(draft.start_date)+") harus lebih baru dari kontrak aktif "+contractTypeLabel(active!.contract_type)+" yang dimulai "+dateLabel(active!.start_date)+".");
+   }
+   if(renewal&&active!.end_date&&draft.start_date<=active!.end_date){
+    throw new Error("Tanggal mulai kontrak baru ("+dateLabel(draft.start_date)+") harus setelah tanggal akhir kontrak aktif ("+dateLabel(active!.end_date)+").");
+   }
+   if(!renewal&&employee.end_date&&draft.start_date<=employee.end_date){
+    throw new Error("Tanggal mulai ("+dateLabel(draft.start_date)+") harus setelah tanggal akhir kerja pada Master Data ("+dateLabel(employee.end_date)+"). Periksa tanggal akhir karyawan sebelum mencatat kontrak baru.");
+   }
+
    if(documentFile){
     setUploading(true);
     const ext=documentFile.name.split(".").pop()?.toLowerCase()||"pdf";
@@ -206,33 +242,53 @@ export function EmployeeContracts(){
     const {error:uploadError}=await db.storage.from("employee-contracts").upload(uploadedPath,documentFile,{contentType:documentFile.type,upsert:false});
     if(uploadError)throw uploadError;
    }
-   const {data:renewed,error:renewError}=await db.rpc("renew_employee_contract",{
-    p_employee_id:draft.employee_id,
-    p_contract_number:draft.contract_number.trim()||null,
-    p_contract_type:draft.contract_type,
-    p_start_date:draft.start_date,
-    p_end_date:draft.end_date||null,
-    p_notes:draft.notes.trim()||null,
-    p_project:draft.project.trim()||null
-   });
-   if(renewError){
-    if(uploadedPath)await db.storage.from("employee-contracts").remove([uploadedPath]);
-    throw renewError;
-   }
-   if(!renewed){
-    if(uploadedPath)await db.storage.from("employee-contracts").remove([uploadedPath]);
-    throw new Error("Pembaruan kontrak tidak menghasilkan catatan baru.");
-   }
-   if(uploadedPath){
-    const {error:pathError}=await db.from("employee_contracts").update({document_path:uploadedPath}).eq("id",renewed);
-    if(pathError)throw new Error("Kontrak tersimpan, tetapi path dokumen gagal disimpan: "+pathError.message);
-   }
-   setModal(false);setDocumentFile(null);setNotice("Kontrak kerja berhasil disimpan. Riwayat kontrak sebelumnya tetap tersimpan.");
 
+   let contractId:string|null=null;
+   if(renewal){
+    const {data:renewed,error:renewError}=await db.rpc("renew_employee_contract",{
+      p_employee_id:draft.employee_id,
+      p_contract_number:draft.contract_number.trim()||null,
+      p_contract_type:draft.contract_type,
+      p_start_date:draft.start_date,
+      p_end_date:draft.end_date||null,
+      p_notes:draft.notes.trim()||null,
+      p_project:draft.project.trim()||null
+    });
+    if(renewError)throw renewError;
+    contractId=renewed;
+   }else{
+    // First contract record must not call a renewal RPC.
+    const {data:created,error:createError}=await db.from("employee_contracts").insert({
+      employee_id:draft.employee_id,
+      contract_number:draft.contract_number.trim()||null,
+      contract_type:draft.contract_type,
+      start_date:draft.start_date,
+      end_date:draft.end_date||null,
+      notes:draft.notes.trim()||null,
+      project:draft.project.trim()||null,
+      status:"ACTIVE",
+      created_by:user.id
+    }).select("id").single();
+    if(createError)throw createError;
+    contractId=created?.id||null;
+   }
+   if(!contractId)throw new Error("Penyimpanan tidak mengembalikan ID kontrak. Periksa histori kontrak sebelum mencoba ulang.");
+   if(uploadedPath){
+    const {error:pathError}=await db.from("employee_contracts").update({document_path:uploadedPath}).eq("id",contractId);
+    if(pathError)throw new Error("Kontrak sudah tercatat, tetapi referensi dokumen gagal disimpan. ID kontrak: "+contractId+". Detail: "+formatSupabaseError(pathError));
+   }
+   setModal(false);setDocumentFile(null);setNotice(renewal?"Perpanjangan kontrak berhasil disimpan. Riwayat sebelumnya tetap dipertahankan.":"Kontrak pertama berhasil dicatat. Kontrak PKWTT tanpa tanggal akhir diperbolehkan.");
    await load();
-  }catch(e){setError(e instanceof Error?e.message:"Kontrak gagal disimpan.");}
-  finally{setUploading(false);setSaving(false);}
+  }catch(e){
+   const message=formatSupabaseError(e);
+   if(uploadedPath){
+    try{const db=createClient();const {error:removeError}=await db.storage.from("employee-contracts").remove([uploadedPath]);if(removeError)console.error("Gagal membersihkan file kontrak sementara:",formatSupabaseError(removeError));}
+    catch(cleanupError){console.error("Gagal membersihkan file kontrak sementara:",formatSupabaseError(cleanupError));}
+   }
+   setError(message);
+  }finally{setUploading(false);setSaving(false);}
  }
+
 
  return <div className="space-y-6">
   <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
