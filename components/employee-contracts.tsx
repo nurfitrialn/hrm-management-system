@@ -79,7 +79,7 @@ export function EmployeeContracts(){
    const settings=companyData?.settings as {companies?:CompanyIdentity[];activeId?:string}|null;
    const companies=settings?.companies||[];
    setCompany(companies.find(entry=>entry.id===settings?.activeId)||companies[0]||null);
-  }catch(e){setError(e instanceof Error?e.message:"Data kontrak gagal dimuat.");}
+  }catch(e){setError(formatSupabaseError(e));}
   finally{setLoading(false);}
  }
  useEffect(()=>{void load();},[]);
@@ -312,7 +312,7 @@ export function EmployeeContracts(){
   </section>
   {modal&&<div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><div className="my-6 w-full max-w-2xl rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">Perbarui Kontrak Kerja</h2><p className="mt-1 text-xs text-slate-500">Pembaruan membuat catatan baru dan mempertahankan kontrak sebelumnya.</p></div><button onClick={()=>setModal(false)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X size={18}/></button></div><div className="grid gap-4 p-5 sm:grid-cols-2">
    <label className={label}>Karyawan *<select value={draft.employee_id} onChange={e=>setDraft({...draft,employee_id:e.target.value})} className={field}><option value="">Pilih karyawan</option>{employees.filter(e=>e.employment_status==="ACTIVE").map(e=><option key={e.id} value={e.id}>{e.npk} · {e.full_name}</option>)}</select></label>
-   <label className={label}>Jenis kontrak *<select value={draft.contract_type} onChange={e=>setDraft({...draft,contract_type:e.target.value})} className={field}><option value="PKWT">PKWT</option><option value="PKWTT">PKWTT</option><option value="PHL">PHL</option><option value="PROBATION">Probation</option><option value="OTHER">Lainnya</option></select></label>
+   <label className={label}>Jenis kontrak *<select value={draft.contract_type} onChange={e=>setDraft({...draft,contract_type:e.target.value})} className={field}><option value="PKWT">PKWT</option><option value="PKWTT">PKWTT (Tanpa batas waktu / tanggal akhir opsional)</option><option value="PHL">PHL</option><option value="PROBATION">Probation</option><option value="OTHER">Lainnya</option></select></label>
    <label className={label}>Nomor kontrak<input value={draft.contract_number} onChange={e=>setDraft({...draft,contract_number:e.target.value})} className={field} placeholder="Nomor dokumen kontrak"/></label>
    <label className={label}>Tanggal mulai *<input type="date" value={draft.start_date} onChange={e=>setDraft({...draft,start_date:e.target.value})} className={field}/></label>
    <label className={label}>Tanggal berakhir<input type="date" value={draft.end_date} onChange={e=>setDraft({...draft,end_date:e.target.value})} className={field}/></label>
