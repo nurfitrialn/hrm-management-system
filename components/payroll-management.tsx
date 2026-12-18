@@ -735,32 +735,50 @@ export function PayrollManagement() {
         const transportPolicy=transportVersion?.transport_rules||{};
         const transportItem=items.find(x=>x.code==="TUNJ_TRANSPORT"&&x.type==="EARNING"&&x.method==="FIXED");
         const transportDistance=employee.transport_distance_km===null||employee.transport_distance_km===undefined?null:Number(employee.transport_distance_km);
+        const isDailyPayroll=comp?.pay_type==="DAILY";
+        const isMonthlyPayroll=comp?.pay_type==="MONTHLY";
         let transportAmount:number|null=0;
         let transportStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE"=transportItem||transportPolicy.daily_distance_enabled?"PENDING":"NOT_APPLICABLE";
         let transportDetail="Tidak ada komponen transport untuk karyawan ini.";
-        if(transportPolicy.monthly_enabled===true&&transportItem){
+        if(isDailyPayroll){
+          // Daily-paid employees are paid transport per verified attendance day, never by a 20/22-day monthly prorata.
+          if(transportPolicy.daily_distance_enabled===true){
+            const tiers=Array.isArray(transportPolicy.distance_tiers)?transportPolicy.distance_tiers:[];
+            const tier=transportDistance===null?null:tiers.find((v:any)=>transportDistance>=Number(v.min_km??0)&&(v.max_km===null||v.max_km===undefined||transportDistance<=Number(v.max_km)));
+            if(transportDistance===null||!tier){transportAmount=null;transportStatus="PENDING";transportDetail="Jarak perjalanan karyawan belum tersedia atau tidak masuk tier kebijakan transport harian.";}
+            else if(unresolvedScheduleDates.length){transportAmount=null;transportStatus="PENDING";transportDetail=unresolvedScheduleDates.length+" hari kerja belum terverifikasi; jumlah hari transport harian belum final.";}
+            else{
+              const eligibleDays=Math.max(0,presentDays-(transportPolicy.exclude_work_accident===true?Array.from(verifiedAccidentDates).filter(date=>verifiedPresentDates.has(date)).length:0));
+              const dailyTransportRate=Number(tier.daily_amount||0);
+              transportAmount=eligibleDays*dailyTransportRate;
+              transportStatus="KNOWN";
+              transportDetail="Transport harian: "+eligibleDays+" hari masuk terverifikasi × Rp "+dailyTransportRate.toLocaleString("id-ID")+"/hari. Tidak menggunakan prorata bulanan.";
+            }
+          }else if(transportItem){
+            // A fixed assignment is the per-day rate for daily-paid employees, not a full-period amount.
+            if(unresolvedScheduleDates.length){transportAmount=null;transportStatus="PENDING";transportDetail=unresolvedScheduleDates.length+" hari kerja belum terverifikasi; jumlah hari transport harian belum final.";}
+            else{
+              const eligibleDays=Math.max(0,presentDays-(transportPolicy.exclude_work_accident===true?Array.from(verifiedAccidentDates).filter(date=>verifiedPresentDates.has(date)).length:0));
+              const dailyTransportRate=Number(transportItem.amount||0);
+              transportAmount=dailyTransportRate*eligibleDays;
+              transportStatus="KNOWN";
+              transportDetail="Transport harian: Rp "+dailyTransportRate.toLocaleString("id-ID")+"/hari × "+eligibleDays+" hari masuk terverifikasi. Tidak menggunakan prorata 20/22 hari.";
+            }
+          }else if(transportPolicy.daily_distance_enabled===true){
+            transportAmount=null;transportStatus="PENDING";transportDetail="Kebijakan transport harian aktif tetapi tarif karyawan tidak ditemukan.";
+          }
+        }else if(isMonthlyPayroll&&transportPolicy.monthly_enabled===true&&transportItem){
           const basis=Number(transportPolicy.monthly_prorata_days||22);
           const transportEligibleDays=Math.max(0,presentDays-(transportPolicy.pkwtt_leave_reduces_transport===true?approvedPaidLeaveDays:0));
-          if(basis>0&&transportEligibleDays>=0&&transportPolicy.eligible_day_source==="VERIFIED_SCHEDULED_ATTENDANCE"){
+          if(basis>0&&transportPolicy.eligible_day_source==="VERIFIED_SCHEDULED_ATTENDANCE"){
             transportAmount=transportItem.amount/basis*transportEligibleDays;
             transportStatus="KNOWN";
-            transportDetail="Transport bulanan: nominal ÷ "+basis+" × "+transportEligibleDays+" hari eligible terverifikasi.";
+            transportDetail="Transport bulanan: Rp "+transportItem.amount.toLocaleString("id-ID")+" ÷ "+basis+" × "+transportEligibleDays+" hari eligible terverifikasi.";
           }else{transportAmount=null;transportStatus="PENDING";transportDetail="Kebijakan transport bulanan atau sumber hari eligible belum lengkap.";}
-        }else if(transportPolicy.daily_distance_enabled===true&&transportItem){
-          const tiers=Array.isArray(transportPolicy.distance_tiers)?transportPolicy.distance_tiers:[];
-          const tier=transportDistance===null?null:tiers.find((v:any)=>transportDistance>=Number(v.min_km??0)&&(v.max_km===null||v.max_km===undefined||transportDistance<=Number(v.max_km)));
-          if(transportDistance===null||!tier){transportAmount=null;transportStatus="PENDING";transportDetail="Jarak perjalanan karyawan belum tersedia atau tidak masuk tier kebijakan.";}
-          else if(unresolvedScheduleDates.length){transportAmount=null;transportStatus="PENDING";transportDetail=unresolvedScheduleDates.length+" hari kerja belum terverifikasi; jumlah hari transport harian belum final.";}
-          else{
-            const eligibleDays=Math.max(0,presentDays-(transportPolicy.exclude_work_accident===true?Array.from(verifiedAccidentDates).filter(date=>verifiedPresentDates.has(date)).length:0));
-            transportAmount=eligibleDays*Number(tier.daily_amount||0);
-            transportStatus="KNOWN";
-            transportDetail="Transport harian: "+eligibleDays+" hari eligible × tarif jarak "+transportDistance+" km.";
-          }
-        }else if(transportItem){
-          transportAmount=transportItem.amount;transportStatus="KNOWN";transportDetail="Nominal transport tetap sesuai record employee_salary_components; tidak diprorata karena kebijakan transport periode ini tidak menetapkan basis prorata.";
-        }else if(transportPolicy.daily_distance_enabled===true){
-          transportAmount=null;transportStatus="PENDING";transportDetail="Kebijakan transport jarak aktif tetapi komponen/konfigurasi transport karyawan tidak ditemukan.";
+        }else if(isMonthlyPayroll&&transportItem){
+          transportAmount=transportItem.amount;transportStatus="KNOWN";transportDetail="Transport bulanan sesuai nominal record employee_salary_components; tidak diprorata karena kebijakan periode ini tidak mengaktifkan prorata.";
+        }else if(transportPolicy.daily_distance_enabled===true||transportPolicy.monthly_enabled===true){
+          transportAmount=null;transportStatus="PENDING";transportDetail="Kebijakan transport aktif tetapi konfigurasi komponen/tarif untuk jenis penggajian ini tidak ditemukan.";
         }
         if(transportStatus==="PENDING")issues.push("Tunjangan transport: "+transportDetail);
         const bpjsSettings=bpjsVersion?.bpjs_settings||{};
@@ -819,7 +837,7 @@ export function PayrollManagement() {
       const auditRows=rows.flatMap(row=>[
         {employee:row.employee,category:"Gaji pokok",component:row.compensation?.pay_type==="DAILY"?"Tarif harian × hari dibayar":"Gaji bulanan/prorata",amount:row.basePay,status:row.unresolvedDays>0?"PENDING" as const:row.basePay!==null?"KNOWN" as const:"PENDING" as const,detail:row.compensation?.pay_type==="DAILY"?row.scheduledDays+" hari kerja terjadwal; "+row.payableDays+" hari dibayar dari absensi/pengecualian valid. "+(row.unresolvedDays?row.unresolvedDays+" hari belum terverifikasi; nominal sementara.":""):row.compensation?.pay_type==="MONTHLY"?"Gaji bulanan dan prorata parsial berdasarkan tanggal efektif serta basis 22/25 hari.":"Kalkulasi gaji belum tersedia."},
         {employee:row.employee,category:"Absensi",component:"Hadir "+row.presentDays+" hari · Terlambat "+row.lateMinutes+" menit",amount:null,status:row.unresolvedDays===0?"KNOWN" as const:"PENDING" as const,detail:row.unresolvedDays===0?"Data jadwal dan absensi terverifikasi/pengecualian terselesaikan.":row.unresolvedDays+" hari jadwal belum terverifikasi; hanya nominal hari terverifikasi yang ditampilkan dan proses final tetap ditahan."},
-        ...row.items.map(item=>({employee:row.employee,category:item.type==="EARNING"?"Tunjangan/penghasilan":"Potongan",component:item.name,amount:item.method==="FIXED"?item.amount:null,status:item.method==="FIXED"?"KNOWN" as const:"PENDING" as const,detail:item.method==="FIXED"?"Nominal konfigurasi tersedia; perlu rekonsiliasi tanggal efektif.":"Komponen persentase memerlukan dasar hitung."})),
+        ...row.items.filter(item=>item.code!=="TUNJ_TRANSPORT").map(item=>({employee:row.employee,category:item.type==="EARNING"?"Tunjangan/penghasilan":"Potongan",component:item.name,amount:item.method==="FIXED"?item.amount:null,status:item.method==="FIXED"?"KNOWN" as const:"PENDING" as const,detail:item.method==="FIXED"?"Nominal konfigurasi tersedia; perlu rekonsiliasi tanggal efektif.":"Komponen persentase memerlukan dasar hitung."})),
 
         {employee:row.employee,category:"Transport",component:"Tunjangan Transport",amount:row.transportStatus==="KNOWN"?row.transportAmount:null,status:row.transportStatus==="KNOWN"?"KNOWN" as const:"PENDING" as const,detail:row.transportDetail},
          {employee:row.employee,category:"Lembur",component:"Lembur disetujui ("+(row.overtimeMinutes/60).toLocaleString("id-ID",{maximumFractionDigits:2})+" jam)",amount:row.overtimeStatus==="KNOWN"?row.overtimeAmount:null,status:row.overtimeStatus==="NOT_APPLICABLE"?"EXCLUDED" as const:row.overtimeStatus,detail:row.overtimeStatus==="KNOWN"?"Jam disetujui × tarif dasar per jam × faktor pada kebijakan lembur APPROVED.":"Kebijakan lembur belum siap/terkonfirmasi atau daftar kandidat pengecualian perlu diperiksa HRD."},

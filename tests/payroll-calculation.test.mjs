@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateApprovedOvertime, uniqueDates } from "../lib/payroll-calculation.mjs";
+import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates } from "../lib/payroll-calculation.mjs";
 
 test("daily pay counts unique verified payable dates and excludes unpaid dates",()=>{
   const result=calculateDailyPay(115000,["2026-11-30","2026-11-30","2026-12-01"],["2026-12-01"]);
@@ -41,4 +41,26 @@ test("overtime daily formula requires explicit 25 or 26 base",()=>{
 });
 test("same attendance scan date is only counted once",()=>{
   assert.deepEqual(uniqueDates(["2026-12-01","2026-12-01","2026-12-02"]),["2026-12-01","2026-12-02"]);
+});
+
+test("daily transport multiplies configured daily rate by 24 verified attendance days without monthly prorata",()=>{
+  const result=calculateDailyTransport(15000,24);
+  assert.equal(result.amount,360000);
+  assert.equal(result.eligible_days,24);
+  assert.equal(result.status,"KNOWN");
+});
+test("daily transport is zero when no verified attendance days exist",()=>{
+  const result=calculateDailyTransport(15000,0);
+  assert.equal(result.amount,0);
+  assert.equal(result.status,"KNOWN");
+});
+test("daily transport returns pending when daily rate or verified day count is invalid",()=>{
+  assert.equal(calculateDailyTransport(null,24).status,"PENDING");
+  assert.equal(calculateDailyTransport(15000,-1).status,"PENDING");
+});
+test("monthly transport retains configured 22-day prorata independently from daily transport",()=>{
+  const daily=calculateDailyTransport(15000,24);
+  const monthly=calculateMonthlyProrata(330000,22,18);
+  assert.equal(daily.amount,360000);
+  assert.equal(monthly.amount,270000);
 });
