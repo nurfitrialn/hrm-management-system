@@ -381,13 +381,20 @@ export function AttendanceDaily(){
           const operationalEnd=saturdayWindow
             ?(shift==="S2"?localStamp(workDate,21,0):(["S1","NS6"].includes(shift)?localStamp(workDate,13,0):shiftWindowEnd))
             :shiftWindowEnd;
-          const shiftWindowCutoff=new Date(operationalEnd.getTime()+240*60000);
+          // For non-overnight schedules, retain every scan on the scheduled work
+          // date, including late departures beyond the normal +4h tolerance. These
+          // late scans must remain visible for HRD review instead of disappearing.
+          // Overnight schedules keep a bounded next-day window to avoid consuming
+          // scans belonging to the following work shift.
+          const shiftWindowCutoff=shift2
+            ?new Date(operationalEnd.getTime()+240*60000)
+            :localStamp(nextKey,0,0);
           // Scan ownership follows this work schedule: current-day scans plus next-day
           // scans only for overnight shifts. No previous shift can consume this day's IN.
           const scansForDate=allScans.filter(scan=>{
             const day=dateKey(scan.stamp);
             if(shift2)return (day===workDate&&scan.stamp>=localStamp(workDate,14,0))||(day===nextKey&&scan.stamp<=shiftWindowCutoff);
-            return day===workDate&&scan.stamp>=shift1Start&&scan.stamp<=shiftWindowCutoff;
+            return day===workDate&&scan.stamp>=shift1Start;
           }).sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
           const shiftScans=scansForDate;
           const inScans=shiftScans.filter(scan=>scan.direction==="IN");
@@ -453,7 +460,8 @@ export function AttendanceDaily(){
           const cap=dow===6?(saturdayShiftCode?Math.max(0,300-breakMinutes):rule.saturday):rule.weekday;
           const elapsed=exit?Math.max(0,Math.round((exit.getTime()-entry.getTime())/60000)):0;
           const effective=exit?Math.max(0,Math.min(cap,elapsed-breakMinutes)):0;
-          const needsReview=!exit||unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd);
+          const exitBeyondOperationalWindow=!!exit&&exit>operationalEnd;
+          const needsReview=!exit||exitBeyondOperationalWindow||unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd);
           const notes=[
             "Draft dari fingerprint Solution ("+shift+").",
             "Masuk: scan IN valid pertama pada jendela shift; pulang: scan fisik terakhir setelah jam masuk dalam jendela shift, tanpa bergantung pada label arah mesin.",
@@ -462,6 +470,7 @@ export function AttendanceDaily(){
             scanCount>2?"Terdapat "+(scanCount-2)+" scan tambahan dalam jendela shift; seluruhnya tetap dipertahankan pada log mentah untuk audit.":null,
             unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd)?"Terdapat scan dengan keterangan tidak dikenali dalam jendela kerja.":null,
             !exit?"Scan pulang belum dapat ditentukan otomatis.":null,
+            exitBeyondOperationalWindow?"Scan pulang tercatat setelah batas operasional shift ("+operationalEnd.toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"})+"); waktu scan tetap ditampilkan, tetapi wajib diperiksa HRD. Jam efektif tetap dibatasi aturan kerja dan tidak otomatis menjadi lembur.":null,
             "Istirahat utama dan break tambahan total "+breakMinutes+" menit dikurangkan dari jam efektif.",
             saturdayShiftCode?"Aturan Sabtu: "+(shift==="S2"?"Shift 2 16.00–21.00":"Shift 08.00–13.00")+"; batas akhir tersebut menjadi awal penghitungan lembur.":null,
             "Wajib diverifikasi HRD."
