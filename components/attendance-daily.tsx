@@ -95,9 +95,11 @@ export function AttendanceDaily(){
   const baseFiltered=useMemo(()=>visibleRows.filter(r=>{
     const e=employeeMap.get(r.employee_id);const q=search.trim().toLowerCase();
     const matches=!q||[e?.npk||"",e?.full_name||"",deptMap.get(e?.department_id||"")||"",posMap.get(e?.position_id||"")||""].some(v=>v.toLowerCase().includes(q));
-    return matches&&(statusFilter==="ALL"||r.status===statusFilter);
-  }),[visibleRows,employeeMap,deptMap,posMap,search,statusFilter]);
-  const filtered=useMemo(()=>baseFiltered.filter(r=>attendanceTab==="single"?singleScanIds.has(r.id):!singleScanIds.has(r.id)),[baseFiltered,attendanceTab,singleScanIds]);
+    const matchesStatus=statusFilter==="ALL"||r.status===statusFilter;
+    const matchesCategory=attendanceTab==="single"?singleScanIds.has(r.id):!singleScanIds.has(r.id);
+    return matches&&matchesStatus&&matchesCategory;
+  }),[visibleRows,employeeMap,deptMap,posMap,search,statusFilter,attendanceTab,singleScanIds]);
+  const filtered=baseFiltered;
   const count=(s:AttendanceStatus)=>visibleRows.filter(r=>r.status===s).length;
   const verified=visibleRows.filter(r=>r.verification_status==="VERIFIED"||r.verification_status==="LOCKED").length;
   const lateRows=useMemo(()=>visibleRows.filter(r=>r.late_minutes>0||r.status==="LATE").sort((a,b)=>b.late_minutes-a.late_minutes),[visibleRows]);
@@ -420,13 +422,16 @@ export function AttendanceDaily(){
             continue;
           }
           const pairedScans=shiftScans.filter(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd).sort((a,b)=>a.stamp.getTime()-b.stamp.getTime());
-          const outScans=pairedScans.filter(scan=>scan.direction==="OUT");
+          const outScans=pairedScans.filter(scan=>scan.direction==="OUT"&&scan.stamp>entry);
           const inWindowScans=pairedScans.filter(scan=>scan.direction==="IN");
-          // Use the first valid IN scan as check-in and the final fingerprint timestamp
-          // in the scheduled shift window as check-out, independent of device direction labels.
-          // Intermediate scans are retained/countable for audit; there is no two-scan ceiling.
-          const exit=pairedScans.length>1?pairedScans[pairedScans.length-1].stamp:null;
-          const scanCount=pairedScans.length;
+          // Only a direction-confirmed OUT scan can close attendance. Additional IN
+          // scans must never be mistaken for check-out. Duplicate same-direction
+          // events at an identical timestamp are collapsed for the derived preview,
+          // while the original raw logs remain untouched for audit.
+          const uniquePairedScans=pairedScans.filter((scan,index,all)=>all.findIndex(x=>x.stamp.getTime()===scan.stamp.getTime()&&x.direction===scan.direction)===index);
+          const uniqueOutScans=uniquePairedScans.filter(scan=>scan.direction==="OUT"&&scan.stamp>entry);
+          const exit=uniqueOutScans.length?uniqueOutScans[uniqueOutScans.length-1].stamp:null;
+          const scanCount=uniquePairedScans.length;
           const workday=new Date(workDate+"T00:00:00");
           const dow=workday.getDay();
           if(dow===0||(dow===6&&rule.saturday===0)){
@@ -438,13 +443,13 @@ export function AttendanceDaily(){
           const cap=dow===6?(saturdayShiftCode?Math.max(0,300-breakMinutes):rule.saturday):rule.weekday;
           const elapsed=exit?Math.max(0,Math.round((exit.getTime()-entry.getTime())/60000)):0;
           const effective=exit?Math.max(0,Math.min(cap,elapsed-breakMinutes)):0;
-          const needsReview=!exit||unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd);
+          const needsReview=!exit||unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd)||inWindowScans.length>uniquePairedScans.filter(scan=>scan.direction==="IN").length;
           const notes=[
             "Draft dari fingerprint Solution ("+shift+").",
-            "Masuk: scan IN pertama pada jendela shift; pulang: fingerprint terakhir dalam jendela shift, tanpa membatasi jumlah scan.",
-            "Seluruh scan dalam jendela shift dihitung dan dipertahankan untuk audit; scan di antara masuk dan scan terakhir tidak mengganti jam masuk/pulang.",
+            "Masuk: scan IN pertama pada jendela shift; pulang: scan OUT terakhir yang waktunya setelah scan masuk.",
+            "Scan IN tambahan tidak pernah dianggap sebagai scan pulang. Log mentah tetap dipertahankan untuk audit.",
             "Jumlah scan terkait: "+scanCount+".",
-            scanCount>2?"Terdapat "+(scanCount-2)+" scan tambahan di antara scan masuk pertama dan fingerprint terakhir; seluruhnya tetap tercatat untuk audit.":null,
+            scanCount>2?"Terdapat "+(scanCount-2)+" scan tambahan dalam jendela shift; seluruhnya tetap dipertahankan pada log mentah untuk audit.":null,
             unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd)?"Terdapat scan dengan keterangan tidak dikenali dalam jendela kerja.":null,
             !exit?"Scan pulang belum dapat ditentukan otomatis.":null,
             "Istirahat utama dan break tambahan total "+breakMinutes+" menit dikurangkan dari jam efektif.",
