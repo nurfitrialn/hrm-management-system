@@ -314,7 +314,7 @@ export function PayrollManagement() {
       const details=previewEmployees.map(row=>{
         const bpjsFixed=row.items.filter(item=>item.code.startsWith("BPJS_")&&item.method==="FIXED").reduce((sum,item)=>sum+item.amount,0);
         const bpjsPercentage=Math.max(0,row.bpjsAmount-bpjsFixed);
-        const lineItems:Array<{salary_component_id:string|null;description:string;item_type:"EARNING"|"DEDUCTION";amount:number;source_reference:string;calculation_snapshot:Record<string,any>}> = row.items.filter(item=>item.method==="FIXED"&&Number(item.amount)!==0).map(item=>({
+        const lineItems:Array<{salary_component_id:string|null;description:string;item_type:"EARNING"|"DEDUCTION";amount:number;source_reference:string;calculation_snapshot:Record<string,any>}> = row.items.filter(item=>item.code!=="TUNJ_TRANSPORT"&&item.method==="FIXED"&&Number(item.amount)!==0).map(item=>({
           salary_component_id:components.find(component=>component.code===item.code)?.id||null,
           description:item.name,
           item_type:item.type==="DEDUCTION"?"DEDUCTION":"EARNING",
