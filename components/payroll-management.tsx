@@ -297,7 +297,7 @@ export function PayrollManagement() {
   async function processPayroll(){
     if(!currentPeriod){setError("Pilih periode payroll terlebih dahulu.");return;}
     if(currentPeriod.status!=="PROCESSING"){setError("Ubah periode menjadi Diproses terlebih dahulu.");return;}
-    if(!previewOpen||!previewReady||previewEmployees.length!==employees.length||previewEmployees.some(row=>row.blockers.length>0)){
+    if(!previewOpen||!previewReady||previewEmployees.length!==employees.length||previewEmployees.some(row=>row.blockers.length>0||row.unresolvedDays>0)){
       setError("Payroll belum siap. Muat pratinjau terbaru dan selesaikan seluruh temuan sebelum diproses.");return;
     }
     if(currentRole!=="HRD"&&currentRole!=="SUPER_ADMIN"){setError("Hanya HRD atau Super Admin yang dapat memproses payroll.");return;}
@@ -530,7 +530,7 @@ export function PayrollManagement() {
         const verifiedAttendanceRows=attendanceRows.filter(x=>["VERIFIED","LOCKED"].includes(String(x.verification_status||"").toUpperCase()));
         const verifiedAttendanceByDate=new Map<string,any>();
         verifiedAttendanceRows.forEach(row=>{if(!verifiedAttendanceByDate.has(row.attendance_date))verifiedAttendanceByDate.set(row.attendance_date,row);});
-        const verifiedAttendanceDates=new Set(verifiedAttendanceRows.map(x=>x.attendance_date));
+        const verifiedAttendanceDates=new Set(verifiedAttendanceByDate.keys());
         const dayOffRows=(dayOffResult.data||[]).filter(x=>x.employee_id===employee.id);
         const scheduledRows=(scheduledResult.data||[]).filter(x=>x.employee_id===employee.id);
         const scheduledDates=new Set(scheduledRows.map(x=>x.work_date));
@@ -664,7 +664,7 @@ export function PayrollManagement() {
         if(monthlyPartial&&activeCalendarDays>prorataDays)issues.push("Hari kalender efektif melebihi basis prorata 22/25; prorata bulanan perlu pemeriksaan HRD.");
         const resolvedBasePay=basePay??monthlyPay;
         const overtimePolicy=overtimeVersion?.overtime_policy||{};
-        const overtimeMinutes=overtimeRows.reduce((sum,row)=>sum+Math.max(0,Number(row.approved_minutes||0)),0);
+        const overtimeMinutes=overtimeRows.filter(row=>["APPROVED","PAID"].includes(String(row.status||"").toUpperCase())).reduce((sum,row)=>sum+Math.max(0,Number(row.approved_minutes||0)),0);
         const positionValue=employee.positions;
         const positionName=String(Array.isArray(positionValue)?positionValue[0]?.name||"":positionValue?.name||"").trim().toLowerCase();
         const isOvertimeExcluded=Array.isArray(overtimePolicy.excluded_positions)&&overtimePolicy.excluded_positions.some((item:any)=>
