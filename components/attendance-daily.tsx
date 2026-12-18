@@ -232,7 +232,9 @@ export function AttendanceDaily(){
       if(groupRuleError)throw new Error("Aturan kerja kelompok belum tersedia. Detail: "+groupRuleError.message);
       const groupRules=new Map((groupRuleData||[]).map((rule:{employee_group:string;workdays_per_week:number;effective_minutes_per_day:number;saturday_effective_minutes:number;break_minutes:number;short_break_minutes:number})=>[rule.employee_group,rule]));
       const positionsMap=new Map((posData||[]).map((p:{id:string;employee_group:string;workdays_per_week:number;saturday_effective_minutes:number;effective_minutes_per_day:number;break_minutes:number;short_break_minutes:number})=>[p.id,p]));
-      const empMap=new Map((empData||[]).filter((e:any)=>String(e.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 2")&&(draftDepartmentFilter==="ALL"||e.department_id===draftDepartmentFilter)&&(draftPositionFilter==="ALL"||e.position_id===draftPositionFilter)).map((e:{id:string;npk:string;full_name:string;position_id:string|null;department_id:string|null;placement?:string|null})=>{
+      // Resolve fingerprint mappings against ALL active employees first.
+      // Department/position filters must not make a valid mapped employee look missing.
+      const empMap=new Map((empData||[]).map((e:{id:string;npk:string;full_name:string;position_id:string|null;department_id:string|null;placement?:string|null})=>{
         const position=e.position_id?positionsMap.get(e.position_id):undefined;
         const groupRule=position?groupRules.get(position.employee_group):undefined;
         const fallback=position?.employee_group==="OPERATOR"||position?.employee_group==="LEADER";
@@ -309,6 +311,10 @@ export function AttendanceDaily(){
         for(const [employeeId,allScans] of employeeLogs){
           const emp=empMap.get(employeeId);
           if(!emp)continue;
+          const placement=String(emp.placement||"").trim().toLowerCase().replace(/\s+/g," ");
+          if(!placement.includes("plant 2"))continue;
+          if(draftDepartmentFilter!=="ALL"&&emp.department_id!==draftDepartmentFilter)continue;
+          if(draftPositionFilter!=="ALL"&&emp.position_id!==draftPositionFilter)continue;
           const approvedSickness=sicknessMap.get(employeeId+"|"+workDate);
           if(approvedSickness){
             issues.push(emp.full_name+" ("+workDate+"): terdapat catatan "+(approvedSickness==="WORK_ACCIDENT"?"kecelakaan kerja":"sakit SKD")+" yang sudah disetujui; log fingerprint tidak dibentuk menjadi absensi hadir agar tidak terjadi penghitungan ganda. Periksa jika karyawan tetap melakukan scan.");
