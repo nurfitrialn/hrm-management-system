@@ -40,6 +40,8 @@ export function OvertimeManagement() {
   const [search, setSearch] = useState("");
   const [candidateSearch,setCandidateSearch]=useState("");
   const [recordTypeFilter,setRecordTypeFilter]=useState<"ALL"|"ORDINARY"|"HOLIDAY">("ALL");
+  const [departmentFilter,setDepartmentFilter]=useState("ALL");
+  const [positionFilter,setPositionFilter]=useState("ALL");
   const [holidayDayFilter,setHolidayDayFilter]=useState<"ALL"|"DAY_OFF"|"HOLIDAY">("ALL");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -143,8 +145,11 @@ export function OvertimeManagement() {
     const q = search.trim().toLowerCase();
     const matchesText = !q || [r.employee?.npk || "", r.employee?.full_name || "", relationName(r.employee?.departments||null), relationName(r.employee?.positions||null), r.notes || ""].some(v => v.toLowerCase().includes(q));
     const isHoliday=r.source_type==="HOLIDAY_FINGERPRINT";
-    return matchesText && (filter === "ALL" || r.status === filter) && (recordTypeFilter==="ALL" || (recordTypeFilter==="HOLIDAY"?isHoliday:!isHoliday));
-  }), [rows, search, filter, recordTypeFilter]);
+    const department=relationName(r.employee?.departments||null); const position=relationName(r.employee?.positions||null);
+    return matchesText && (filter === "ALL" || r.status === filter) && (recordTypeFilter==="ALL" || (recordTypeFilter==="HOLIDAY"?isHoliday:!isHoliday)) && (departmentFilter==="ALL"||department===departmentFilter) && (positionFilter==="ALL"||position===positionFilter);
+  }), [rows, search, filter, recordTypeFilter, departmentFilter, positionFilter]);
+  const departmentOptions=useMemo(()=>Array.from(new Set(employees.map(e=>relationName(e.departments||null)).filter(x=>x!=="—"))).sort((a,b)=>a.localeCompare(b,"id")), [employees]);
+  const positionOptions=useMemo(()=>Array.from(new Set(employees.map(e=>relationName(e.positions||null)).filter(x=>x!=="—"))).sort((a,b)=>a.localeCompare(b,"id")), [employees]);
 
   const candidateDuration=(row:AttendanceCandidate)=>overtimeNetMinutes(row);
   const filteredHolidayCandidates=useMemo(()=>holidayCandidates.filter(row=>{
@@ -290,7 +295,7 @@ export function OvertimeManagement() {
     
     {activeTab==="records"&&<>
     <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="flex flex-col gap-3 xl:flex-row"><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari NPK, nama, departemen, jabatan, atau catatan..." className={input + " min-w-0 flex-1"}/><select value={recordTypeFilter} onChange={e=>setRecordTypeFilter(e.target.value as typeof recordTypeFilter)} className={input}><option value="ALL">Semua Jenis Hari</option><option value="ORDINARY">Lembur Hari Biasa</option><option value="HOLIDAY">Lembur Hari Libur</option></select><select value={filter} onChange={e => setFilter(e.target.value as Filter)} className={input}><option value="SUBMITTED">Menunggu Persetujuan</option><option value="APPROVED">Disetujui</option><option value="REJECTED">Ditolak</option><option value="PAID">Dibayar</option><option value="ALL">Semua Status</option></select></div>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5"><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari NPK, nama, atau catatan..." className={input + " min-w-0 xl:col-span-2"}/><select value={departmentFilter} onChange={e=>setDepartmentFilter(e.target.value)} className={input}><option value="ALL">Semua Departemen</option>{departmentOptions.map(name=><option key={name} value={name}>{name}</option>)}</select><select value={positionFilter} onChange={e=>setPositionFilter(e.target.value)} className={input}><option value="ALL">Semua Jabatan</option>{positionOptions.map(name=><option key={name} value={name}>{name}</option>)}</select><select value={recordTypeFilter} onChange={e=>setRecordTypeFilter(e.target.value as typeof recordTypeFilter)} className={input}><option value="ALL">Semua Jenis Hari</option><option value="ORDINARY">Lembur Hari Biasa</option><option value="HOLIDAY">Lembur Hari Libur</option></select><select value={filter} onChange={e => setFilter(e.target.value as Filter)} className={input}><option value="SUBMITTED">Menunggu Persetujuan</option><option value="APPROVED">Disetujui</option><option value="REJECTED">Ditolak</option><option value="PAID">Dibayar</option><option value="ALL">Semua Status</option></select></div>
     </section>
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Daftar Lembur</h2><p className="mt-1 text-xs text-slate-500">Menampilkan {filtered.length} dari {rows.length} catatan.</p></div>
