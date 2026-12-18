@@ -27,7 +27,7 @@ function attendanceStatusForDisplay(row:Pick<Attendance,"status"|"check_in"|"che
   // Only derive PRESENT/LATE from both scans; a single scan remains incomplete
   // and non-attendance statuses are always preserved.
   if(row.status==="ABSENT"||row.status==="SICK"||row.status==="WORK_ACCIDENT"||row.status==="LEAVE"||row.status==="PERMISSION"||row.status==="HOLIDAY"||row.status==="MISSING_IN"||row.status==="MISSING_OUT")return row.status;
-  if(!row.check_in||!row.check_out)return row.status==="MISSING_IN"||row.status==="MISSING_OUT"?row.status:"PENDING";
+  if(!row.check_in||!row.check_out)return "PENDING";
   if(Number(row.late_minutes||0)>0||row.status==="LATE")return "LATE";
   if(row.status==="PRESENT"||row.status==="PENDING")return "PRESENT";
   return row.status;
