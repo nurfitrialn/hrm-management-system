@@ -183,7 +183,7 @@ export function OvertimeManagement() {
     }catch(e){setError(errText(e));}finally{setBusy("");}
   }
   async function submitHolidayCandidate(row:HolidayCandidate){
-    if(row.needs_review||row.detected_minutes<=0){setError("Scan belum lengkap/tidak valid; perlu pemeriksaan HRD.");return;}
+    if(row.needs_review||roundedOvertimeHours(row.detected_minutes)<=0){setError("Scan belum lengkap/tidak valid atau durasi setelah pembulatan kurang dari satu jam; perlu pemeriksaan HRD.");return;}
     setBusy(row.id);setError("");setNotice("");
     try{
       const db=createClient();const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
