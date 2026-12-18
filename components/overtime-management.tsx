@@ -11,7 +11,7 @@ type Employee = { id: string; npk: string; full_name: string; placement?: string
 type Overtime = {
   id: string; employee_id: string; work_date: string; start_at: string; end_at: string;
   approved_minutes: number; status: Status; approved_by: string | null; approved_at: string | null; notes: string | null; source_attendance_id?: string | null; source_type?: string; source_work_schedule_id?: string | null; source_fingerprint_in_log_id?: string | null; source_fingerprint_out_log_id?: string | null;
-  employee?: { npk: string; full_name: string; departments?: {name:string}|null; positions?: {name:string}|null } | null;
+  employee?: { npk: string; full_name: string; placement?: string | null; departments?: OrgRelation; positions?: OrgRelation } | null;
 };
 type Filter = "ALL" | Status;
 type AttendanceCandidate = {id:string;employee_id:string;attendance_date:string;check_in:string|null;check_out:string|null;verification_status:string;status:string;employee?:{npk:string;full_name:string;departments?:OrgRelation;positions?:OrgRelation}|null;shift?:{shift_code:string;start_time:string;end_time:string;is_overnight:boolean}|null};
@@ -38,6 +38,9 @@ export function OvertimeManagement() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [filter, setFilter] = useState<Filter>("SUBMITTED");
   const [search, setSearch] = useState("");
+  const [departmentFilter,setDepartmentFilter]=useState("ALL");
+  const [positionFilter,setPositionFilter]=useState("ALL");
+  const [placementFilter,setPlacementFilter]=useState("ALL");
   const [candidateSearch,setCandidateSearch]=useState("");
   const [recordTypeFilter,setRecordTypeFilter]=useState<"ALL"|"ORDINARY"|"HOLIDAY">("ALL");
   const [holidayDayFilter,setHolidayDayFilter]=useState<"ALL"|"DAY_OFF"|"HOLIDAY">("ALL");
@@ -70,7 +73,7 @@ export function OvertimeManagement() {
       if (profileError) throw profileError;
       if (!profile?.is_active || !["SUPER_ADMIN", "HRD"].includes(profile.role)) throw new Error("Akses modul Lembur hanya untuk Super Admin dan HRD.");
       const [overtime, employeeResult] = await Promise.all([
-        db.from("overtime_records").select("id,employee_id,work_date,start_at,end_at,approved_minutes,status,approved_by,approved_at,notes,source_attendance_id,source_type,source_work_schedule_id,source_fingerprint_in_log_id,source_fingerprint_out_log_id,employee:employees(npk,full_name,departments(name),positions(name))").order("work_date", { ascending: false }).limit(500),
+        db.from("overtime_records").select("id,employee_id,work_date,start_at,end_at,approved_minutes,status,approved_by,approved_at,notes,source_attendance_id,source_type,source_work_schedule_id,source_fingerprint_in_log_id,source_fingerprint_out_log_id,employee:employees(npk,full_name,placement,departments(name),positions(name))").order("work_date", { ascending: false }).limit(500),
         db.from("employees").select("id,npk,full_name,placement,departments(name),positions(name)").eq("employment_status", "ACTIVE").order("full_name")
       ]);
       if (overtime.error) throw overtime.error;
@@ -143,8 +146,11 @@ export function OvertimeManagement() {
     const q = search.trim().toLowerCase();
     const matchesText = !q || [r.employee?.npk || "", r.employee?.full_name || "", relationName(r.employee?.departments||null), relationName(r.employee?.positions||null), r.notes || ""].some(v => v.toLowerCase().includes(q));
     const isHoliday=r.source_type==="HOLIDAY_FINGERPRINT";
-    return matchesText && (filter === "ALL" || r.status === filter) && (recordTypeFilter==="ALL" || (recordTypeFilter==="HOLIDAY"?isHoliday:!isHoliday));
-  }), [rows, search, filter, recordTypeFilter]);
+    const department=relationName(r.employee?.departments||null);
+    const position=relationName(r.employee?.positions||null);
+    const placement=r.employee?.placement||"—";
+    return matchesText && (departmentFilter==="ALL"||department===departmentFilter) && (positionFilter==="ALL"||position===positionFilter) && (placementFilter==="ALL"||placement===placementFilter) && (filter === "ALL" || r.status === filter) && (recordTypeFilter==="ALL" || (recordTypeFilter==="HOLIDAY"?isHoliday:!isHoliday));
+  }), [rows, search, filter, recordTypeFilter, departmentFilter, positionFilter, placementFilter]);
 
   const candidateDuration=(row:AttendanceCandidate)=>overtimeNetMinutes(row);
   const filteredHolidayCandidates=useMemo(()=>holidayCandidates.filter(row=>{
@@ -289,8 +295,15 @@ export function OvertimeManagement() {
     </section>
     
     {activeTab==="records"&&<>
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="flex flex-col gap-3 xl:flex-row"><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari NPK, nama, departemen, jabatan, atau catatan..." className={input + " min-w-0 flex-1"}/><select value={recordTypeFilter} onChange={e=>setRecordTypeFilter(e.target.value as typeof recordTypeFilter)} className={input}><option value="ALL">Semua Jenis Hari</option><option value="ORDINARY">Lembur Hari Biasa</option><option value="HOLIDAY">Lembur Hari Libur</option></select><select value={filter} onChange={e => setFilter(e.target.value as Filter)} className={input}><option value="SUBMITTED">Menunggu Persetujuan</option><option value="APPROVED">Disetujui</option><option value="REJECTED">Ditolak</option><option value="PAID">Dibayar</option><option value="ALL">Semua Status</option></select></div>
+    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-4">
+        <label className="relative block xl:col-span-2"><span className="mb-1 block text-xs font-medium text-slate-600">Pencarian</span><Search size={16} className="absolute left-3 top-[2.35rem] text-slate-400"/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari NPK, nama karyawan, departemen, jabatan, penempatan, atau catatan..." className={input + " min-w-0 w-full pl-9"}/></label>
+        <label className="block"><span className="mb-1 block text-xs font-medium text-slate-600">Departemen</span><select value={departmentFilter} onChange={e=>setDepartmentFilter(e.target.value)} className={input+" w-full"}><option value="ALL">Semua Departemen</option>{Array.from(new Set(employees.map(e=>relationName(e.departments)).filter(v=>v!=="—"))).sort().map(v=><option key={v} value={v}>{v}</option>)}</select></label>
+        <label className="block"><span className="mb-1 block text-xs font-medium text-slate-600">Jabatan</span><select value={positionFilter} onChange={e=>setPositionFilter(e.target.value)} className={input+" w-full"}><option value="ALL">Semua Jabatan</option>{Array.from(new Set(employees.map(e=>relationName(e.positions)).filter(v=>v!=="—"))).sort().map(v=><option key={v} value={v}>{v}</option>)}</select></label>
+        <label className="block"><span className="mb-1 block text-xs font-medium text-slate-600">Penempatan</span><select value={placementFilter} onChange={e=>setPlacementFilter(e.target.value)} className={input+" w-full"}><option value="ALL">Semua Penempatan</option>{Array.from(new Set(employees.map(e=>e.placement||"").filter(Boolean))).sort().map(v=><option key={v} value={v}>{v}</option>)}</select></label>
+        <label className="block"><span className="mb-1 block text-xs font-medium text-slate-600">Jenis Hari</span><select value={recordTypeFilter} onChange={e=>setRecordTypeFilter(e.target.value as typeof recordTypeFilter)} className={input+" w-full"}><option value="ALL">Semua Jenis Hari</option><option value="ORDINARY">Lembur Hari Biasa</option><option value="HOLIDAY">Lembur Hari Libur</option></select></label>
+        <label className="block"><span className="mb-1 block text-xs font-medium text-slate-600">Status</span><select value={filter} onChange={e => setFilter(e.target.value as Filter)} className={input+" w-full"}><option value="SUBMITTED">Menunggu Persetujuan</option><option value="APPROVED">Disetujui</option><option value="REJECTED">Ditolak</option><option value="PAID">Dibayar</option><option value="ALL">Semua Status</option></select></label>
+      </div>
     </section>
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Daftar Lembur</h2><p className="mt-1 text-xs text-slate-500">Menampilkan {filtered.length} dari {rows.length} catatan.</p></div>
