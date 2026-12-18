@@ -272,7 +272,7 @@ export function EmployeeContracts(){
     contractId=created||null;
    }
    if(!contractId)throw new Error("Penyimpanan tidak mengembalikan ID kontrak. Periksa histori kontrak sebelum mencoba ulang.");
-   if(uploadedPath){
+   if(uploadedPath&&renewal){
     const {error:pathError}=await db.from("employee_contracts").update({document_path:uploadedPath}).eq("id",contractId);
     if(pathError)throw new Error("Kontrak sudah tercatat, tetapi referensi dokumen gagal disimpan. ID kontrak: "+contractId+". Detail: "+formatSupabaseError(pathError));
    }
