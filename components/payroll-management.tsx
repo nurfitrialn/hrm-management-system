@@ -173,6 +173,22 @@ export function PayrollManagement() {
   const [bpjsTableStatus,setBpjsTableStatus]=useState("ALL");
   const [bpjsTableDepartment,setBpjsTableDepartment]=useState("ALL");
   const [bpjsEditingAssignmentId,setBpjsEditingAssignmentId]=useState("");
+  const [bpjsBulkOpen,setBpjsBulkOpen]=useState(false);
+  const [bpjsBulkLoading,setBpjsBulkLoading]=useState(false);
+  const [bpjsBulkSaving,setBpjsBulkSaving]=useState(false);
+  const [bpjsBulkSearch,setBpjsBulkSearch]=useState("");
+  const [bpjsBulkDepartment,setBpjsBulkDepartment]=useState("ALL");
+  const [bpjsBulkSelected,setBpjsBulkSelected]=useState<string[]>([]);
+  const [bpjsBulkContracts,setBpjsBulkContracts]=useState<any[]>([]);
+  const [bpjsBulkHealthEnabled,setBpjsBulkHealthEnabled]=useState(true);
+  const [bpjsBulkEmploymentEnabled,setBpjsBulkEmploymentEnabled]=useState(true);
+  const [bpjsBulkHealthAmount,setBpjsBulkHealthAmount]=useState("1");
+  const [bpjsBulkEmploymentAmount,setBpjsBulkEmploymentAmount]=useState("3");
+  const [bpjsBulkHealthMethod,setBpjsBulkHealthMethod]=useState<"FIXED"|"PERCENTAGE">("PERCENTAGE");
+  const [bpjsBulkEmploymentMethod,setBpjsBulkEmploymentMethod]=useState<"FIXED"|"PERCENTAGE">("PERCENTAGE");
+  const [bpjsBulkEffectiveFrom,setBpjsBulkEffectiveFrom]=useState(today());
+  const [bpjsBulkReview,setBpjsBulkReview]=useState(false);
+  const [bpjsBulkResult,setBpjsBulkResult]=useState<{created:number;updated:number;skipped:number;failed:number;details:string[]} | null>(null);
   const [bpjsHealthEmployerRate,setBpjsHealthEmployerRate]=useState("4");
   const [bpjsHealthEmployeeRate,setBpjsHealthEmployeeRate]=useState("1");
   const [bpjsHealthWageBase,setBpjsHealthWageBase]=useState<"BASIC_PLUS_FIXED"|"BASIC_ONLY">("BASIC_PLUS_FIXED");
@@ -1340,6 +1356,86 @@ export function PayrollManagement() {
       if(e&&e.code!=="23505")throw e;
     }
   }
+
+  const activePkwttEmployees=employees.filter(employee=>{
+    const contracts=bpjsBulkContracts.filter(contract=>contract.employee_id===employee.id&&contract.status==="ACTIVE"&&contract.contract_type==="PKWTT"&&contract.start_date<=bpjsBulkEffectiveFrom&&(!contract.end_date||contract.end_date>=bpjsBulkEffectiveFrom));
+    return contracts.length===1;
+  });
+  const bulkDepartmentName=(employee:Employee)=>Array.isArray(employee.departments)?employee.departments[0]?.name||"":employee.departments?.name||"";
+  const bulkFilteredEmployees=activePkwttEmployees.filter(employee=>(bpjsBulkDepartment==="ALL"||bulkDepartmentName(employee)===bpjsBulkDepartment)&&(!bpjsBulkSearch.trim()||[employee.npk,employee.full_name,bulkDepartmentName(employee)].some(value=>String(value||"").toLocaleLowerCase("id-ID").includes(bpjsBulkSearch.trim().toLocaleLowerCase("id-ID")))));
+  const bulkDefinitions=[
+    {enabled:bpjsBulkHealthEnabled,code:"BPJS_KESEHATAN",amount:bpjsBulkHealthAmount,method:bpjsBulkHealthMethod},
+    {enabled:bpjsBulkEmploymentEnabled,code:"BPJS_KETENAGAKERJAAN",amount:bpjsBulkEmploymentAmount,method:bpjsBulkEmploymentMethod}
+  ];
+  const bulkPreview=bpjsBulkSelected.map(employeeId=>{
+    const employee=activePkwttEmployees.find(item=>item.id===employeeId);
+    const activeContract=bpjsBulkContracts.filter(contract=>contract.employee_id===employeeId&&contract.status==="ACTIVE"&&contract.contract_type==="PKWTT"&&contract.start_date<=bpjsBulkEffectiveFrom&&(!contract.end_date||contract.end_date>=bpjsBulkEffectiveFrom));
+    const changes=bulkDefinitions.filter(definition=>definition.enabled).map(definition=>{
+      const component=components.find(item=>item.code===definition.code);
+      const existing=component?employeeComponents.filter(item=>item.employee_id===employeeId&&item.salary_component_id===component.id&&item.effective_from<=bpjsBulkEffectiveFrom&&(!item.effective_to||item.effective_to>=bpjsBulkEffectiveFrom)):[];
+      return {code:definition.code,label:definition.code==="BPJS_KESEHATAN"?"BPJS Kesehatan":"BPJS Ketenagakerjaan",action:existing.length>1?"REVIEW":existing.length===1?"UPDATE":"CREATE",existing:existing.length,amount:definition.amount,method:definition.method};
+    });
+    return {employee,contract:activeContract[0]||null,contractCount:activeContract.length,changes};
+  }).filter(row=>row.employee);
+  async function openBpjsBulk(){
+    setBpjsBulkLoading(true);setError("");setNotice("");setBpjsBulkResult(null);setBpjsBulkReview(false);
+    try{
+      const db=createClient();
+      const {data,error:contractError}=await db.from("employee_contracts").select("id,employee_id,contract_type,start_date,end_date,status").eq("contract_type","PKWTT").eq("status","ACTIVE").lte("start_date",bpjsBulkEffectiveFrom).or("end_date.is.null,end_date.gte."+bpjsBulkEffectiveFrom).limit(20000);
+      if(contractError)throw contractError;
+      setBpjsBulkContracts(data||[]);
+      const ids=new Set((data||[]).map((contract:any)=>contract.employee_id));
+      setBpjsBulkSelected(employees.filter(employee=>ids.has(employee.id)).map(employee=>employee.id));
+      setBpjsBulkOpen(true);
+    }catch(e){setError("Daftar kontrak PKWTT tidak dapat dibaca: "+errorText(e));}
+    finally{setBpjsBulkLoading(false);}
+  }
+  function toggleBulkEmployee(id:string,checked:boolean){
+    setBpjsBulkSelected(current=>checked?[...new Set([...current,id])]:current.filter(value=>value!==id));
+  }
+  async function saveBpjsBulk(){
+    if(!bpjsBulkSelected.length){setError("Pilih minimal satu karyawan PKWTT.");return;}
+    if(!bulkDefinitions.some(definition=>definition.enabled)){setError("Aktifkan minimal satu komponen BPJS.");return;}
+    for(const definition of bulkDefinitions.filter(item=>item.enabled)){
+      const amount=Number(definition.amount);
+      if(!Number.isFinite(amount)||amount<=0||definition.method==="PERCENTAGE"&&amount>100){setError("Nominal/persentase komponen BPJS tidak valid.");return;}
+      if(!components.some(component=>component.code===definition.code)){setError("Komponen "+definition.code+" belum tersedia. Buka pengaturan BPJS individual satu kali agar komponen master dibuat, lalu muat ulang.");return;}
+    }
+    setBpjsBulkSaving(true);setError("");setBpjsBulkResult(null);
+    try{
+      const db=createClient();
+      const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
+      const {data:contractRows,error:contractError}=await db.from("employee_contracts").select("id,employee_id,contract_type,start_date,end_date,status").in("employee_id",bpjsBulkSelected).eq("contract_type","PKWTT").eq("status","ACTIVE").lte("start_date",bpjsBulkEffectiveFrom).or("end_date.is.null,end_date.gte."+bpjsBulkEffectiveFrom).limit(20000);
+      if(contractError)throw contractError;
+      const validIds=new Set((contractRows||[]).map((row:any)=>row.employee_id));
+      const rejected=bpjsBulkSelected.filter(id=>!validIds.has(id));
+      const details:string[]=[];
+      let created=0,updated=0,skipped=rejected.length,failed=0;
+      for(const employeeId of bpjsBulkSelected.filter(id=>validIds.has(id))){
+        for(const definition of bulkDefinitions.filter(item=>item.enabled)){
+          const component=components.find(item=>item.code===definition.code);
+          if(!component){failed++;details.push(employeeId+": komponen "+definition.code+" tidak tersedia.");continue;}
+          const {data:existing,error:existingError}=await db.from("employee_salary_components").select("id,amount,effective_from,effective_to").eq("employee_id",employeeId).eq("salary_component_id",component.id).lte("effective_from",bpjsBulkEffectiveFrom).or("effective_to.is.null,effective_to.gte."+bpjsBulkEffectiveFrom).limit(20);
+          if(existingError){failed++;details.push(employeeId+": gagal memeriksa "+definition.code+".");continue;}
+          if((existing||[]).length>1){skipped++;details.push(employeeId+": "+definition.code+" memiliki beberapa penetapan aktif; perlu rekonsiliasi.");continue;}
+          if((existing||[]).length===1){
+            const row=existing![0];
+            const {error:updateError}=await db.from("employee_salary_components").update({amount:Number(definition.amount),effective_from:bpjsBulkEffectiveFrom}).eq("id",row.id);
+            if(updateError){failed++;details.push(employeeId+": gagal memperbarui "+definition.code+": "+updateError.message);continue;}
+            updated++;
+          }else{
+            const {error:insertError}=await db.from("employee_salary_components").insert({employee_id:employeeId,salary_component_id:component.id,amount:Number(definition.amount),effective_from:bpjsBulkEffectiveFrom});
+            if(insertError){failed++;details.push(employeeId+": gagal menambahkan "+definition.code+": "+insertError.message);continue;}
+            created++;
+          }
+        }
+      }
+      setBpjsBulkResult({created,updated,skipped,failed,details});
+      setNotice("Proses BPJS massal selesai. Dibuat: "+created+", diperbarui: "+updated+", dilewati: "+skipped+", gagal: "+failed+".");
+      await load();
+    }catch(e){setError("Pengaturan massal gagal: "+errorText(e));}
+    finally{setBpjsBulkSaving(false);}
+  }
   async function openBpjsSetup(){
     setSaving(true);setError("");setNotice("");
     try{const db=createClient();await ensureBpjsComponents(db);await load();setBpjsOpen(true);}
@@ -1737,7 +1833,7 @@ export function PayrollManagement() {
           <div><h2 className="font-semibold text-slate-900">Daftar Potongan BPJS Karyawan</h2><p className="mt-1 text-xs text-slate-500">{currentPeriod?currentPeriod.period_label:"Pilih periode payroll untuk menentukan kepesertaan yang berlaku."} · Satu tabel untuk BPJS Kesehatan dan Ketenagakerjaan.</p></div>
           <div className="flex flex-wrap gap-2">
             <button onClick={exportBpjsRows} disabled={!bpjsFilteredRows.length} className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold disabled:opacity-40"><Download size={14} className="mr-1 inline"/> Ekspor Excel</button>
-            <button onClick={()=>void openBpjsSetup()} disabled={saving} className="h-9 rounded-lg bg-[#176044] px-3 text-xs font-semibold text-white disabled:opacity-50"><Plus size={14} className="mr-1 inline"/> Atur BPJS Karyawan</button>
+            <button onClick={()=>void openBpjsBulk()} disabled={bpjsBulkLoading} className="h-9 rounded-lg border border-emerald-200 px-3 text-xs font-semibold text-emerald-800 disabled:opacity-50"><Users size={14} className="mr-1 inline"/>{bpjsBulkLoading?"Memuat PKWTT...":"Atur BPJS Massal"}</button><button onClick={()=>void openBpjsSetup()} disabled={saving} className="h-9 rounded-lg bg-[#176044] px-3 text-xs font-semibold text-white disabled:opacity-50"><Plus size={14} className="mr-1 inline"/> Atur Individual</button>
           </div>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -2045,6 +2141,20 @@ export function PayrollManagement() {
         <div className="flex justify-end gap-2 pt-2"><button type="button" onClick={()=>setPolicyCorrectionTarget(null)} disabled={saving} className="h-10 rounded-xl border border-slate-200 px-4 text-sm">Batal</button><button type="submit" disabled={saving||!policyCorrectionDate||policyCorrectionReason.trim().length<8} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{saving?"Menyimpan...":"Simpan Koreksi"}</button></div>
       </form>
     </Modal>}
+
+    {bpjsBulkOpen&&<Modal title="Pengaturan BPJS Massal – Karyawan PKWTT" onClose={()=>{setBpjsBulkOpen(false);setBpjsBulkReview(false);}}><div className="max-h-[78vh] space-y-4 overflow-y-auto pr-1">
+      <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs leading-5 text-emerald-900">Daftar hanya memuat karyawan dengan kontrak <b>PKWTT</b> berstatus <b>ACTIVE</b> yang berlaku pada tanggal efektif. Status penggajian harian/bulanan tidak digunakan untuk menentukan PKWTT.</div>
+      <div className="grid gap-3 sm:grid-cols-2"><label className={fieldLabel}>Berlaku mulai<input type="date" value={bpjsBulkEffectiveFrom} onChange={e=>setBpjsBulkEffectiveFrom(e.target.value)} disabled={bpjsBulkReview} className={input}/></label><label className={fieldLabel}>Departemen<select value={bpjsBulkDepartment} onChange={e=>setBpjsBulkDepartment(e.target.value)} disabled={bpjsBulkReview} className={input}><option value="ALL">Semua Departemen</option>{Array.from(new Set(activePkwttEmployees.map(bulkDepartmentName).filter(Boolean))).sort().map(name=><option key={name} value={name}>{name}</option>)}</select></label></div>
+      {!bpjsBulkReview&&<><div className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={bpjsBulkSearch} onChange={e=>setBpjsBulkSearch(e.target.value)} className={input+" pl-9"} placeholder="Cari NPK atau nama karyawan PKWTT"/></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold">{bulkFilteredEmployees.length} karyawan PKWTT ditemukan · {bpjsBulkSelected.length} dipilih</p><button type="button" onClick={()=>setBpjsBulkSelected(current=>current.length===bulkFilteredEmployees.length?current.filter(id=>!bulkFilteredEmployees.some(employee=>employee.id===id)):[...new Set([...current,...bulkFilteredEmployees.map(employee=>employee.id)])])} className="text-xs font-semibold text-emerald-800">{bulkFilteredEmployees.every(employee=>bpjsBulkSelected.includes(employee.id))?"Batalkan Pilihan Filter":"Pilih Semua Hasil Filter"}</button></div>
+      <div className="max-h-56 overflow-auto rounded-xl border border-slate-200"><table className="w-full text-left text-xs"><thead className="sticky top-0 bg-slate-50"><tr><th className="p-2">Pilih</th><th className="p-2">NPK</th><th className="p-2">Nama</th><th className="p-2">Departemen</th></tr></thead><tbody>{bulkFilteredEmployees.map(employee=><tr key={employee.id} className="border-t border-slate-100"><td className="p-2"><input type="checkbox" checked={bpjsBulkSelected.includes(employee.id)} onChange={e=>toggleBulkEmployee(employee.id,e.target.checked)}/></td><td className="p-2">{employee.npk}</td><td className="p-2 font-medium">{employee.full_name}</td><td className="p-2">{bulkDepartmentName(employee)||"—"}</td></tr>)}</tbody></table>{bulkFilteredEmployees.length===0&&<p className="p-6 text-center text-sm text-slate-500">Tidak ada kontrak PKWTT aktif yang sesuai tanggal.</p>}</div>
+      <div className="grid gap-3 rounded-xl border border-slate-200 p-3 sm:grid-cols-2"><div className="space-y-2"><label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={bpjsBulkHealthEnabled} onChange={e=>setBpjsBulkHealthEnabled(e.target.checked)}/> BPJS Kesehatan</label>{bpjsBulkHealthEnabled&&<><select value={bpjsBulkHealthMethod} onChange={e=>setBpjsBulkHealthMethod(e.target.value as "FIXED"|"PERCENTAGE")} className={input}><option value="PERCENTAGE">Persentase (%)</option><option value="FIXED">Nominal (Rp)</option></select><input type="number" min="0.01" max={bpjsBulkHealthMethod==="PERCENTAGE"?100:undefined} step="0.01" value={bpjsBulkHealthAmount} onChange={e=>setBpjsBulkHealthAmount(e.target.value)} className={input} placeholder="Potongan karyawan"/></>}</div><div className="space-y-2"><label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={bpjsBulkEmploymentEnabled} onChange={e=>setBpjsBulkEmploymentEnabled(e.target.checked)}/> BPJS Ketenagakerjaan</label>{bpjsBulkEmploymentEnabled&&<><select value={bpjsBulkEmploymentMethod} onChange={e=>setBpjsBulkEmploymentMethod(e.target.value as "FIXED"|"PERCENTAGE")} className={input}><option value="PERCENTAGE">Persentase (%)</option><option value="FIXED">Nominal (Rp)</option></select><input type="number" min="0.01" max={bpjsBulkEmploymentMethod==="PERCENTAGE"?100:undefined} step="0.01" value={bpjsBulkEmploymentAmount} onChange={e=>setBpjsBulkEmploymentAmount(e.target.value)} className={input} placeholder="Potongan karyawan"/></>}</div></div>
+      <p className="text-xs text-slate-500">Hanya bagian iuran karyawan yang dimasukkan sebagai potongan. Tarif mengikuti nilai yang dimasukkan HRD dan metode master komponen yang sudah berlaku; fitur ini tidak mengubah master komponen atau aturan iuran perusahaan.</p>
+      <div className="flex justify-end gap-2"><button type="button" onClick={()=>setBpjsBulkOpen(false)} className="h-10 rounded-xl border border-slate-200 px-4 text-sm">Batal</button><button type="button" disabled={!bpjsBulkSelected.length||(!bpjsBulkHealthEnabled&&!bpjsBulkEmploymentEnabled)} onClick={()=>setBpjsBulkReview(true)} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-40">Lanjut Pratinjau</button></div></>}
+      {bpjsBulkReview&&<><div className="rounded-xl border border-slate-200 p-3"><h3 className="font-semibold text-sm">Konfirmasi Pengaturan BPJS Massal</h3><p className="mt-1 text-xs text-slate-500">{bulkPreview.length} karyawan PKWTT · Efektif {dateLabel(bpjsBulkEffectiveFrom)}</p><div className="mt-3 max-h-52 overflow-auto"><table className="w-full text-left text-xs"><thead><tr className="border-b bg-slate-50"><th className="p-2">Karyawan</th><th className="p-2">Kontrak aktif</th><th className="p-2">Komponen</th><th className="p-2">Tindakan</th></tr></thead><tbody>{bulkPreview.map(row=><tr key={row.employee!.id} className="border-b"><td className="p-2">{row.employee!.npk} · {row.employee!.full_name}</td><td className="p-2">{row.contractCount===1?"PKWTT aktif":"Perlu pemeriksaan"}</td><td className="p-2">{row.changes.map(change=><div key={change.code}>{change.label}</div>)}</td><td className="p-2">{row.changes.map(change=><div key={change.code}>{change.action==="CREATE"?"Tambah":change.action==="UPDATE"?"Perbarui": "Perlu rekonsiliasi"}</div>)}</td></tr>)}</tbody></table></div><div className="mt-3 space-y-1 text-xs text-slate-600">{bulkDefinitions.filter(item=>item.enabled).map(item=><p key={item.code}>{item.code}: {item.method==="PERCENTAGE"?item.amount+"%":payrollMoney(Number(item.amount))}</p>)}</div></div>
+      <div className="flex justify-between gap-2"><button type="button" onClick={()=>setBpjsBulkReview(false)} className="h-10 rounded-xl border border-slate-200 px-4 text-sm">Kembali</button><button type="button" onClick={()=>void saveBpjsBulk()} disabled={bpjsBulkSaving||bulkPreview.length===0} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-40">{bpjsBulkSaving?"Menyimpan...":"Konfirmasi & Simpan Massal"}</button></div></>}
+      {bpjsBulkResult&&<div className="rounded-xl border border-slate-200 p-3 text-sm"><b>Hasil proses</b><p className="mt-1">Dibuat {bpjsBulkResult.created} · Diperbarui {bpjsBulkResult.updated} · Dilewati {bpjsBulkResult.skipped} · Gagal {bpjsBulkResult.failed}</p>{bpjsBulkResult.details.length>0&&<ul className="mt-2 max-h-32 list-disc overflow-auto pl-5 text-xs">{bpjsBulkResult.details.map((detail,index)=><li key={index}>{detail}</li>)}</ul>}</div>}
+    </div></Modal>}
     {bpjsOpen&&<Modal title={bpjsEditingAssignmentId?"Edit Penetapan BPJS Karyawan":"Atur Potongan BPJS per Karyawan"} onClose={()=>{setBpjsOpen(false);setBpjsEditingAssignmentId("");}}><form onSubmit={saveBpjs} className="space-y-4">
       <label className={fieldLabel}>Cari karyawan (NPK/Nama)<input value={bpjsEmployeeSearch} onChange={e=>{setBpjsEmployeeSearch(e.target.value);setBpjsEmployeeId("");}} required={!bpjsEmployee} className={input} placeholder="Ketik NPK atau nama"/></label>
       {bpjsEmployeeSearch&&!bpjsEmployee&&<div className="max-h-36 overflow-auto rounded-xl border border-slate-200">{bpjsMatches.map(e=><button type="button" key={e.id} onClick={()=>{setBpjsEmployeeId(e.id);setBpjsEmployeeSearch(e.npk+" — "+e.full_name);}} className="flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-emerald-50"><span>{e.full_name}</span><span className="text-slate-500">{e.npk}</span></button>)}</div>}
