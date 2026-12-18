@@ -41,6 +41,8 @@ export function OvertimeManagement() {
   const [departmentFilter,setDepartmentFilter]=useState("ALL");
   const [positionFilter,setPositionFilter]=useState("ALL");
   const [placementFilter,setPlacementFilter]=useState("ALL");
+  const [dateFrom,setDateFrom]=useState("");
+  const [dateTo,setDateTo]=useState("");
   const [candidateSearch,setCandidateSearch]=useState("");
   const [recordTypeFilter,setRecordTypeFilter]=useState<"ALL"|"ORDINARY"|"HOLIDAY">("ALL");
   const [holidayDayFilter,setHolidayDayFilter]=useState<"ALL"|"DAY_OFF"|"HOLIDAY">("ALL");
@@ -149,8 +151,9 @@ export function OvertimeManagement() {
     const department=relationName(r.employee?.departments||null);
     const position=relationName(r.employee?.positions||null);
     const placement=r.employee?.placement||"—";
-    return matchesText && (departmentFilter==="ALL"||department===departmentFilter) && (positionFilter==="ALL"||position===positionFilter) && (placementFilter==="ALL"||placement===placementFilter) && (filter === "ALL" || r.status === filter) && (recordTypeFilter==="ALL" || (recordTypeFilter==="HOLIDAY"?isHoliday:!isHoliday));
-  }), [rows, search, filter, recordTypeFilter, departmentFilter, positionFilter, placementFilter]);
+    const inDateRange=(!dateFrom||r.work_date>=dateFrom)&&(!dateTo||r.work_date<=dateTo);
+    return matchesText && inDateRange && (departmentFilter==="ALL"||department===departmentFilter) && (positionFilter==="ALL"||position===positionFilter) && (placementFilter==="ALL"||placement===placementFilter) && (filter === "ALL" || r.status === filter) && (recordTypeFilter==="ALL" || (recordTypeFilter==="HOLIDAY"?isHoliday:!isHoliday));
+  }), [rows, search, filter, recordTypeFilter, departmentFilter, positionFilter, placementFilter, dateFrom, dateTo]);
 
   const candidateDuration=(row:AttendanceCandidate)=>overtimeNetMinutes(row);
   const filteredHolidayCandidates=useMemo(()=>holidayCandidates.filter(row=>{
@@ -301,6 +304,8 @@ export function OvertimeManagement() {
         <label className="block"><span className="mb-1 block text-xs font-medium text-slate-600">Departemen</span><select value={departmentFilter} onChange={e=>setDepartmentFilter(e.target.value)} className={input+" w-full"}><option value="ALL">Semua Departemen</option>{Array.from(new Set(employees.map(e=>relationName(e.departments)).filter(v=>v!=="—"))).sort().map(v=><option key={v} value={v}>{v}</option>)}</select></label>
         <label className="block"><span className="mb-1 block text-xs font-medium text-slate-600">Jabatan</span><select value={positionFilter} onChange={e=>setPositionFilter(e.target.value)} className={input+" w-full"}><option value="ALL">Semua Jabatan</option>{Array.from(new Set(employees.map(e=>relationName(e.positions)).filter(v=>v!=="—"))).sort().map(v=><option key={v} value={v}>{v}</option>)}</select></label>
         <label className="block"><span className="mb-1 block text-xs font-medium text-slate-600">Penempatan</span><select value={placementFilter} onChange={e=>setPlacementFilter(e.target.value)} className={input+" w-full"}><option value="ALL">Semua Penempatan</option>{Array.from(new Set(employees.map(e=>e.placement||"").filter(Boolean))).sort().map(v=><option key={v} value={v}>{v}</option>)}</select></label>
+        <label className="block"><span className="mb-1 block text-xs font-medium text-slate-600">Dari Tanggal</span><input type="date" value={dateFrom} onChange={e=>setDateFrom(e.target.value)} className={input+" w-full"}/></label>
+        <label className="block"><span className="mb-1 block text-xs font-medium text-slate-600">Sampai Tanggal</span><input type="date" value={dateTo} min={dateFrom||undefined} onChange={e=>setDateTo(e.target.value)} className={input+" w-full"}/></label>
         <label className="block"><span className="mb-1 block text-xs font-medium text-slate-600">Jenis Hari</span><select value={recordTypeFilter} onChange={e=>setRecordTypeFilter(e.target.value as typeof recordTypeFilter)} className={input+" w-full"}><option value="ALL">Semua Jenis Hari</option><option value="ORDINARY">Lembur Hari Biasa</option><option value="HOLIDAY">Lembur Hari Libur</option></select></label>
         <label className="block"><span className="mb-1 block text-xs font-medium text-slate-600">Status</span><select value={filter} onChange={e => setFilter(e.target.value as Filter)} className={input+" w-full"}><option value="SUBMITTED">Menunggu Persetujuan</option><option value="APPROVED">Disetujui</option><option value="REJECTED">Ditolak</option><option value="PAID">Dibayar</option><option value="ALL">Semua Status</option></select></label>
       </div>
