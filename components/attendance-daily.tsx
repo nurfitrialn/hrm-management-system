@@ -432,7 +432,7 @@ export function AttendanceDaily(){
           // Prefer a single explicit OUT. If the Solution device labels both
           // punches IN, infer the second punch as checkout only for an unambiguous
           // two-event day with a meaningful time gap. Never guess in a multi-scan day.
-          const ambiguousExit=explicitOutScans.length>1||(!explicitOutScans.length&&laterScans.length>1);
+          const ambiguousExit=laterScans.length>1;
           const exit=ambiguousExit?null:
             explicitOutScans.length===1?explicitOutScans[0].stamp:
             inferredSecondScan?laterScans[0].stamp:null;
