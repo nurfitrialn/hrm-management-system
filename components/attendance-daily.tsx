@@ -248,10 +248,10 @@ export function AttendanceDaily(){
         return [e.id,{...e,rule}] as const;
       }));
       const {data:mappingData,error:mappingError}=await db.from("fingerprint_employee_mappings")
-        .select("source_device,device_user_id,employee_id,effective_from,effective_to")
+        .select("source_device,device_user_id,employee_id,effective_from,effective_to,is_active")
         .eq("source_device","SOLUTION");
       if(mappingError)throw new Error("Pemetaan No.ID fingerprint belum dapat dibaca. Pastikan Migration 028 sudah diterapkan dan akses HRD aktif. Detail: "+mappingError.message);
-      const mappings=(mappingData||[]) as Array<{source_device:string;device_user_id:string;employee_id:string;effective_from:string;effective_to:string|null}>;
+      const mappings=(mappingData||[]) as Array<{source_device:string;device_user_id:string;employee_id:string;effective_from:string;effective_to:string|null;is_active:boolean}>;
       const [{data:scheduleData,error:scheduleError},{data:sicknessData,error:sicknessError}]=await Promise.all([
         db.from("work_schedules")
           .select("id,employee_id,shift_id,work_date,schedule_status,shifts:shifts(id,shift_code,shift_name,start_time,end_time,break_minutes,is_overnight)")
@@ -266,6 +266,10 @@ export function AttendanceDaily(){
       const sicknessMap=new Map((sicknessData||[]).map((row:any)=>[row.employee_id+"|"+row.sick_date,row.sick_category]));
       const employeeLogs=new Map<string,Array<{stamp:Date;direction:"IN"|"OUT"|"UNKNOWN"}>>();
       const mappingIssues=new Set<string>();
+      // Fingerprint identity is resolved from the effective, active device mapping.
+      // Imported NPK is retained as an audit snapshot and is checked separately;
+      // an inactive or expired mapping must never be treated as valid just because
+      // a historical NPK happens to match a currently active employee.
       raw.forEach(log=>{
         if(!log.scan_at)return;
         const stamp=new Date(log.scan_at);
@@ -273,36 +277,49 @@ export function AttendanceDaily(){
         const deviceId=String(log.device_user_id||log.raw_payload?.no_id||"").trim();
         if(!deviceId){mappingIssues.add("Log "+log.id+": No.ID mesin tidak tersedia; tidak dibuat draft.");return;}
         const scanDay=dateKey(stamp);
-        const matched=mappings.filter(m=>m.device_user_id.trim()===deviceId&&m.effective_from<=scanDay&&(!m.effective_to||m.effective_to>=scanDay));
-        let employeeId:string|null=null;
-        if(matched.length>1){
-          mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): memiliki lebih dari satu pemetaan untuk tanggal tersebut; log ditahan untuk HRD.");
+        const allDeviceMappings=mappings.filter(m=>m.device_user_id.trim()===deviceId);
+        const effectiveMappings=allDeviceMappings.filter(m=>m.effective_from<=scanDay&&(!m.effective_to||m.effective_to>=scanDay));
+        const activeMappings=effectiveMappings.filter(m=>m.is_active);
+        if(activeMappings.length>1){
+          mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): memiliki lebih dari satu pemetaan aktif pada tanggal tersebut; log ditahan untuk HRD.");
           return;
         }
-        if(matched.length===1){
-          employeeId=matched[0].employee_id;
-          const importedEmployee=log.npk?Array.from(empMap.values()).find((e:any)=>e.npk===log.npk):undefined;
-          if(importedEmployee&&importedEmployee.id!==employeeId){
-            mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): pemetaan mesin berbeda dengan NPK hasil pencocokan saat import ("+log.npk+"); log ditahan untuk pemeriksaan HRD.");
+        let employeeId:string|null=null;
+        if(activeMappings.length===1){
+          employeeId=activeMappings[0].employee_id;
+        }else{
+          const inactiveOrExpired=effectiveMappings.length>0||allDeviceMappings.some(m=>!m.is_active&&m.effective_from<=scanDay&&(!m.effective_to||m.effective_to>=scanDay));
+          if(inactiveOrExpired){
+            mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): pemetaan ditemukan tetapi tidak aktif; aktifkan atau koreksi masa berlaku melalui menu Pemetaan ID Mesin.");
             return;
           }
-        }else{
-          // Import already stores the HRD-confirmed NPK snapshot on each accepted raw log.
-          // Use it for historical logs when no effective-dated device mapping exists.
+          // Backward-compatible fallback for accepted historical logs without any
+          // mapping record. This does not override an existing inactive/expired mapping.
           const importedEmployee=log.npk?Array.from(empMap.values()).find((e:any)=>e.npk===log.npk):undefined;
           if(importedEmployee)employeeId=importedEmployee.id;
           else{
-            mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): belum memiliki pemetaan aktif dan NPK hasil import tidak cocok dengan master karyawan; log ditahan untuk HRD.");
+            mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): tidak memiliki pemetaan aktif dan NPK hasil import tidak cocok dengan master karyawan; log ditahan untuk HRD.");
             return;
           }
         }
-        if(!employeeId||!empMap.has(employeeId)){
-          mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): karyawan hasil pemetaan tidak aktif atau tidak ditemukan.");
+        const mappedEmployee=employeeId?empMap.get(employeeId):undefined;
+        if(!mappedEmployee){
+          const inactiveEmployee=(empData||[]).find((e:any)=>e.id===employeeId);
+          if(inactiveEmployee){
+            mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): pemetaan mengarah ke karyawan "+inactiveEmployee.npk+" ("+inactiveEmployee.full_name+") yang statusnya tidak aktif; log ditahan untuk HRD.");
+          }else{
+            mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): employee_id pada pemetaan tidak ditemukan di master karyawan aktif; periksa relasi pemetaan.");
+          }
           return;
         }
-        const bucket=employeeLogs.get(employeeId)||[];
+        const importedNpk=String(log.npk||"").trim();
+        if(importedNpk&&importedNpk!==mappedEmployee.npk){
+          mappingIssues.add("No.ID "+deviceId+" ("+scanDay+"): NPK snapshot import "+importedNpk+" berbeda dengan pemetaan aktif ke "+mappedEmployee.npk+"; log ditahan untuk pemeriksaan HRD.");
+          return;
+        }
+        const bucket=employeeLogs.get(employeeId!)||[];
         bucket.push({stamp,direction:scanDirection(log.raw_payload||{})});
-        employeeLogs.set(employeeId,bucket);
+        employeeLogs.set(employeeId!,bucket);
       });
       const preview:DraftLog[]=[];
       const issues:string[]=[...mappingIssues];
