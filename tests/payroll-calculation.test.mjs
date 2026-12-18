@@ -64,3 +64,27 @@ test("monthly transport retains configured 22-day prorata independently from dai
   assert.equal(daily.amount,360000);
   assert.equal(monthly.amount,270000);
 });
+
+// UI attendance classification contract mirrored for regression testing:
+// verification is deliberately not an input to attendance status derivation.
+function classifyAttendance({status,checkIn,checkOut,lateMinutes=0}){
+  if(["ABSENT","SICK","WORK_ACCIDENT","LEAVE","PERMISSION","HOLIDAY","MISSING_IN","MISSING_OUT"].includes(status))return status;
+  if(!checkIn||!checkOut)return "PENDING";
+  if(lateMinutes>0||status==="LATE")return "LATE";
+  if(status==="PRESENT"||status==="PENDING")return "PRESENT";
+  return status;
+}
+test("attendance with complete scans and zero lateness is PRESENT independently of verification",()=>{
+  assert.equal(classifyAttendance({status:"PENDING",checkIn:"07:55",checkOut:"17:00",lateMinutes:0}),"PRESENT");
+});
+test("attendance with complete scans and late minutes is LATE independently of verification",()=>{
+  assert.equal(classifyAttendance({status:"PENDING",checkIn:"08:15",checkOut:"17:00",lateMinutes:15}),"LATE");
+});
+test("attendance without checkout remains incomplete, not PRESENT",()=>{
+  assert.equal(classifyAttendance({status:"PENDING",checkIn:"07:55",checkOut:null,lateMinutes:0}),"PENDING");
+});
+test("explicit sickness, leave, permission, holiday and single-scan statuses are preserved",()=>{
+  for(const status of ["SICK","WORK_ACCIDENT","LEAVE","PERMISSION","HOLIDAY","MISSING_IN","MISSING_OUT","ABSENT"]){
+    assert.equal(classifyAttendance({status,checkIn:"07:55",checkOut:"17:00",lateMinutes:0}),status);
+  }
+});
