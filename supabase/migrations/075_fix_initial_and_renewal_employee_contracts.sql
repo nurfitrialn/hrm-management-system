@@ -40,6 +40,10 @@ begin
     raise exception 'Tanggal akhir kontrak tidak boleh sebelum tanggal mulai.';
   end if;
 
+  if p_contract_type = 'PKWTT' and p_end_date is not null then
+    raise exception 'Kontrak PKWTT tidak boleh memiliki tanggal akhir kecuali kebijakan atau dokumen legal mengharuskannya.';
+  end if;
+
   perform 1 from public.employees
   where id = p_employee_id and employment_status = 'ACTIVE'
   for update;
