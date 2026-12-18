@@ -2,7 +2,7 @@
 
 import {useEffect, useMemo, useState, type FormEvent, useRef} from "react";
 import { createClient } from "@/lib/supabase/client";
-import { Wallet, RefreshCw, Plus, AlertCircle, CheckCircle2, CalendarDays, Settings2, Users, Trash2, Pencil } from "lucide-react";
+import { Wallet, RefreshCw, Plus, AlertCircle, CheckCircle2, CalendarDays, Settings2, Users, Trash2, Pencil, Search, Download } from "lucide-react";
 
 type PeriodStatus = "OPEN" | "PROCESSING" | "REVIEWED" | "APPROVED" | "PAID" | "CLOSED";
 type Period = { id: string; period_code: string; period_label: string; start_date: string; end_date: string; payment_date: string; status: PeriodStatus; created_at: string };
@@ -168,6 +168,10 @@ export function PayrollManagement() {
   const [bpjsHealthMethod,setBpjsHealthMethod]=useState<"FIXED"|"PERCENTAGE">("FIXED");
   const [bpjsEmploymentMethod,setBpjsEmploymentMethod]=useState<"FIXED"|"PERCENTAGE">("FIXED");
   const [bpjsEffectiveFrom,setBpjsEffectiveFrom]=useState(today());
+  const [bpjsTableSearch,setBpjsTableSearch]=useState("");
+  const [bpjsTableType,setBpjsTableType]=useState("ALL");
+  const [bpjsTableStatus,setBpjsTableStatus]=useState("ALL");
+  const [bpjsTableDepartment,setBpjsTableDepartment]=useState("ALL");
   const [bpjsHealthEmployerRate,setBpjsHealthEmployerRate]=useState("4");
   const [bpjsHealthEmployeeRate,setBpjsHealthEmployeeRate]=useState("1");
   const [bpjsHealthWageBase,setBpjsHealthWageBase]=useState<"BASIC_PLUS_FIXED"|"BASIC_ONLY">("BASIC_PLUS_FIXED");
@@ -1492,6 +1496,83 @@ export function PayrollManagement() {
     ];
   },[effectivePoliciesForSelectedPeriod,employees,compensations,selectedPeriodDetails?.start_date,selectedPeriodDetails?.end_date,overlappingCompensationEmployees.length]);
   const payrollReadiness=!!selectedPeriodDetails&&readinessChecks.every(check=>check.ok);
+  const effectiveBpjsVersion=effectivePoliciesForSelectedPeriod.bySection.bpjs||null;
+  const effectiveBpjsSettings=effectiveBpjsVersion?.bpjs_settings||{};
+  const bpjsPeriodAssignments=bpjsAssignments.filter(item=>!!currentPeriod&&item.effective_from<=currentPeriod.end_date&&(!item.effective_to||item.effective_to>=currentPeriod.start_date));
+  const bpjsTableRows=bpjsPeriodAssignments.map(item=>{
+    const employee=employees.find(e=>e.id===item.employee_id)||null;
+    const component=components.find(c=>c.id===item.salary_component_id)||null;
+    const type=component?.code==="BPJS_KESEHATAN"?"HEALTH":component?.code==="BPJS_KETENAGAKERJAAN"?"EMPLOYMENT":"OTHER";
+    const preview=previewEmployees.find(row=>row.employee.id===item.employee_id)||null;
+    const comp=activeComp.get(item.employee_id)||null;
+    const policyApproved=effectiveBpjsVersion?.status==="APPROVED";
+    const sameComponentRows=bpjsPeriodAssignments.filter(other=>other.employee_id===item.employee_id&&other.salary_component_id===item.salary_component_id);
+    const duplicate=sameComponentRows.length>1;
+    let basis=component?.calculation_method==="PERCENTAGE"?"Dasar upah sesuai kebijakan BPJS":"Nominal tetap per periode";
+    let amount:number|null=null;
+    let amountNote="";
+    if(duplicate){amountNote="Terdapat lebih dari satu penetapan aktif untuk komponen ini; perlu rekonsiliasi."; }
+    else if(!policyApproved){amountNote="Menunggu versi kebijakan BPJS APPROVED yang efektif pada periode ini.";}
+    else if(component?.calculation_method==="FIXED"){amount=Number(item.amount||0);amountNote="Nominal tetap dari penetapan karyawan.";}
+    else if(component?.calculation_method==="PERCENTAGE"){
+      const setting=type==="HEALTH"?effectiveBpjsSettings.health:type==="EMPLOYMENT"?effectiveBpjsSettings.employment:null;
+      if(!preview||preview.bpjsStatus!=="KNOWN"||preview.basePay===null||!setting?.wage_base){
+        amountNote="Nominal tersedia setelah Pratinjau Payroll berhasil menghitung dasar upah.";
+      }else{
+        const roleAllowance=preview.items.filter(row=>row.code==="TUNJ_JABATAN"&&row.method==="FIXED").reduce((sum,row)=>sum+Number(row.amount||0),0);
+        const wageBase=setting.wage_base==="BASIC_PLUS_FIXED"?preview.basePay+roleAllowance:preview.basePay;
+        if(type==="HEALTH"){
+          const cap=Number(setting.monthly_wage_cap||0);
+          const cappedBase=cap>0?Math.min(wageBase,cap):wageBase;
+          amount=cappedBase*Number(item.amount||0)/100;
+          basis=setting.wage_base==="BASIC_PLUS_FIXED"?"Gaji pokok + tunjangan tetap (dibatasi plafon kebijakan)":"Gaji pokok (dibatasi plafon kebijakan)";
+        }else if(type==="EMPLOYMENT"){
+          amount=wageBase*Number(item.amount||0)/100;
+          basis=setting.wage_base==="BASIC_PLUS_FIXED"?"Gaji pokok + tunjangan tetap":"Gaji pokok";
+        }
+        amountNote=amount===null?"Dasar perhitungan tidak tersedia.":"Hasil memakai dasar upah pada Pratinjau Payroll dan kebijakan BPJS efektif.";
+      }
+    }else amountNote="Metode komponen belum dikenali.";
+    const status=duplicate?"DUPLICATE":!policyApproved?"PENDING":amount===null?"PENDING":"ACTIVE";
+    return {id:item.id,employee,component,type,basis,rate:component?.calculation_method==="PERCENTAGE"?Number(item.amount||0):null,amount,amountNote,effectiveFrom:item.effective_from,effectiveTo:item.effective_to,status,comp};
+  }).sort((a,b)=>(a.employee?.full_name||"").localeCompare(b.employee?.full_name||"")||a.type.localeCompare(b.type)||a.effectiveFrom.localeCompare(b.effectiveFrom));
+  const bpjsFilteredRows=bpjsTableRows.filter(row=>{
+    const department=row.employee?(Array.isArray(row.employee.departments)?row.employee.departments[0]?.name:row.employee.departments?.name)||"":"";
+    const q=bpjsTableSearch.trim().toLocaleLowerCase("id-ID");
+    const typeMatch=bpjsTableType==="ALL"||(bpjsTableType==="BPJS_KESEHATAN"&&row.type==="HEALTH")||(bpjsTableType==="BPJS_KETENAGAKERJAAN"&&row.type==="EMPLOYMENT");
+    const statusMatch=bpjsTableStatus==="ALL"||(bpjsTableStatus==="ACTIVE"&&row.status==="ACTIVE")||(bpjsTableStatus==="PENDING"&&row.status!=="ACTIVE");
+    return typeMatch&&statusMatch&&(bpjsTableDepartment==="ALL"||department===bpjsTableDepartment)&&(!q||[row.employee?.npk,row.employee?.full_name,row.component?.name,department].some(value=>String(value||"").toLocaleLowerCase("id-ID").includes(q)));
+  });
+  const bpjsHealthRows=bpjsTableRows.filter(row=>row.type==="HEALTH");
+  const bpjsEmploymentRows=bpjsTableRows.filter(row=>row.type==="EMPLOYMENT");
+  const bpjsSum=(rows:typeof bpjsTableRows)=>rows.every(row=>row.amount!==null)?rows.reduce((sum,row)=>sum+Number(row.amount||0),0):null;
+  const bpjsHealthTotal=bpjsSum(bpjsHealthRows);
+  const bpjsEmploymentTotal=bpjsSum(bpjsEmploymentRows);
+  const bpjsGrandTotal=bpjsHealthTotal!==null&&bpjsEmploymentTotal!==null?bpjsHealthTotal+bpjsEmploymentTotal:null;
+  const bpjsHealthParticipants=new Set(bpjsHealthRows.map(row=>row.employee?.id).filter(Boolean)).size;
+  const bpjsEmploymentParticipants=new Set(bpjsEmploymentRows.map(row=>row.employee?.id).filter(Boolean)).size;
+  function exportBpjsRows(){
+    const XLSX=require("xlsx");
+    const rows=bpjsFilteredRows.map((row,index)=>({
+      No:index+1,
+      NPK:row.employee?.npk||"",
+      "Nama Karyawan":row.employee?.full_name||"",
+      "Jenis BPJS":row.type==="HEALTH"?"BPJS Kesehatan":row.type==="EMPLOYMENT"?"BPJS Ketenagakerjaan":"Lainnya",
+      "Komponen Potongan":row.component?.name||"",
+      "Dasar Perhitungan":row.basis,
+      "Persentase":row.rate===null?"—":row.rate+"%",
+      "Nominal Potongan":row.amount===null?"Belum dihitung":row.amount,
+      "Berlaku Sejak":row.effectiveFrom,
+      "Berlaku Sampai":row.effectiveTo||"Aktif",
+      "Status":row.status==="ACTIVE"?"Aktif":row.status==="DUPLICATE"?"Duplikasi penetapan":"Perlu pemeriksaan",
+      "Catatan":row.amountNote
+    }));
+    const sheet=XLSX.utils.json_to_sheet(rows);
+    const book=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book,sheet,"Potongan BPJS");
+    XLSX.writeFile(book,"Laporan_Potongan_BPJS.xlsx");
+  }
+
   const readinessBlockers=readinessChecks.filter(check=>!check.ok);
   if(authorized===null||loading&&authorized===null)return <div className="min-h-[60vh] grid place-items-center"><div className="flex flex-col items-center gap-3 text-slate-500"><span className="h-8 w-8 animate-spin rounded-full border-2 border-emerald-700 border-t-transparent"/><p className="text-sm">Memverifikasi akses dan memuat data Payroll...</p></div></div>;
   if(authorized===false)return <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900"><b>Akses Payroll belum tersedia.</b><p className="mt-1">{error||"Akun belum mendapat persetujuan akses HRM. Hubungi Super Admin."}</p></div>;
@@ -1611,8 +1692,44 @@ export function PayrollManagement() {
         <div className="mt-5 border-t border-slate-100 pt-4"><h3 className="text-sm font-semibold">Riwayat Penggantian Dinas Luar</h3><div className="mt-3 space-y-2">{mealReimbursements.length===0?<p className="text-xs text-slate-500">Belum ada pengajuan penggantian uang makan dinas luar.</p>:mealReimbursements.map(item=>{const emp=employees.find(x=>x.id===item.employee_id);return <div key={item.id} className="rounded-xl border border-slate-100 p-3"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-sm font-semibold">{emp?.full_name||"Karyawan"} <span className="text-xs font-normal text-slate-400">({emp?.npk||"—"})</span></p><p className="mt-1 text-xs text-slate-600">{dateLabel(item.trip_date)} · {item.destination}</p><p className="mt-1 text-sm font-semibold">Rp {Number(item.amount).toLocaleString("id-ID")}</p><p className="text-xs text-slate-500">{item.trip_description||"Perjalanan dinas luar"} · {item.status==="PENDING"?"Menunggu verifikasi":item.status==="APPROVED"?"Disetujui":item.status==="PAID"?"Dibayar":"Ditolak"}</p>{item.review_note&&<p className="mt-1 text-xs text-rose-700">Catatan: {item.review_note}</p>}</div><div className="flex flex-wrap gap-2"><button type="button" onClick={async()=>{const db=createClient();const {data,error}=await db.storage.from("payroll-meal-receipts").createSignedUrl(item.receipt_path,300);if(error){setError(error.message);return;}if(data?.signedUrl)window.open(data.signedUrl,"_blank","noopener,noreferrer");}} className="h-8 rounded-lg border px-3 text-xs">Lihat Bukti</button>{item.status==="PENDING"&&<><button type="button" disabled={saving} onClick={async()=>{if(!window.confirm("Setujui penggantian Rp "+Number(item.amount).toLocaleString("id-ID")+" untuk "+(emp?.full_name||"karyawan")+"? Nilai akan masuk payroll satu kali pada tanggal perjalanan."))return;setSaving(true);setError("");setNotice("");try{const db=createClient();const component=components.find(x=>x.code==="TUNJ_MAKAN_DINAS"&&x.is_active);if(!component)throw new Error("Komponen TUNJ_MAKAN_DINAS belum tersedia. Jalankan migration 070.");const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");const {data:created,error:componentError}=await db.from("employee_salary_components").insert({employee_id:item.employee_id,salary_component_id:component.id,amount:item.amount,effective_from:item.trip_date,effective_to:item.trip_date}).select("id").single();if(componentError)throw componentError;const {error:updateError}=await db.from("payroll_meal_reimbursements").update({status:"APPROVED",payroll_component_id:created.id,reviewed_by:user.id,reviewed_at:new Date().toISOString(),review_note:null}).eq("id",item.id).eq("status","PENDING");if(updateError){await db.from("employee_salary_components").delete().eq("id",created.id);throw updateError;}setNotice("Penggantian uang makan disetujui dan dimasukkan ke komponen payroll satu kali.");await load();}catch(err){setError(errorText(err));}finally{setSaving(false);}}} className="h-8 rounded-lg bg-emerald-700 px-3 text-xs font-semibold text-white">Setujui</button><button type="button" disabled={saving} onClick={async()=>{const note=window.prompt("Alasan penolakan penggantian uang makan:");if(!note||note.trim().length<5){setError("Alasan penolakan minimal 5 karakter.");return;}setSaving(true);setError("");try{const db=createClient();const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");const {error:e}=await db.from("payroll_meal_reimbursements").update({status:"REJECTED",reviewed_by:user.id,reviewed_at:new Date().toISOString(),review_note:note.trim()}).eq("id",item.id).eq("status","PENDING");if(e)throw e;setNotice("Pengajuan penggantian uang makan ditolak dengan catatan.");await load();}catch(err){setError(errorText(err));}finally{setSaving(false);}}} className="h-8 rounded-lg border border-rose-200 px-3 text-xs text-rose-700">Tolak</button></>}</div></div></div>})}</div></div>
       </div>}
     </section>}
-    {activeTab==="bpjs"&&<section className="space-y-4"><div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="font-semibold">Potongan BPJS per Karyawan</h2><p className="mt-1 text-xs text-slate-500">Pengaturan BPJS Kesehatan dan Ketenagakerjaan hanya berlaku bagi karyawan yang dipilih.</p><div className="mt-4 border-t border-slate-100 pt-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-semibold text-slate-800">Potongan BPJS per Karyawan</h3><p className="mt-1 text-xs text-slate-500">Atur hanya untuk karyawan yang terdaftar sebagai peserta. Tidak berlaku otomatis untuk seluruh karyawan.</p></div><button onClick={()=>void openBpjsSetup()} disabled={saving} className="h-9 rounded-lg border border-emerald-200 px-3 text-xs font-semibold text-emerald-800 disabled:opacity-50"><Plus size={14} className="mr-1 inline"/> Atur BPJS Karyawan</button></div><div className="mt-3 space-y-2">{bpjsAssignments.length===0?<p className="text-xs text-slate-500">Belum ada potongan BPJS yang diatur per karyawan.</p>:bpjsAssignments.map(item=>{const e=employees.find(x=>x.id===item.employee_id);const comp=components.find(x=>x.id===item.salary_component_id);return <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 p-3"><div><p className="text-sm font-medium">{e?.full_name||"Karyawan"} <span className="text-xs text-slate-400">({e?.npk||"—"})</span></p><p className="text-xs text-slate-600">{comp?.name||"Potongan BPJS"} · {Number(item.amount).toLocaleString("id-ID")} · Berlaku {dateLabel(item.effective_from)}</p></div><button onClick={()=>void deleteEmployeeComponent(item)} disabled={saving} title="Hapus/nonaktifkan penetapan BPJS untuk karyawan" className="rounded-lg border border-rose-200 p-1.5 text-rose-700 disabled:opacity-40"><Trash2 size={13}/></button></div>})}</div></div></div></section>}
-    {periodOpen&&<Modal title="Buat Periode Payroll" onClose={()=>setPeriodOpen(false)}><form onSubmit={createPeriod} className="space-y-4"><p className="text-sm text-slate-600">Pilih tanggal acuan. Sistem membuat periode 29–28 dan tanggal pembayaran 5 pada bulan setelah tanggal akhir periode.</p><label className={fieldLabel}>Tanggal acuan<input type="date" required value={anchor} onChange={e=>setAnchor(e.target.value)} className={input}/></label><div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">{(()=>{const p=defaultPeriod(anchor);return <>{p.code}<br/>{dateLabel(p.start)} – {dateLabel(p.end)}<br/>Pembayaran: {dateLabel(p.payment)}</>;})()}</div><ModalButtons saving={saving} onCancel={()=>setPeriodOpen(false)}/></form></Modal>}
+    {activeTab==="bpjs"&&<section className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <Stat label="Peserta BPJS Kesehatan" value={bpjsHealthParticipants} icon={<Users size={17}/>}/>
+        <Stat label="Peserta BPJS Ketenagakerjaan" value={bpjsEmploymentParticipants} icon={<Users size={17}/>}/>
+        <Stat label="Total Potongan Kesehatan" value={bpjsHealthTotal===null?"Perlu pratinjau":payrollMoney(bpjsHealthTotal)} icon={<Wallet size={17}/>}/>
+        <Stat label="Total Potongan Ketenagakerjaan" value={bpjsEmploymentTotal===null?"Perlu pratinjau":payrollMoney(bpjsEmploymentTotal)} icon={<Wallet size={17}/>}/>
+        <Stat label="Total Potongan BPJS" value={bpjsGrandTotal===null?"Belum lengkap":payrollMoney(bpjsGrandTotal)} icon={<Wallet size={17}/>}/>
+      </div>
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><h2 className="font-semibold text-slate-900">Daftar Potongan BPJS Karyawan</h2><p className="mt-1 text-xs text-slate-500">{currentPeriod?currentPeriod.period_label:"Pilih periode payroll untuk menentukan kepesertaan yang berlaku."} · Satu tabel untuk BPJS Kesehatan dan Ketenagakerjaan.</p></div>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={exportBpjsRows} disabled={!bpjsFilteredRows.length} className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold disabled:opacity-40"><Download size={14} className="mr-1 inline"/> Ekspor Excel</button>
+            <button onClick={()=>void openBpjsSetup()} disabled={saving} className="h-9 rounded-lg bg-[#176044] px-3 text-xs font-semibold text-white disabled:opacity-50"><Plus size={14} className="mr-1 inline"/> Atur BPJS Karyawan</button>
+          </div>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={bpjsTableSearch} onChange={e=>setBpjsTableSearch(e.target.value)} className="h-10 w-full rounded-lg border border-slate-200 pl-9 pr-3 text-xs" placeholder="Cari NPK atau nama karyawan"/></div>
+          <select value={bpjsTableType} onChange={e=>setBpjsTableType(e.target.value)} className="h-10 rounded-lg border border-slate-200 px-3 text-xs"><option value="ALL">Semua Jenis BPJS</option><option value="BPJS_KESEHATAN">BPJS Kesehatan</option><option value="BPJS_KETENAGAKERJAAN">BPJS Ketenagakerjaan</option></select>
+          <select value={bpjsTableDepartment} onChange={e=>setBpjsTableDepartment(e.target.value)} className="h-10 rounded-lg border border-slate-200 px-3 text-xs"><option value="ALL">Semua Departemen</option>{Array.from(new Set(employees.map(e=>(Array.isArray(e.departments)?e.departments[0]?.name:e.departments?.name)||"").filter(Boolean))).sort().map(name=><option key={name} value={name}>{name}</option>)}</select>
+          <select value={bpjsTableStatus} onChange={e=>setBpjsTableStatus(e.target.value)} className="h-10 rounded-lg border border-slate-200 px-3 text-xs"><option value="ALL">Semua Status</option><option value="ACTIVE">Aktif / Dapat dihitung</option><option value="PENDING">Perlu pemeriksaan</option></select>
+        </div>
+        <p className="mt-3 text-xs text-slate-500">Menampilkan {bpjsFilteredRows.length} dari {bpjsTableRows.length} penetapan BPJS untuk periode terpilih. Nominal persentase memakai dasar upah hasil Pratinjau Payroll; nilai belum final ditandai perlu pratinjau atau validasi kebijakan.</p>
+        <div className="mt-3 overflow-x-auto rounded-lg border border-slate-100">
+          <table className="w-full min-w-[1250px] text-left text-xs">
+            <thead className="sticky top-0 bg-slate-50 text-slate-500"><tr><th className="px-3 py-3">No.</th><th className="px-3 py-3">NPK</th><th className="px-3 py-3">Nama Karyawan</th><th className="px-3 py-3">Jenis BPJS</th><th className="px-3 py-3">Komponen Potongan</th><th className="px-3 py-3">Dasar Perhitungan</th><th className="px-3 py-3 text-right">Persentase</th><th className="px-3 py-3 text-right">Nominal Potongan</th><th className="px-3 py-3">Berlaku Sejak</th><th className="px-3 py-3">Status</th><th className="px-3 py-3 text-right">Aksi</th></tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading?<tr><td colSpan={11} className="p-8 text-center text-slate-500">Memuat data BPJS...</td></tr>:!currentPeriod?<tr><td colSpan={11} className="p-8 text-center text-slate-500">Pilih periode payroll terlebih dahulu.</td></tr>:bpjsFilteredRows.length===0?<tr><td colSpan={11} className="p-8 text-center text-slate-500">Belum ada penetapan BPJS yang sesuai periode dan filter ini.</td></tr>:bpjsFilteredRows.map((row,index)=><tr key={row.id} className="hover:bg-slate-50/70">
+                <td className="px-3 py-3">{index+1}</td><td className="px-3 py-3 font-medium">{row.employee?.npk||"—"}</td><td className="px-3 py-3"><b>{row.employee?.full_name||"Karyawan tidak ditemukan"}</b><div className="text-slate-400">{(Array.isArray(row.employee?.departments)?row.employee?.departments[0]?.name:row.employee?.departments?.name)||"—"}</div></td><td className="px-3 py-3">{row.type==="HEALTH"?"BPJS Kesehatan":row.type==="EMPLOYMENT"?"BPJS Ketenagakerjaan":"BPJS lainnya"}</td><td className="px-3 py-3">{row.component?.name||"Potongan BPJS"}</td><td className="px-3 py-3">{row.basis}</td><td className="px-3 py-3 text-right">{row.rate===null?"—":row.rate.toLocaleString("id-ID")+"%"}</td><td className="px-3 py-3 text-right font-semibold">{row.amount===null?<span className="font-normal text-amber-700">Belum dihitung</span>:payrollMoney(row.amount)}{row.amountNote&&<div className="mt-1 max-w-[220px] text-[10px] font-normal text-slate-400">{row.amountNote}</div>}</td><td className="px-3 py-3 whitespace-nowrap">{dateLabel(row.effectiveFrom)}</td><td className="px-3 py-3">{row.status==="ACTIVE"?<span className="rounded-full bg-emerald-50 px-2 py-1 text-emerald-800">Aktif</span>:row.status==="DUPLICATE"?<span className="rounded-full bg-rose-50 px-2 py-1 text-rose-800">Duplikasi</span>:<span className="rounded-full bg-amber-50 px-2 py-1 text-amber-800">Perlu pemeriksaan</span>}</td><td className="px-3 py-3 text-right"><button onClick={()=>void deleteEmployeeComponent(employeeComponents.find(item=>item.id===row.id)!)} disabled={saving} title="Hapus penetapan BPJS" className="rounded-lg border border-rose-200 p-1.5 text-rose-700 disabled:opacity-40"><Trash2 size={13}/></button></td>
+              </tr>)}
+            </tbody>
+            <tfoot className="bg-slate-50 font-semibold"><tr><td colSpan={7} className="px-3 py-3">Total potongan pada baris yang dapat dihitung</td><td className="px-3 py-3 text-right">{bpjsGrandTotal===null?"Belum lengkap":payrollMoney(bpjsGrandTotal)}</td><td colSpan={3} className="px-3 py-3 text-xs font-normal text-slate-500">Total hanya lengkap jika seluruh komponen memiliki nominal valid.</td></tr></tfoot>
+          </table>
+        </div>
+        <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">Catatan: bagian iuran perusahaan tidak dimasukkan sebagai pengurang THP. Tabel ini menampilkan penetapan potongan karyawan yang tersimpan dan hasil nominal berdasarkan kebijakan BPJS yang efektif.</p>
+      </div>
+    </section>}
+        {periodOpen&&<Modal title="Buat Periode Payroll" onClose={()=>setPeriodOpen(false)}><form onSubmit={createPeriod} className="space-y-4"><p className="text-sm text-slate-600">Pilih tanggal acuan. Sistem membuat periode 29–28 dan tanggal pembayaran 5 pada bulan setelah tanggal akhir periode.</p><label className={fieldLabel}>Tanggal acuan<input type="date" required value={anchor} onChange={e=>setAnchor(e.target.value)} className={input}/></label><div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">{(()=>{const p=defaultPeriod(anchor);return <>{p.code}<br/>{dateLabel(p.start)} – {dateLabel(p.end)}<br/>Pembayaran: {dateLabel(p.payment)}</>;})()}</div><ModalButtons saving={saving} onCancel={()=>setPeriodOpen(false)}/></form></Modal>}
     {raiseOpen&&<Modal title="Catat Kenaikan Gaji" onClose={()=>setRaiseOpen(false)}><form onSubmit={saveRaise} className="space-y-4"><label className={fieldLabel}>Cari karyawan (NPK/Nama)<input value={raiseEmployeeSearch} onChange={e=>{setRaiseEmployeeSearch(e.target.value);setRaiseEmployeeId("");}} required={!raiseEmployee} className={input} placeholder="Ketik NPK atau nama"/></label>{raiseEmployeeSearch&&!raiseEmployee&&<div className="max-h-36 overflow-auto rounded-xl border border-slate-200">{raiseMatches.map(e=><button type="button" key={e.id} onClick={()=>{setRaiseEmployeeId(e.id);setRaiseEmployeeSearch(e.npk+" — "+e.full_name);}} className="flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-emerald-50"><span>{e.full_name}</span><span className="text-slate-500">{e.npk}</span></button>)}</div>}{raiseEmployee&&<div className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{raiseEmployee.npk} · {raiseEmployee.full_name}</div>}<label className={fieldLabel}>Nominal gaji baru (Rp)<input required type="number" min="1" value={raiseAmount} onChange={e=>setRaiseAmount(e.target.value)} className={input}/></label><label className={fieldLabel}>Berlaku mulai<input required type="date" value={raiseEffectiveFrom} onChange={e=>setRaiseEffectiveFrom(e.target.value)} className={input}/></label><label className={fieldLabel}>Alasan kenaikan<input value={raiseReason} onChange={e=>setRaiseReason(e.target.value)} className={input} placeholder="Contoh: evaluasi kinerja / penyesuaian tahunan"/></label><p className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">Kenaikan gaji disimpan sebagai riwayat baru. Perubahan ini tidak menerbitkan pembayaran dan harus sesuai tanggal efektif.</p><ModalButtons saving={saving} onCancel={()=>setRaiseOpen(false)}/></form></Modal>}
     {raiseImportOpen&&<Modal title="Pratinjau Import Kenaikan Gaji" onClose={()=>setRaiseImportOpen(false)}><p className="mb-3 text-xs text-slate-600">Valid: {raisePreview.filter(r=>!r.error).length} · Ditolak: {raisePreview.filter(r=>!!r.error).length}</p><div className="max-h-72 overflow-auto rounded-lg border border-slate-200"><table className="w-full text-xs"><thead className="sticky top-0 bg-slate-50"><tr><th className="p-2">NPK</th><th className="p-2">Jenis</th><th className="p-2">Nominal baru</th><th className="p-2">Efektif</th><th className="p-2">Status</th></tr></thead><tbody>{raisePreview.map((r,i)=><tr key={i} className="border-t"><td className="p-2">{r.npk}</td><td className="p-2">{r.payType}</td><td className="p-2">{r.amount.toLocaleString("id-ID")}</td><td className="p-2">{r.effectiveFrom}</td><td className="p-2">{r.error||"Valid"}</td></tr>)}</tbody></table></div><div className="mt-4 flex justify-end gap-2"><button type="button" onClick={()=>setRaiseImportOpen(false)} className="h-9 rounded-lg border px-3 text-xs">Batal</button><button type="button" onClick={()=>void importRaises()} disabled={saving||!raisePreview.some(r=>!r.error)} className="h-9 rounded-lg bg-[#176044] px-3 text-xs font-semibold text-white disabled:opacity-40">{saving?"Mengimpor...":"Konfirmasi Import"}</button></div></Modal>}
     {policyEditOpen&&<Modal title={policySection==="salary"?"Kebijakan Gaji Pokok":policySection==="absence"?"Kebijakan Ketidakhadiran":policySection==="leave"?"Kebijakan Cuti":policySection==="transport"?"Kebijakan Tunjangan Transport":policySection==="overtime"?"Kebijakan Lembur":policySection==="bpjs"?"Kebijakan BPJS":"Kebijakan PPh 21"} onClose={()=>setPolicyEditOpen(false)}><div className="max-h-[72vh] space-y-4 overflow-auto pr-1">
