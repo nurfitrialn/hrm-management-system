@@ -48,6 +48,7 @@ export function DayOffManagement(){
  const [detectionStatus,setDetectionStatus]=useState("ALL");
  const [selectedCandidates,setSelectedCandidates]=useState<string[]>([]);
  const [reviewNotes,setReviewNotes]=useState("");
+ const [mappingWarnings,setMappingWarnings]=useState<string[]>([]);
 
 
  async function load(){
@@ -137,7 +138,7 @@ export function DayOffManagement(){
      output.push({key:employee.id+"|"+date,employee,date,scheduleId:schedule?.id||null,scheduleStatus:status,scanCount,reviewStatus,mappingIssue:null});
     }
    }
-   setDetectionRows(output);setDetectionDone(true);
+   setDetectionRows(output);setDetectionDone(true);setMappingWarnings(Array.from(mappingIssues).slice(0,20));
    const missing=output.filter(r=>r.scheduleStatus==="SCHEDULED"&&r.scanCount===0).length;
    setNotice("Pemeriksaan selesai: "+output.length+" pasangan karyawan/tanggal diperiksa; "+missing+" tanggal kerja tidak memiliki fingerprint. Tidak ada jadwal yang diubah otomatis.");
   }catch(e){setError(errorText(e));}
