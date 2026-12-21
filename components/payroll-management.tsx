@@ -776,7 +776,7 @@ export function PayrollManagement() {
           // Daily rate is resolved directly from employee distance; do not require the transport policy version.
           const distanceRate=resolvePtAppDailyTransportRate(transportDistance);
           if(distanceRate.status!=="KNOWN"){
-            transportAmount=null;transportStatus="PENDING";transportDetail=distanceRate.reason;
+            transportAmount=null;transportStatus="PENDING";transportDetail=distanceRate.reason||"Jarak rumah karyawan belum tersedia atau tidak valid.";
           }else if(unresolvedScheduleDates.length){
             transportAmount=null;transportStatus="PENDING";transportDetail=unresolvedScheduleDates.length+" hari kerja belum terverifikasi; jumlah hari transport harian belum final.";
           }else{
