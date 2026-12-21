@@ -1,5 +1,6 @@
 "use client";
 
+import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment } from "@/lib/payroll-calculation.mjs";
 import {useEffect, useMemo, useState, type FormEvent, useRef} from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Wallet, RefreshCw, Plus, AlertCircle, CheckCircle2, CalendarDays, Settings2, Users, Trash2, Pencil, Search, Download } from "lucide-react";
@@ -807,24 +808,27 @@ export function PayrollManagement() {
           return component?.component_type==="DEDUCTION"&&component.code.startsWith("BPJS_");
         });
         const bpjsFixedItems=items.filter(x=>x.type==="DEDUCTION"&&x.code.startsWith("BPJS_")&&x.method==="FIXED");
+        const bpjsEffectiveAssignments=bpjsAssignmentsForEmployee.map(assignment=>{
+          const component=components.find(c=>c.id===assignment.salary_component_id);
+          return {assignment,component};
+        }).filter((entry):entry is {assignment:EmployeeComponent;component:Component}=>!!entry.component);
+        const bpjsDuplicateCodes=new Set<string>();
+        const bpjsUniqueAssignments=bpjsEffectiveAssignments.filter(entry=>{
+          const duplicates=bpjsEffectiveAssignments.filter(other=>other.component.id===entry.component.id);
+          if(duplicates.length>1)bpjsDuplicateCodes.add(entry.component.code);
+          return duplicates.length===1;
+        });
         let bpjsAmount=0;
         let bpjsStatus:"KNOWN"|"PENDING"="KNOWN";
-        const bpjsDuplicateCodes=new Set<string>();
-        for(const assignment of bpjsAssignmentsForEmployee){
-          const component=components.find(c=>c.id===assignment.salary_component_id);
-          if(!component)continue;
-          const matching=bpjsAssignmentsForEmployee.filter(other=>other.salary_component_id===assignment.salary_component_id);
-          if(matching.length>1){bpjsDuplicateCodes.add(component.code);continue;}
-          if(component.calculation_method==="FIXED"){
-            const value=Number(assignment.amount);
-            if(!Number.isFinite(value)||value<0){
-              bpjsStatus="PENDING";
-              issues.push(component.name+": nominal penetapan BPJS tetap tidak valid.");
-            }else{
-              bpjsAmount+=value;
-            }
-            continue;
-          }
+        const fixedBpjsResult=calculateBpjsFixedAssignment(bpjsUniqueAssignments.filter(entry=>entry.component.calculation_method==="FIXED").map(({assignment,component})=>({
+          component_code:component.code,amount:assignment.amount,calculation_method:component.calculation_method,effective_from:assignment.effective_from
+        })));
+        if(fixedBpjsResult.status==="KNOWN")bpjsAmount+=Number(fixedBpjsResult.amount||0);
+        else if(bpjsUniqueAssignments.some(entry=>entry.component.calculation_method==="FIXED")){
+          bpjsStatus="PENDING";issues.push(fixedBpjsResult.reason);
+        }
+        for(const {assignment,component} of bpjsUniqueAssignments){
+          if(component.calculation_method==="FIXED")continue;
           if(component.calculation_method==="PERCENTAGE"){
             const basisSetting=component.code==="BPJS_KESEHATAN"?bpjsSettings.health:bpjsSettings.employment;
             const policyIsApproved=bpjsVersion?.status==="APPROVED";
