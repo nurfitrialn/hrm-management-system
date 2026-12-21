@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment } from "../lib/payroll-calculation.mjs";
+import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff } from "../lib/payroll-calculation.mjs";
 
 test("daily pay counts unique verified payable dates and excludes unpaid dates",()=>{
   const result=calculateDailyPay(115000,["2026-11-30","2026-11-30","2026-12-01"],["2026-12-01"]);
@@ -142,4 +142,18 @@ test("employee without BPJS assignments has no employee BPJS deduction",()=>{
   const result=calculateBpjsFixedAssignment([]);
   assert.equal(result.amount,0);
   assert.equal(result.status,"KNOWN");
+});
+
+
+test("payroll preview cutoff uses today when the payroll period is still open",()=>{
+  assert.equal(resolvePayrollPreviewCutoff("2026-11-29","2026-12-28","2026-12-21"),"2026-12-21");
+});
+test("payroll preview cutoff never goes beyond the payroll period end",()=>{
+  assert.equal(resolvePayrollPreviewCutoff("2026-11-29","2026-12-28","2026-12-30"),"2026-12-28");
+});
+test("future payroll preview has no elapsed dates before its start",()=>{
+  assert.equal(resolvePayrollPreviewCutoff("2027-01-29","2027-02-28","2026-12-21"),"2026-12-21");
+});
+test("payroll preview cutoff rejects invalid date ranges",()=>{
+  assert.throws(()=>resolvePayrollPreviewCutoff("2026-12-29","2026-11-28","2026-12-21"));
 });
