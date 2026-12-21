@@ -8,6 +8,6 @@ declare module "@/lib/payroll-calculation.mjs" {
   export function resolvePayrollPreviewCutoff(periodStart: string, periodEnd: string, asOfDate: string): string|null;
   export type PayrollAttendanceRow = { attendance_date: string; status: string; verification_status: string; check_in?: string|null; check_out?: string|null; effective_work_minutes?: number|null };
   export function resolvePayrollAttendanceDays(attendanceRows: PayrollAttendanceRow[], scheduledDates: string[]): { presentDays: number; payableDates: string[]; mismatchedPresentDates: string[]; incompletePresentDates: string[]; verifiedDates: string[] };
-}
   export type ApprovedOvertimeRow = { id?: string|number|null; status?: string|null; approved_minutes?: number|string|null };
   export function resolveApprovedOvertimeMinutes(rows?: ApprovedOvertimeRow[]): number;
+}
