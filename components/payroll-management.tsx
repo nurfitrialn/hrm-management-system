@@ -526,7 +526,7 @@ export function PayrollManagement() {
       if(!effectivePolicy)throw new Error("Belum ada kebijakan payroll yang disetujui dan efektif untuk periode ini.");
       // PPh 21 is intentionally excluded by company decision and does not block payroll readiness.
       const [attendanceResult,overtimeResult,leaveResult,dayOffResult,sicknessResult,scheduledResult]=await Promise.all([
-        db.from("attendance_records").select("employee_id,attendance_date,status,verification_status,effective_work_minutes,late_minutes").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",previewCutoffDate).limit(30000),
+        db.from("attendance_records").select("employee_id,attendance_date,status,verification_status,check_in,check_out,effective_work_minutes,late_minutes,work_schedule_id").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",previewCutoffDate).limit(30000),
         db.from("overtime_records").select("employee_id,work_date,approved_minutes,status").gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).in("status",["APPROVED","PAID"]).limit(20000),
         db.from("leave_requests").select("employee_id,start_date,end_date,requested_days,status,is_paid").lte("start_date",previewCutoffDate).gte("end_date",currentPeriod.start_date).eq("status","APPROVED").limit(10000),
         db.from("work_schedules").select("employee_id,work_date").eq("schedule_status","DAY_OFF").gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).limit(30000),
@@ -617,6 +617,8 @@ export function PayrollManagement() {
           const previousIsPresent=previous&&["PRESENT","LATE"].includes(String(previous.status||"").toUpperCase());
           if(!previous||(isPresent&&!previousIsPresent))verifiedAttendanceByDate.set(date,row);
         });
+        // For payroll resolution, keep only unique verified dates; invalid/incomplete
+        // presence stays in audit data but cannot become payable.
         const verifiedAttendanceDates=new Set(verifiedAttendanceByDate.keys());
         const dayOffRows=(dayOffResult.data||[]).filter(x=>x.employee_id===employee.id);
         const scheduledRows=(scheduledResult.data||[]).filter(x=>x.employee_id===employee.id);
@@ -675,12 +677,15 @@ export function PayrollManagement() {
         const resolvedExceptionDates=new Set<string>([...approvedLeaveDates,...approvedSickDates,...plantOneResolvedDates]);
         const unresolvedScheduleDates=plantOneEmployee?plantOnePendingDates:Array.from(scheduledDates).filter(date=>!verifiedAttendanceDates.has(date)&&!resolvedExceptionDates.has(date));
         const attendanceStatusForPayroll=(row:any)=>String(row?.status||"").toUpperCase();
-        const verifiedPresentByDate=new Map<string,any>(Array.from(verifiedAttendanceByDate.entries()).filter(([,row])=>scheduledDates.has(String(row.attendance_date))&&["PRESENT","LATE"].includes(attendanceStatusForPayroll(row))));
-        const conflictingAttendanceDates=Array.from(verifiedAttendanceByDate.entries()).filter(([,row])=>!scheduledDates.has(String(row.attendance_date))&&["PRESENT","LATE"].includes(attendanceStatusForPayroll(row))).map(([date])=>date);
+        const isCompletePayrollPresence=(row:any)=>["PRESENT","LATE"].includes(attendanceStatusForPayroll(row))&&!!row?.check_in&&!!row?.check_out&&new Date(row.check_out).getTime()>new Date(row.check_in).getTime()&&Number.isFinite(Number(row.effective_work_minutes))&&Number(row.effective_work_minutes)>0;
+        const verifiedPresentByDate=new Map<string,any>(Array.from(verifiedAttendanceByDate.entries()).filter(([,row])=>scheduledDates.has(String(row.attendance_date))&&isCompletePayrollPresence(row)));
+        const incompleteVerifiedPresentDates=Array.from(verifiedAttendanceByDate.entries()).filter(([,row])=>["PRESENT","LATE"].includes(attendanceStatusForPayroll(row))&&!isCompletePayrollPresence(row)).map(([date])=>date);
+        const conflictingAttendanceDates=Array.from(verifiedAttendanceByDate.entries()).filter(([,row])=>!scheduledDates.has(String(row.attendance_date))&&isCompletePayrollPresence(row)).map(([date])=>date);
         const overlappingLeaveDays=approvedLeaveRows.filter(x=>x.start_date<currentPeriod.start_date||x.end_date>currentPeriod.end_date).length;
          const approvedLeave=approvedLeaveRows.filter(x=>x.is_paid);
 
         const issues:string[]=[];
+        if(attendanceReconciliation.incompletePresentDates.length)issues.push(attendanceReconciliation.incompletePresentDates.length+" absensi HADIR terverifikasi memiliki scan atau durasi efektif tidak lengkap; tidak dihitung sebagai hari hadir/transport dan harus dikoreksi HRD.");
         if(overlappingRoleAllowanceCount>0)issues.push(overlappingRoleAllowanceCount+" riwayat Tunjangan Jabatan lama bertumpang tindih. Sistem hanya menggunakan satu record terbaru; riwayat lama tidak dihapus.");
         if(roleAllowanceAmbiguous)issues.push("Ada lebih dari satu record Tunjangan Jabatan dengan tanggal efektif terbaru yang sama. Nominal tidak dijumlahkan; HRD harus memeriksa record sumber sebelum payroll dilanjutkan.");
         const absencePolicy=absenceVersion.absence_policy||{};
@@ -733,6 +738,7 @@ export function PayrollManagement() {
         const unresolvedPayableDates=new Set<string>(unresolvedScheduleDates);
         const verifiedPresentDates=new Set<string>(attendanceReconciliation.payableDates);
         if(attendanceReconciliation.mismatchedPresentDates.length)issues.push(attendanceReconciliation.mismatchedPresentDates.length+" absensi HADIR terverifikasi tidak memiliki jadwal SCHEDULED yang cocok pada tanggalnya; tidak dibayar otomatis dan perlu audit jadwal/relasi tanggal.");
+        if(incompleteVerifiedPresentDates.length)issues.push(incompleteVerifiedPresentDates.length+" absensi HADIR terverifikasi memiliki scan atau durasi efektif tidak valid; tidak dihitung sebagai hari hadir dan perlu koreksi HRD.");
         const paidExceptionDates=new Set<string>([...Array.from(plantOneDecisionMap.entries()).filter(([,v])=>v==="PAID_ABSENCE").map(([date])=>date)]);
         const payableDailyDates=new Set<string>([...Array.from(verifiedPresentDates),...Array.from(paidExceptionDates),...Array.from(verifiedAccidentDates)]);
         const payableDays=comp?.pay_type==="DAILY"?Math.max(0,payableDailyDates.size-unpaidAbsenceDays):0;
