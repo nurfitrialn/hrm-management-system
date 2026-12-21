@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff } from "../lib/payroll-calculation.mjs";
+import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate } from "../lib/payroll-calculation.mjs";
 
 test("daily pay counts unique verified payable dates and excludes unpaid dates",()=>{
   const result=calculateDailyPay(115000,["2026-11-30","2026-11-30","2026-12-01"],["2026-12-01"]);
@@ -151,8 +151,15 @@ test("payroll preview cutoff uses today when the payroll period is still open",(
 test("payroll preview cutoff never goes beyond the payroll period end",()=>{
   assert.equal(resolvePayrollPreviewCutoff("2026-11-29","2026-12-28","2026-12-30"),"2026-12-28");
 });
-test("future payroll preview has no elapsed dates before its start",()=>{
-  assert.equal(resolvePayrollPreviewCutoff("2027-01-29","2027-02-28","2026-12-21"),"2026-12-21");
+test("future payroll preview is not started and returns no cutoff date",()=>{
+  assert.equal(resolvePayrollPreviewCutoff("2027-01-29","2027-02-28","2026-12-21"),null);
+});
+test("Jakarta date uses Asia/Jakarta rather than the runtime timezone",()=>{
+  // 2026-12-20 17:30 UTC is already 2026-12-21 in Jakarta.
+  assert.equal(getJakartaDate(new Date("2026-12-20T17:30:00.000Z")),"2026-12-21");
+});
+test("Jakarta date remains on prior day before midnight in Jakarta",()=>{
+  assert.equal(getJakartaDate(new Date("2026-12-20T16:59:59.000Z")),"2026-12-20");
 });
 test("payroll preview cutoff rejects invalid date ranges",()=>{
   assert.throws(()=>resolvePayrollPreviewCutoff("2026-12-29","2026-11-28","2026-12-21"));
