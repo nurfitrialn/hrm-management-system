@@ -21,6 +21,7 @@ create index if not exists idx_fingerprint_off_day_reviews_date_status
   on public.fingerprint_off_day_reviews(work_date, status);
 
 alter table public.fingerprint_off_day_reviews enable row level security;
+grant select, insert, update on public.fingerprint_off_day_reviews to authenticated;
 
 drop policy if exists fingerprint_off_day_reviews_hr_select on public.fingerprint_off_day_reviews;
 create policy fingerprint_off_day_reviews_hr_select
