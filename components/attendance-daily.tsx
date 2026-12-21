@@ -554,7 +554,22 @@ export function AttendanceDaily(){
     setSaving(true);setError("");
     try{
       const supabase=createClient();
-      const payload={status:draft.status,notes:draft.notes.trim()||null,check_in:toIso(draft.check_in),check_out:toIso(draft.check_out),updated_at:new Date().toISOString()};
+      const nextCheckIn=toIso(draft.check_in);
+      const nextCheckOut=toIso(draft.check_out);
+      if(nextCheckIn&&nextCheckOut&&new Date(nextCheckOut)<=new Date(nextCheckIn)){throw new Error("Jam pulang harus setelah jam masuk.");}
+      let nextEffective=Number(selected.effective_work_minutes||0);
+      if(nextCheckIn&&nextCheckOut){
+        const elapsed=Math.floor((new Date(nextCheckOut).getTime()-new Date(nextCheckIn).getTime())/60000);
+        if(!Number.isFinite(elapsed)||elapsed<=0)throw new Error("Durasi kerja tidak valid.");
+        const {data:schedule,error:scheduleError}=await supabase.from("work_schedules").select("id,employee_id,work_date,schedule_status,shifts:shifts(break_minutes)").eq("id",selected.work_schedule_id).maybeSingle();
+        if(scheduleError)throw scheduleError;
+        if(!schedule||schedule.employee_id!==selected.employee_id||schedule.work_date!==selected.attendance_date||schedule.schedule_status!=="SCHEDULED")throw new Error("Jadwal kerja tidak cocok; koreksi durasi diblokir sampai jadwal diperbaiki.");
+        const shift=Array.isArray((schedule as any).shifts)?(schedule as any).shifts[0]:(schedule as any).shifts;
+        const breakMinutes=Number(shift?.break_minutes??50);
+        nextEffective=Math.max(0,elapsed-breakMinutes);
+      }
+      const nextStatus:AttendanceStatus=(!nextCheckIn||!nextCheckOut)?(!nextCheckIn?"MISSING_IN":"MISSING_OUT"):(Number(selected.late_minutes||0)>0||draft.status==="LATE"?"LATE":"PRESENT");
+      const payload={status:nextStatus,notes:draft.notes.trim()||null,check_in:nextCheckIn,check_out:nextCheckOut,effective_work_minutes:nextEffective,updated_at:new Date().toISOString()};
       const {error:updateError}=await supabase.from("attendance_records").update(payload).eq("id",selected.id).eq("verification_status","UNVERIFIED");
       if(updateError)throw updateError;
       setSelected(null);setNotice("Data absensi berhasil diperbarui.");await load();
