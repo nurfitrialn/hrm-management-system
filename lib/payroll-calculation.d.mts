@@ -6,4 +6,5 @@ export function calculateDailyDistanceTransport(distanceKm:number|null|undefined
 export function calculateApprovedOvertime(minutes:number,payType:"DAILY"|"MONTHLY",dailyRate:number|null|undefined,monthlySalary:number|null|undefined,policy:any): {amount:number|null;status:"KNOWN"|"PENDING"|"NOT_APPLICABLE";reason:string};
 export function calculateDailyTransport(dailyRate:number|null|undefined,verifiedAttendanceDays:number): {amount:number|null;eligible_days:number;status:"KNOWN"|"PENDING";reason:string};
 export function resolvePtAppDailyTransportRate(distanceKm:number|null|undefined): {rate:number|null;status:"KNOWN"|"PENDING";tier?:string;reason?:string};
-export function calculateBpjsFixedAssignment(assignments:any[]): {amount:number|null;status:"KNOWN"|"PENDING";reason:string};
+export type BpjsFixedAssignment = { component_code?: string; code?: string; active?: boolean; effective_from?: string; calculation_method?: string; amount: number|string };
+export function calculateBpjsFixedAssignment(assignments:BpjsFixedAssignment[]): {amount:number|null;status:"KNOWN"|"PENDING";reason:string};
