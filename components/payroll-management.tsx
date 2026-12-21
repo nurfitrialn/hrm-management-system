@@ -1,6 +1,6 @@
 "use client";
 
-import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate } from "@/lib/payroll-calculation.mjs";
+import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays } from "@/lib/payroll-calculation.mjs";
 import {useEffect, useMemo, useState, type FormEvent, useRef} from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Wallet, RefreshCw, Plus, AlertCircle, CheckCircle2, CalendarDays, Settings2, Users, Trash2, Pencil, Search, Download } from "lucide-react";
@@ -609,12 +609,11 @@ export function PayrollManagement() {
         const fixedDeductions=items.filter(x=>x.type==="DEDUCTION"&&x.method==="FIXED").reduce((sum,x)=>sum+x.amount,0);
         const attendanceRows=(attendanceResult.data||[]).filter(x=>x.employee_id===employee.id);
         const verifiedAttendanceRows=attendanceRows.filter(x=>["VERIFIED","LOCKED"].includes(String(x.verification_status||"").toUpperCase()));
+        const attendanceReconciliation=resolvePayrollAttendanceDays(attendanceRows,scheduledRows.map(x=>x.work_date));
         const verifiedAttendanceByDate=new Map<string,any>();
         verifiedAttendanceRows.forEach(row=>{
           const date=String(row.attendance_date);
           const previous=verifiedAttendanceByDate.get(date);
-          // Prefer an actual complete PRESENT/LATE record over a non-payable duplicate
-          // for the same employee/date; do not mutate the source attendance rows.
           const isPresent=["PRESENT","LATE"].includes(String(row.status||"").toUpperCase());
           const previousIsPresent=previous&&["PRESENT","LATE"].includes(String(previous.status||"").toUpperCase());
           if(!previous||(isPresent&&!previousIsPresent))verifiedAttendanceByDate.set(date,row);
@@ -720,7 +719,7 @@ export function PayrollManagement() {
         const roleAllowance=items.filter(x=>x.type==="EARNING"&&x.method==="FIXED"&&x.name.toLowerCase().includes("tunjangan jabatan")).reduce((sum,x)=>sum+x.amount,0);
         // Daily payroll follows scheduled workdays, less only explicitly unpaid absence days.
         // OFF/HOLIDAY are excluded because they are not SCHEDULED rows.
-        const presentDays=verifiedPresentByDate.size;
+        const presentDays=attendanceReconciliation.presentDays;
         const lateMinutes=verifiedAttendanceRows.reduce((sum,x)=>sum+Math.max(0,Number(x.late_minutes||0)),0);
         const unpaidAlphaDates=new Set(verifiedAttendanceRows.filter(x=>scheduledDates.has(x.attendance_date)&&String(x.status).toUpperCase()==="ABSENT"&&absencePolicy.ALPHA==="UNPAID").map(x=>x.attendance_date));
         const unpaidPermissionDates=new Set(verifiedAttendanceRows.filter(x=>scheduledDates.has(x.attendance_date)&&String(x.status).toUpperCase()==="PERMISSION"&&absencePolicy.PERMISSION==="UNPAID").map(x=>x.attendance_date));
@@ -732,8 +731,8 @@ export function PayrollManagement() {
         
         const payrollHold=false;
         const unresolvedPayableDates=new Set<string>(unresolvedScheduleDates);
-        const verifiedPresentDates=new Set<string>(verifiedPresentByDate.keys());
-        if(conflictingAttendanceDates.length)issues.push(conflictingAttendanceDates.length+" absensi HADIR terverifikasi tidak memiliki jadwal SCHEDULED yang cocok pada tanggalnya; data tidak dibayar otomatis dan perlu audit jadwal/relasi tanggal.");
+        const verifiedPresentDates=new Set<string>(attendanceReconciliation.payableDates);
+        if(attendanceReconciliation.mismatchedPresentDates.length)issues.push(attendanceReconciliation.mismatchedPresentDates.length+" absensi HADIR terverifikasi tidak memiliki jadwal SCHEDULED yang cocok pada tanggalnya; tidak dibayar otomatis dan perlu audit jadwal/relasi tanggal.");
         const paidExceptionDates=new Set<string>([...Array.from(plantOneDecisionMap.entries()).filter(([,v])=>v==="PAID_ABSENCE").map(([date])=>date)]);
         const payableDailyDates=new Set<string>([...Array.from(verifiedPresentDates),...Array.from(paidExceptionDates),...Array.from(verifiedAccidentDates)]);
         const payableDays=comp?.pay_type==="DAILY"?Math.max(0,payableDailyDates.size-unpaidAbsenceDays):0;
