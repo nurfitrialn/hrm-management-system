@@ -7,3 +7,4 @@ declare module "@/lib/payroll-calculation.mjs" {
   export function getJakartaDate(now?: Date): string;
   export function resolvePayrollPreviewCutoff(periodStart: string, periodEnd: string, asOfDate: string): string|null;
 }
+  export function resolvePayrollAttendanceDays(attendanceRows: Array<{ attendance_date: string; status: string; verification_status: string }>, scheduledDates: string[]): { presentDays: number; payableDates: string[]; mismatchedPresentDates: string[]; verifiedDates: string[] };
