@@ -85,12 +85,13 @@ export function OvertimeManagement() {
       if(candidateFrom>candidateTo)throw new Error("Tanggal awal periode tidak boleh melewati tanggal akhir.");
       const savedSourceIds=new Set(((overtime.data||[]) as any[]).map(x=>x.source_attendance_id).filter(Boolean));
       const savedHolidayScheduleIds=new Set(((overtime.data||[]) as any[]).map(x=>x.source_work_schedule_id).filter(Boolean));
-      const [{data:attendanceData,error:attendanceError},{data:scheduleData,error:scheduleError},{data:rawData,error:rawError}]=await Promise.all([
+      const [{data:attendanceData,error:attendanceError},{data:scheduleData,error:scheduleError},{data:rawData,error:rawError},{data:mappingData,error:mappingError}]=await Promise.all([
         db.from("attendance_records").select("id,work_schedule_id,employee_id,attendance_date,check_in,check_out,verification_status,status,employee:employees(npk,full_name,placement,departments(name),positions(name))").in("verification_status",["VERIFIED","LOCKED"]).gte("attendance_date",candidateFrom).lte("attendance_date",candidateTo).order("attendance_date",{ascending:false}).limit(3000),
         db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shift_id,shifts:shifts(shift_code,start_time,end_time,is_overnight)").gte("work_date",new Date(new Date(candidateFrom+"T00:00:00").getTime()-86400000).toISOString().slice(0,10)).lte("work_date",candidateTo),
-        db.from("attendance_raw_logs").select("id,npk,scan_at,raw_payload").gte("scan_at",new Date(new Date(candidateFrom+"T00:00:00").getTime()-86400000).toISOString()).lt("scan_at",new Date(new Date(candidateTo+"T23:59:59.999").getTime()+86400000).toISOString()).order("scan_at",{ascending:true}).limit(10000)
+        db.from("attendance_raw_logs").select("id,npk,device_user_id,scan_at,raw_payload").gte("scan_at",new Date(new Date(candidateFrom+"T00:00:00").getTime()-86400000).toISOString()).lt("scan_at",new Date(new Date(candidateTo+"T23:59:59.999").getTime()+86400000).toISOString()).order("scan_at",{ascending:true}).limit(10000),
+        db.from("fingerprint_employee_mappings").select("source_device,device_user_id,employee_id,effective_from,effective_to,is_active").eq("source_device","SOLUTION")
       ]);
-      if(attendanceError)throw attendanceError;if(scheduleError)throw scheduleError;if(rawError)throw rawError;
+      if(attendanceError)throw attendanceError;if(scheduleError)throw scheduleError;if(rawError)throw rawError;if(mappingError)throw mappingError;
       const scheduleById=new Map((scheduleData||[]).map((row:any)=>{const sh=Array.isArray(row.shifts)?row.shifts[0]||null:row.shifts||null;return [row.id,{...row,shift:sh}];}));
       const attendanceRows=(attendanceData||[]) as any[];
       const withoutCheckout=attendanceRows.filter(row=>row.check_in&&!row.check_out).length;
@@ -105,9 +106,17 @@ export function OvertimeManagement() {
       for(const sch of scheduleData||[])if(sch.schedule_status==="DAY_OFF"||sch.schedule_status==="HOLIDAY")schedulesByEmployeeDate.set(sch.employee_id+"|"+sch.work_date,sch);
       const scansBySchedule=new Map<string,{schedule:any;scans:any[]}>();
       const dateKey=(d:Date)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
+      const mappings=(mappingData||[]) as Array<{source_device:string;device_user_id:string;employee_id:string;effective_from:string;effective_to:string|null;is_active:boolean}>;
       for(const raw of rawData||[]){
-        const employeeId=String(raw.raw_payload?.matched_employee_id||employeeByNpk.get(String(raw.npk))?.id||"");
-        if(!employeeId)continue;
+        const deviceId=String(raw.device_user_id||raw.raw_payload?.no_id||"").trim();
+        const scanDate=String(raw.scan_at).slice(0,10);
+        const matching=mappings.filter(m=>m.device_user_id.trim()===deviceId&&m.effective_from<=scanDate&&(!m.effective_to||m.effective_to>=scanDate));
+        const active=matching.filter(m=>m.is_active);
+        // Follow the same explicit, date-effective device mapping as attendance.
+        // Do not silently identify a device by imported NPK or stale payload metadata.
+        if(!deviceId||active.length!==1)continue;
+        const employeeId=active[0].employee_id;
+        if(raw.npk&&String(raw.npk).trim()!==String((employeeById.get(employeeId) as any)?.npk||""))continue;
         const ts=new Date(raw.scan_at);
         let schedule=schedulesByEmployeeDate.get(employeeId+"|"+dateKey(ts));
         if(!schedule){
