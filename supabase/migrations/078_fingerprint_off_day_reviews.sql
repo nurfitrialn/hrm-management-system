@@ -96,7 +96,6 @@ begin
         on m.source_device = 'SOLUTION'
        and m.device_user_id = coalesce(nullif(trim(l.device_user_id), ''), nullif(trim(l.raw_payload->>'no_id'), ''))
        and m.employee_id = p_employee_id
-       and m.is_active = true
        and m.effective_from <= (l.scan_at at time zone 'Asia/Jakarta')::date
        and (m.effective_to is null or m.effective_to >= (l.scan_at at time zone 'Asia/Jakarta')::date)
       where (l.scan_at at time zone 'Asia/Jakarta')::date = p_work_date
