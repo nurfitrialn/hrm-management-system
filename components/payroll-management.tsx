@@ -1,6 +1,6 @@
 "use client";
 
-import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff } from "@/lib/payroll-calculation.mjs";
+import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate } from "@/lib/payroll-calculation.mjs";
 import {useEffect, useMemo, useState, type FormEvent, useRef} from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Wallet, RefreshCw, Plus, AlertCircle, CheckCircle2, CalendarDays, Settings2, Users, Trash2, Pencil, Search, Download } from "lucide-react";
@@ -17,7 +17,7 @@ type PayrollPolicy = { pay_basis:string; period_start_day:number; period_end_day
 type EffectivePolicySet = { bySection:Record<string,any>; missing:string[]; sourceVersions:any[]; pph21Mode:"EXCLUDED" };
 const statusLabels: Record<PeriodStatus,string> = { OPEN:"Terbuka", PROCESSING:"Diproses", REVIEWED:"Ditinjau", APPROVED:"Disetujui", PAID:"Dibayar", CLOSED:"Ditutup" };
 const dateLabel = (v:string) => new Date(v+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"short",year:"numeric"});
-const today = () => { const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
+const today = () => getJakartaDate();
 const errorText = (e:unknown) => e && typeof e==="object" && "message" in e ? String((e as {message:unknown}).message) : "Terjadi kesalahan.";
 
 function defaultPeriod(anchor:string) {
@@ -514,6 +514,7 @@ export function PayrollManagement() {
     if(!currentPeriod){setError("Pilih periode payroll terlebih dahulu.");return;}
     setPreviewLoading(true);setError("");setNotice("");
     const previewCutoffDate=resolvePayrollPreviewCutoff(currentPeriod.start_date,currentPeriod.end_date,today());
+    if(!previewCutoffDate){setPreviewEmployees([]);setPreviewOpen(true);setNotice("Periode payroll belum dimulai. Simulasi akan tersedia mulai "+dateLabel(currentPeriod.start_date)+".");setPreviewLoading(false);return;}
     try{
       const db=createClient();
       const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
