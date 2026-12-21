@@ -1,6 +1,6 @@
 "use client";
 
-import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate } from "@/lib/payroll-calculation.mjs";
+import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays } from "@/lib/payroll-calculation.mjs";
 import {useEffect, useMemo, useState, type FormEvent, useRef} from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Wallet, RefreshCw, Plus, AlertCircle, CheckCircle2, CalendarDays, Settings2, Users, Trash2, Pencil, Search, Download } from "lucide-react";
@@ -272,7 +272,7 @@ export function PayrollManagement() {
       setAuthorized(true);setCurrentRole(profile.role as "SUPER_ADMIN"|"HRD");
       const [pp,ee,cc,ss,es,sh,mr,ec]=await Promise.all([
         db.from("payroll_periods").select("id,period_code,period_label,start_date,end_date,payment_date,status,created_at").order("start_date",{ascending:false}).limit(100),
-        db.from("employees").select("id,npk,full_name,placement,employment_type,transport_distance_km,departments(name),positions(name)").eq("employment_status","ACTIVE").order("full_name"),
+        db.from("employees").select("id,npk,full_name,placement,employment_type,employment_status,transport_distance_km,departments(name),positions(name)").eq("employment_status","ACTIVE").order("full_name"),
         db.from("employee_compensation").select("id,employee_id,pay_type,daily_rate,monthly_salary,monthly_prorata_days,effective_from,effective_to").order("effective_from",{ascending:false}),
         db.from("salary_components").select("id,code,name,component_type,calculation_method,is_taxable,is_active").order("name"),
         db.from("employee_salary_components").select("id,employee_id,salary_component_id,amount,effective_from,effective_to,assignment_source").order("effective_from",{ascending:false}),
@@ -610,11 +610,18 @@ export function PayrollManagement() {
         const attendanceRows=(attendanceResult.data||[]).filter(x=>x.employee_id===employee.id);
         const verifiedAttendanceRows=attendanceRows.filter(x=>["VERIFIED","LOCKED"].includes(String(x.verification_status||"").toUpperCase()));
         const verifiedAttendanceByDate=new Map<string,any>();
-        verifiedAttendanceRows.forEach(row=>{if(!verifiedAttendanceByDate.has(row.attendance_date))verifiedAttendanceByDate.set(row.attendance_date,row);});
+        verifiedAttendanceRows.forEach(row=>{
+          const date=String(row.attendance_date);
+          const previous=verifiedAttendanceByDate.get(date);
+          const isPresent=["PRESENT","LATE"].includes(String(row.status||"").toUpperCase());
+          const previousIsPresent=previous&&["PRESENT","LATE"].includes(String(previous.status||"").toUpperCase());
+          if(!previous||(isPresent&&!previousIsPresent))verifiedAttendanceByDate.set(date,row);
+        });
         const verifiedAttendanceDates=new Set(verifiedAttendanceByDate.keys());
         const dayOffRows=(dayOffResult.data||[]).filter(x=>x.employee_id===employee.id);
         const scheduledRows=(scheduledResult.data||[]).filter(x=>x.employee_id===employee.id);
         const scheduledDates=new Set(scheduledRows.map(x=>x.work_date));
+        const attendanceReconciliation=resolvePayrollAttendanceDays(attendanceRows,scheduledRows.map(x=>x.work_date));
         const scheduledDaysRaw=scheduledDates.size;
         const plantOneEmployee=String(employee.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1");
         let plantOneDecisionMap=new Map<string,string>();
@@ -667,6 +674,9 @@ export function PayrollManagement() {
         const approvedSickDates=new Set<string>([...sicknessRows.map(x=>String(x.sick_date)),...attendanceSickDates]);
         const resolvedExceptionDates=new Set<string>([...approvedLeaveDates,...approvedSickDates,...plantOneResolvedDates]);
         const unresolvedScheduleDates=plantOneEmployee?plantOnePendingDates:Array.from(scheduledDates).filter(date=>!verifiedAttendanceDates.has(date)&&!resolvedExceptionDates.has(date));
+        const attendanceStatusForPayroll=(row:any)=>String(row?.status||"").toUpperCase();
+        const verifiedPresentByDate=new Map<string,any>(Array.from(verifiedAttendanceByDate.entries()).filter(([,row])=>scheduledDates.has(String(row.attendance_date))&&["PRESENT","LATE"].includes(attendanceStatusForPayroll(row))));
+        const conflictingAttendanceDates=Array.from(verifiedAttendanceByDate.entries()).filter(([,row])=>!scheduledDates.has(String(row.attendance_date))&&["PRESENT","LATE"].includes(attendanceStatusForPayroll(row))).map(([date])=>date);
         const overlappingLeaveDays=approvedLeaveRows.filter(x=>x.start_date<currentPeriod.start_date||x.end_date>currentPeriod.end_date).length;
          const approvedLeave=approvedLeaveRows.filter(x=>x.is_paid);
 
@@ -709,7 +719,7 @@ export function PayrollManagement() {
         const roleAllowance=items.filter(x=>x.type==="EARNING"&&x.method==="FIXED"&&x.name.toLowerCase().includes("tunjangan jabatan")).reduce((sum,x)=>sum+x.amount,0);
         // Daily payroll follows scheduled workdays, less only explicitly unpaid absence days.
         // OFF/HOLIDAY are excluded because they are not SCHEDULED rows.
-        const presentDays=Array.from(verifiedAttendanceByDate.values()).filter(x=>scheduledDates.has(x.attendance_date)&&["PRESENT","LATE"].includes(String(x.status).toUpperCase())).length;
+        const presentDays=attendanceReconciliation.presentDays;
         const lateMinutes=verifiedAttendanceRows.reduce((sum,x)=>sum+Math.max(0,Number(x.late_minutes||0)),0);
         const unpaidAlphaDates=new Set(verifiedAttendanceRows.filter(x=>scheduledDates.has(x.attendance_date)&&String(x.status).toUpperCase()==="ABSENT"&&absencePolicy.ALPHA==="UNPAID").map(x=>x.attendance_date));
         const unpaidPermissionDates=new Set(verifiedAttendanceRows.filter(x=>scheduledDates.has(x.attendance_date)&&String(x.status).toUpperCase()==="PERMISSION"&&absencePolicy.PERMISSION==="UNPAID").map(x=>x.attendance_date));
@@ -721,7 +731,8 @@ export function PayrollManagement() {
         
         const payrollHold=false;
         const unresolvedPayableDates=new Set<string>(unresolvedScheduleDates);
-        const verifiedPresentDates=new Set<string>(Array.from(verifiedAttendanceByDate.entries()).filter(([,row])=>scheduledDates.has(row.attendance_date)&&["PRESENT","LATE"].includes(String(row.status).toUpperCase())).map(([date])=>date));
+        const verifiedPresentDates=new Set<string>(attendanceReconciliation.payableDates);
+        if(attendanceReconciliation.mismatchedPresentDates.length)issues.push(attendanceReconciliation.mismatchedPresentDates.length+" absensi HADIR terverifikasi tidak memiliki jadwal SCHEDULED yang cocok pada tanggalnya; tidak dibayar otomatis dan perlu audit jadwal/relasi tanggal.");
         const paidExceptionDates=new Set<string>([...Array.from(plantOneDecisionMap.entries()).filter(([,v])=>v==="PAID_ABSENCE").map(([date])=>date)]);
         const payableDailyDates=new Set<string>([...Array.from(verifiedPresentDates),...Array.from(paidExceptionDates),...Array.from(verifiedAccidentDates)]);
         const payableDays=comp?.pay_type==="DAILY"?Math.max(0,payableDailyDates.size-unpaidAbsenceDays):0;
