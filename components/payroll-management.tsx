@@ -526,7 +526,7 @@ export function PayrollManagement() {
       if(!effectivePolicy)throw new Error("Belum ada kebijakan payroll yang disetujui dan efektif untuk periode ini.");
       // PPh 21 is intentionally excluded by company decision and does not block payroll readiness.
       const [attendanceResult,overtimeResult,leaveResult,dayOffResult,sicknessResult,scheduledResult]=await Promise.all([
-        db.from("attendance_records").select("employee_id,attendance_date,status,verification_status,effective_work_minutes,late_minutes").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",previewCutoffDate).limit(30000),
+        db.from("attendance_records").select("employee_id,attendance_date,status,verification_status,check_in,check_out,effective_work_minutes,late_minutes,work_schedule_id").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",previewCutoffDate).limit(30000),
         db.from("overtime_records").select("employee_id,work_date,approved_minutes,status").gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).in("status",["APPROVED","PAID"]).limit(20000),
         db.from("leave_requests").select("employee_id,start_date,end_date,requested_days,status,is_paid").lte("start_date",previewCutoffDate).gte("end_date",currentPeriod.start_date).eq("status","APPROVED").limit(10000),
         db.from("work_schedules").select("employee_id,work_date").eq("schedule_status","DAY_OFF").gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).limit(30000),
@@ -622,6 +622,7 @@ export function PayrollManagement() {
         const scheduledRows=(scheduledResult.data||[]).filter(x=>x.employee_id===employee.id);
         const scheduledDates=new Set(scheduledRows.map(x=>x.work_date));
         const attendanceReconciliation=resolvePayrollAttendanceDays(attendanceRows,scheduledRows.map(x=>x.work_date));
+        if(attendanceReconciliation.incompletePresentDates.length)issues.push(attendanceReconciliation.incompletePresentDates.length+" absensi HADIR terverifikasi memiliki scan atau durasi efektif tidak lengkap; tidak dihitung sebagai hari hadir/transport dan harus dikoreksi HRD.");
         const scheduledDaysRaw=scheduledDates.size;
         const plantOneEmployee=String(employee.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1");
         let plantOneDecisionMap=new Map<string,string>();
