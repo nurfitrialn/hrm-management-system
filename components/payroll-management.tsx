@@ -802,27 +802,54 @@ export function PayrollManagement() {
         }
         if(transportStatus==="PENDING")issues.push("Tunjangan transport: "+transportDetail);
         const bpjsSettings=bpjsVersion?.bpjs_settings||{};
+        const bpjsAssignmentsForEmployee=assigned.filter(x=>{
+          const component=components.find(c=>c.id===x.salary_component_id);
+          return component?.component_type==="DEDUCTION"&&component.code.startsWith("BPJS_");
+        });
         const bpjsFixedItems=items.filter(x=>x.type==="DEDUCTION"&&x.code.startsWith("BPJS_")&&x.method==="FIXED");
-        const bpjsPercentageItems=items.filter(x=>x.type==="DEDUCTION"&&x.code.startsWith("BPJS_")&&x.method==="PERCENTAGE");
-        let bpjsAmount=bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0);
+        let bpjsAmount=0;
         let bpjsStatus:"KNOWN"|"PENDING"="KNOWN";
-        const unresolvedPercentageItems=items.filter(x=>x.method==="PERCENTAGE"&&!x.code.startsWith("BPJS_"));
-        for(const item of bpjsPercentageItems){
-          const basisSetting=item.code==="BPJS_KESEHATAN"?bpjsSettings.health:bpjsSettings.employment;
-          if(item.code==="BPJS_KESEHATAN"&&bpjsSettings.health?.enabled===true&&basisSetting?.wage_base&&resolvedBasePay!==null){
-            const wageBase=basisSetting.wage_base==="BASIC_PLUS_FIXED"?resolvedBasePay+roleAllowance:resolvedBasePay;
-            const cap=Number(basisSetting.monthly_wage_cap||0);
-            const cappedBase=cap>0?Math.min(wageBase,cap):wageBase;
-            bpjsAmount+=cappedBase*item.amount/100;
-          }else if(item.code==="BPJS_KETENAGAKERJAAN"&&bpjsSettings.employment?.wage_base&&resolvedBasePay!==null){
-            const wageBase=bpjsSettings.employment.wage_base==="BASIC_PLUS_FIXED"?resolvedBasePay+roleAllowance:resolvedBasePay;
-            bpjsAmount+=wageBase*item.amount/100;
-          }else{
-            bpjsStatus="PENDING";
-            issues.push(item.name+": persentase tersimpan, tetapi dasar upah/versi kebijakan BPJS belum lengkap. Nilai tidak dimasukkan ke netto.");
+        const bpjsDuplicateCodes=new Set<string>();
+        for(const assignment of bpjsAssignmentsForEmployee){
+          const component=components.find(c=>c.id===assignment.salary_component_id);
+          if(!component)continue;
+          const matching=bpjsAssignmentsForEmployee.filter(other=>other.salary_component_id===assignment.salary_component_id);
+          if(matching.length>1){bpjsDuplicateCodes.add(component.code);continue;}
+          if(component.calculation_method==="FIXED"){
+            const value=Number(assignment.amount);
+            if(!Number.isFinite(value)||value<0){
+              bpjsStatus="PENDING";
+              issues.push(component.name+": nominal penetapan BPJS tetap tidak valid.");
+            }else{
+              bpjsAmount+=value;
+            }
+            continue;
           }
+          if(component.calculation_method==="PERCENTAGE"){
+            const basisSetting=component.code==="BPJS_KESEHATAN"?bpjsSettings.health:bpjsSettings.employment;
+            const policyIsApproved=bpjsVersion?.status==="APPROVED";
+            if(!policyIsApproved||!basisSetting?.wage_base||resolvedBasePay===null){
+              bpjsStatus="PENDING";
+              issues.push(component.name+": persentase tersimpan, tetapi dasar upah atau kebijakan BPJS APPROVED belum tersedia.");
+              continue;
+            }
+            const wageBase=basisSetting.wage_base==="BASIC_PLUS_FIXED"?resolvedBasePay+roleAllowance:resolvedBasePay;
+            if(component.code==="BPJS_KESEHATAN"){
+              const cap=Number(basisSetting.monthly_wage_cap||0);
+              bpjsAmount+=(cap>0?Math.min(wageBase,cap):wageBase)*Number(assignment.amount||0)/100;
+            }else{
+              bpjsAmount+=wageBase*Number(assignment.amount||0)/100;
+            }
+            continue;
+          }
+          bpjsStatus="PENDING";
+          issues.push(component.name+": metode perhitungan tidak dikenal.");
         }
-        if(bpjsFixedItems.length&&bpjsVersion?.status!=="APPROVED"){bpjsStatus="PENDING";issues.push("Potongan BPJS nominal tetap tersedia, tetapi versi kebijakan BPJS belum disetujui untuk periode ini.");}
+        if(bpjsDuplicateCodes.size){
+          bpjsStatus="PENDING";
+          issues.push("Terdapat penetapan BPJS ganda: "+Array.from(bpjsDuplicateCodes).join(", ")+". Rekonsiliasi tanggal efektif terlebih dahulu.");
+        }
+        const unresolvedPercentageItems=items.filter(x=>x.method==="PERCENTAGE"&&!x.code.startsWith("BPJS_"));
         const fixedNonBpjsDeductions=fixedDeductions-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0);
         const unresolvedPercentage=unresolvedPercentageItems.length>0||bpjsStatus==="PENDING";
         const transportInGross=transportStatus==="KNOWN"?Number(transportAmount||0):0;
