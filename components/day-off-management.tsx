@@ -11,7 +11,15 @@ type FingerprintMapping = {device_user_id:string;employee_id:string;effective_fr
 type RawFingerprint = {id:string;npk:string|null;device_user_id:string|null;scan_at:string;raw_payload:Record<string,unknown>|null};
 type Department = { id:string; name:string };
 type OffRow = { id:string; employee_id:string; work_date:string; notes:string|null; schedule_status:string };
-const today = () => { const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
+const today = () => new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+function currentPayrollPeriod(){
+ const now=new Date(today()+"T00:00:00Z");const year=now.getUTCFullYear(),month=now.getUTCMonth(),day=now.getUTCDate();
+ const startMonth=day>=29?month:month-1;
+ const start=new Date(Date.UTC(year,startMonth,29));
+ const end=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+1,28));
+ const fmt=(d:Date)=>d.toISOString().slice(0,10);
+ return {from:fmt(start),to:fmt(end)};
+}
 const errorText = (e:unknown) => e && typeof e==="object" && "message" in e ? String((e as {message:unknown}).message) : "Terjadi kesalahan.";
 
 export function DayOffManagement(){
@@ -118,7 +126,7 @@ export function DayOffManagement(){
    }
    const scheduleMap=new Map((schedules||[]).map((row:any)=>[row.employee_id+"|"+row.work_date,row]));
    const reviewMap=new Map((reviewData||[]).map((row:any)=>[row.employee_id+"|"+row.work_date,row.status]));
-   const dates:string[]=[];for(let i=0;i<totalDays;i++){const day=new Date(start.getTime()+i*86400000);dates.push(day.toISOString().slice(0,10));}
+   const dates:string[]=[];const utcDate=new Date(from+"T00:00:00.000Z");for(let i=0;i<totalDays;i++){const day=new Date(utcDate.getTime()+i*86400000);dates.push(day.toISOString().slice(0,10));}
    const output:DetectionRow[]=[];
    for(const employee of employees.filter(e=>(department==="ALL"||e.department_id===department)&&(position==="ALL"||e.position_id===position)&&(placement==="ALL"||(placement==="Plant 1"?String(e.placement||"").toLowerCase().includes("plant 1"):String(e.placement||"").toLowerCase().includes("plant 2"))))){
     for(const date of dates){
@@ -145,23 +153,12 @@ export function DayOffManagement(){
   try{
    const db=createClient();const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
    for(const row of targets){
-    if(row.scheduleStatus!=="SCHEDULED"||row.scanCount!==0)throw new Error("Kandidat "+row.employee.full_name+" "+row.date+" tidak lagi memenuhi syarat: jadwal harus SCHEDULED dan fingerprint kosong.");
-    const [{data:latestSchedule,error:scheduleError},{data:latestRaw,error:rawError}]=await Promise.all([
-      db.from("work_schedules").select("id,schedule_status").eq("employee_id",row.employee.id).eq("work_date",row.date).maybeSingle(),
-      db.from("attendance_raw_logs").select("id,npk,device_user_id,scan_at,raw_payload").gte("scan_at",new Date(row.date+"T00:00:00+07:00").toISOString()).lt("scan_at",new Date(new Date(row.date+"T00:00:00+07:00").getTime()+86400000).toISOString()).limit(1000)
-    ]);
-    if(scheduleError)throw scheduleError;if(rawError)throw rawError;
-    if(!latestSchedule||latestSchedule.schedule_status!=="SCHEDULED"||(latestRaw||[]).length>0)throw new Error("Data berubah setelah deteksi untuk "+row.employee.full_name+" "+row.date+". Jalankan deteksi ulang.");
-    if(approve){
-      const {error:updateError}=await db.from("work_schedules").update({schedule_status:"DAY_OFF",shift_id:null,notes:"OFF dikonfirmasi HRD berdasarkan pemeriksaan fingerprint: "+reviewNotes.trim()}).eq("id",latestSchedule.id).eq("schedule_status","SCHEDULED");
-      if(updateError)throw updateError;
-    }
-    const {error:reviewError}=await db.from("fingerprint_off_day_reviews").upsert({
-      employee_id:row.employee.id,work_date:row.date,status:approve?"APPROVED":"REJECTED",
-      detected_log_count:row.scanCount,source_from:from,source_to:to,
-      review_note:reviewNotes.trim(),reviewed_by:user.id,reviewed_at:new Date().toISOString(),updated_at:new Date().toISOString()
-    },{onConflict:"employee_id,work_date"});
-    if(reviewError)throw reviewError;
+    if(row.scheduleStatus!=="SCHEDULED"||row.scanCount!==0)throw new Error("Kandidat "+row.employee.full_name+" "+row.date+" tidak lagi memenuhi syarat. Jalankan deteksi ulang.");
+    const {error:decisionError}=await db.rpc("review_fingerprint_off_day",{
+      p_employee_id:row.employee.id,p_work_date:row.date,p_decision:approve?"APPROVED":"REJECTED",
+      p_source_from:from,p_source_to:to,p_review_note:reviewNotes.trim(),p_detected_log_count:row.scanCount
+    });
+    if(decisionError)throw new Error(row.employee.full_name+" "+row.date+": "+decisionError.message);
    }
    setSelectedCandidates([]);setReviewNotes("");setNotice(targets.length+" pemeriksaan OFF berhasil disimpan. "+(approve?"Jadwal disinkronkan menjadi DAY_OFF.":"Jadwal SCHEDULED tetap dipertahankan."));
    await detectFingerprintGaps();await load();
