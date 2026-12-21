@@ -1,6 +1,6 @@
 "use client";
 
-import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment } from "@/lib/payroll-calculation.mjs";
+import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff } from "@/lib/payroll-calculation.mjs";
 import {useEffect, useMemo, useState, type FormEvent, useRef} from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Wallet, RefreshCw, Plus, AlertCircle, CheckCircle2, CalendarDays, Settings2, Users, Trash2, Pencil, Search, Download } from "lucide-react";
@@ -513,6 +513,7 @@ export function PayrollManagement() {
     setPreviewReady(false);
     if(!currentPeriod){setError("Pilih periode payroll terlebih dahulu.");return;}
     setPreviewLoading(true);setError("");setNotice("");
+    const previewCutoffDate=resolvePayrollPreviewCutoff(currentPeriod.start_date,currentPeriod.end_date,today());
     try{
       const db=createClient();
       const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
@@ -524,12 +525,12 @@ export function PayrollManagement() {
       if(!effectivePolicy)throw new Error("Belum ada kebijakan payroll yang disetujui dan efektif untuk periode ini.");
       // PPh 21 is intentionally excluded by company decision and does not block payroll readiness.
       const [attendanceResult,overtimeResult,leaveResult,dayOffResult,sicknessResult,scheduledResult]=await Promise.all([
-        db.from("attendance_records").select("employee_id,attendance_date,status,verification_status,effective_work_minutes,late_minutes").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",currentPeriod.end_date).limit(30000),
-        db.from("overtime_records").select("employee_id,work_date,approved_minutes,status").gte("work_date",currentPeriod.start_date).lte("work_date",currentPeriod.end_date).in("status",["APPROVED","PAID"]).limit(20000),
-        db.from("leave_requests").select("employee_id,start_date,end_date,requested_days,status,is_paid").lte("start_date",currentPeriod.end_date).gte("end_date",currentPeriod.start_date).eq("status","APPROVED").limit(10000),
-        db.from("work_schedules").select("employee_id,work_date").eq("schedule_status","DAY_OFF").gte("work_date",currentPeriod.start_date).lte("work_date",currentPeriod.end_date).limit(30000),
-        db.from("sickness_records").select("employee_id,sick_date,sick_category,days,payment_status,is_approved,payroll_treatment").gte("sick_date",currentPeriod.start_date).lte("sick_date",currentPeriod.end_date).eq("is_approved",true).limit(20000),
-        db.from("work_schedules").select("employee_id,work_date").eq("schedule_status","SCHEDULED").gte("work_date",currentPeriod.start_date).lte("work_date",currentPeriod.end_date).limit(30000)
+        db.from("attendance_records").select("employee_id,attendance_date,status,verification_status,effective_work_minutes,late_minutes").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",previewCutoffDate).limit(30000),
+        db.from("overtime_records").select("employee_id,work_date,approved_minutes,status").gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).in("status",["APPROVED","PAID"]).limit(20000),
+        db.from("leave_requests").select("employee_id,start_date,end_date,requested_days,status,is_paid").lte("start_date",previewCutoffDate).gte("end_date",currentPeriod.start_date).eq("status","APPROVED").limit(10000),
+        db.from("work_schedules").select("employee_id,work_date").eq("schedule_status","DAY_OFF").gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).limit(30000),
+        db.from("sickness_records").select("employee_id,sick_date,sick_category,days,payment_status,is_approved,payroll_treatment").gte("sick_date",currentPeriod.start_date).lte("sick_date",previewCutoffDate).eq("is_approved",true).limit(20000),
+        db.from("work_schedules").select("employee_id,work_date").eq("schedule_status","SCHEDULED").gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).limit(30000)
       ]);
       if(attendanceResult.error)throw new Error("Data absensi: "+attendanceResult.error.message);
       if(overtimeResult.error)throw new Error("Data lembur: "+overtimeResult.error.message);
@@ -585,9 +586,9 @@ export function PayrollManagement() {
       const salaryPolicyEffectiveFrom=String(effectiveSalaryPolicy?.effective_from||"9999-12-31");
       const salaryDefaultDays=Number(salaryPolicySettings.monthly_prorata_days||22)===25?25:22;
       const rows=await Promise.all(employees.map(async employee=>{
-        const matchingCompensations=compensations.filter(c=>c.employee_id===employee.id&&c.effective_from<=currentPeriod.end_date&&(!c.effective_to||c.effective_to>=currentPeriod.start_date));
+        const matchingCompensations=compensations.filter(c=>c.employee_id===employee.id&&c.effective_from<=previewCutoffDate&&(!c.effective_to||c.effective_to>=currentPeriod.start_date));
         const comp=matchingCompensations.length===1?matchingCompensations[0]:null;
-        const assigned=employeeComponents.filter(x=>x.employee_id===employee.id&&x.effective_from<=currentPeriod.end_date&&(!x.effective_to||x.effective_to>=currentPeriod.start_date));
+        const assigned=employeeComponents.filter(x=>x.employee_id===employee.id&&x.effective_from<=previewCutoffDate&&(!x.effective_to||x.effective_to>=currentPeriod.start_date));
         const roleComponentId=components.find(c=>c.code==="TUNJ_JABATAN")?.id;
         const roleAllowanceRows=roleComponentId?assigned.filter(x=>x.salary_component_id===roleComponentId).sort((a,b)=>b.effective_from.localeCompare(a.effective_from)||a.id.localeCompare(b.id)):[];
         const latestRoleAllowanceDate=roleAllowanceRows[0]?.effective_from||null;
@@ -603,7 +604,7 @@ export function PayrollManagement() {
         const fixedEarnings=items.filter(x=>x.type==="EARNING"&&x.method==="FIXED"&&!["TUNJ_JABATAN","TUNJ_TRANSPORT"].includes(x.code)).reduce((sum,x)=>sum+x.amount,0);
         // Manual deductions are already included in employee_salary_components above.
         // Do not add them again to avoid double counting in payroll preview.
-        const manualDeductionRows=otherDeductions.filter(x=>x.employee_id===employee.id&&x.effective_from<=currentPeriod.end_date&&(!x.effective_to||x.effective_to>=currentPeriod.start_date));
+        const manualDeductionRows=otherDeductions.filter(x=>x.employee_id===employee.id&&x.effective_from<=previewCutoffDate&&(!x.effective_to||x.effective_to>=currentPeriod.start_date));
         const fixedDeductions=items.filter(x=>x.type==="DEDUCTION"&&x.method==="FIXED").reduce((sum,x)=>sum+x.amount,0);
         const attendanceRows=(attendanceResult.data||[]).filter(x=>x.employee_id===employee.id);
         const verifiedAttendanceRows=attendanceRows.filter(x=>["VERIFIED","LOCKED"].includes(String(x.verification_status||"").toUpperCase()));
@@ -617,7 +618,7 @@ export function PayrollManagement() {
         const plantOneEmployee=String(employee.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1");
         let plantOneDecisionMap=new Map<string,string>();
         if(plantOneEmployee){
-          const {data:plantDecisions,error:plantDecisionError}=await db.from("plant1_absence_decisions").select("work_date,decision").eq("employee_id",employee.id).gte("work_date",currentPeriod.start_date).lte("work_date",currentPeriod.end_date);
+          const {data:plantDecisions,error:plantDecisionError}=await db.from("plant1_absence_decisions").select("work_date,decision").eq("employee_id",employee.id).gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate);
           if(plantDecisionError)throw plantDecisionError;
           plantOneDecisionMap=new Map((plantDecisions||[]).map((x:any)=>[String(x.work_date),String(x.decision)]));
         }
@@ -658,7 +659,7 @@ export function PayrollManagement() {
         const approvedLeaveDates=new Set<string>();
         approvedLeaveRows.forEach(leave=>{
           const start=leave.start_date<currentPeriod.start_date?currentPeriod.start_date:leave.start_date;
-          const end=leave.end_date>currentPeriod.end_date?currentPeriod.end_date:leave.end_date;
+          const end=leave.end_date>previewCutoffDate?previewCutoffDate:leave.end_date;
           const cursor=new Date(start+"T00:00:00");const finish=new Date(end+"T00:00:00");
           while(cursor<=finish){approvedLeaveDates.add([cursor.getFullYear(),String(cursor.getMonth()+1).padStart(2,"0"),String(cursor.getDate()).padStart(2,"0")].join("-"));cursor.setDate(cursor.getDate()+1);}
         });
@@ -730,7 +731,7 @@ export function PayrollManagement() {
         const monthlySalary=comp?.pay_type==="MONTHLY"?Number(comp.monthly_salary||0):null;
         const prorataDays=comp?.pay_type==="MONTHLY"?Number(comp.monthly_prorata_days||salaryDefaultDays):0;
         const effectiveStart=comp&&comp.effective_from>currentPeriod.start_date?comp.effective_from:currentPeriod.start_date;
-        const effectiveEnd=comp?.effective_to&&comp.effective_to<currentPeriod.end_date?comp.effective_to:currentPeriod.end_date;
+        const effectiveEnd=comp?.effective_to&&comp.effective_to<previewCutoffDate?comp.effective_to:previewCutoffDate;
         const periodStartDate=new Date(currentPeriod.start_date+"T00:00:00");
         const periodEndDate=new Date(currentPeriod.end_date+"T00:00:00");
         const activeStartDate=new Date(effectiveStart+"T00:00:00");
@@ -777,8 +778,6 @@ export function PayrollManagement() {
           const distanceRate=resolvePtAppDailyTransportRate(transportDistance);
           if(distanceRate.status!=="KNOWN"){
             transportAmount=null;transportStatus="PENDING";transportDetail=distanceRate.reason||"Jarak rumah karyawan belum tersedia atau tidak valid.";
-          }else if(unresolvedScheduleDates.length){
-            transportAmount=null;transportStatus="PENDING";transportDetail=unresolvedScheduleDates.length+" hari kerja belum terverifikasi; jumlah hari transport harian belum final.";
           }else{
             const eligibleDays=Math.max(0,presentDays-(Array.from(verifiedAccidentDates).filter(date=>verifiedPresentDates.has(date)).length));
             const dailyTransportRate=distanceRate.rate!;
@@ -789,9 +788,7 @@ export function PayrollManagement() {
         }else if(isMonthlyPayroll&&transportItem){
           const basis=22;
           const eligibleDays=Math.max(0,presentDays-approvedPaidLeaveDays);
-          if(unresolvedScheduleDates.length){
-            transportAmount=null;transportStatus="PENDING";transportDetail=unresolvedScheduleDates.length+" hari kerja belum terverifikasi; hari eligible transport bulanan belum final.";
-          }else if(!Number.isFinite(Number(transportItem.amount))||Number(transportItem.amount)<0){
+          if(!Number.isFinite(Number(transportItem.amount))||Number(transportItem.amount)<0){
             transportAmount=null;transportStatus="PENDING";transportDetail="Nominal transport bulanan tidak valid.";
           }else{
             transportAmount=calculateMonthlyProrata(Number(transportItem.amount),basis,eligibleDays).amount;
@@ -2027,7 +2024,7 @@ export function PayrollManagement() {
 <label className={fieldLabel}>Jenis potongan<select value={deductionCategory} onChange={e=>setDeductionCategory(e.target.value)} className={input}><option value="POT_ABSEN">Potongan Absensi</option><option value="POT_KASBON">Potongan Kasbon</option><option value="POT_DENDA">Potongan Denda</option><option value="POT_LAINNYA">Potongan Lainnya</option></select></label><label className={fieldLabel}>Nominal potongan (Rp)<input required type="number" min="1" step="1" value={deductionAmount} onChange={e=>setDeductionAmount(e.target.value)} className={input} placeholder="Contoh: 100000"/></label><label className={fieldLabel}>Tanggal berlaku<input required type="date" value={deductionDate} onChange={e=>setDeductionDate(e.target.value)} className={input}/></label><label className={fieldLabel}>Keterangan (opsional)<input value={deductionNote} onChange={e=>setDeductionNote(e.target.value)} className={input} placeholder="Contoh: Kasbon bulan Desember"/></label><div className="sm:col-span-2"><button disabled={saving||!deductionEmployeeId} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-40">{saving?"Menyimpan...":"Simpan Potongan"}</button></div></form></div>
 <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white"><div className="border-b p-4 font-semibold">Riwayat Potongan Karyawan</div><div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">NPK</th><th className="p-3">Nama</th><th className="p-3">Jenis</th><th className="p-3">Nominal</th><th className="p-3">Berlaku</th><th className="p-3">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">{otherDeductions.map(x=>{const emp=employees.find(e=>e.id===x.employee_id);const comp=components.find(v=>v.id===x.salary_component_id);return <tr key={x.id}><td className="p-3">{emp?.npk||"—"}</td><td className="p-3">{emp?.full_name||"—"}</td><td className="p-3">{comp?.name||"Potongan"}</td><td className="p-3">{Number(x.amount).toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0})}</td><td className="p-3">{dateLabel(x.effective_from)}</td><td className="p-3"><button type="button" disabled={saving} onClick={async()=>{if(!window.confirm("Hapus catatan potongan ini?"))return;setSaving(true);try{const db=createClient();const {error:delError}=await db.from("employee_salary_components").delete().eq("id",x.id);if(delError)throw delError;setNotice("Catatan potongan dihapus.");await load();}catch(e){setError(errorText(e));}finally{setSaving(false);}}} className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs text-rose-700">Hapus</button></td></tr>;})}{otherDeductions.length===0&&<tr><td colSpan={6} className="p-6 text-center text-sm text-slate-500">Belum ada potongan lainnya.</td></tr>}</tbody></table></div></div></section>}
 {activeTab==="preview"&&<section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Pratinjau Payroll</h2><p className="text-xs text-slate-500">Terhubung dengan periode penggajian yang dipilih.</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">{selectedPeriodDetails?.period_code||"Belum ada periode"}</span></div>{!selectedPeriodDetails?<p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">Pilih atau buat periode pada tab Pengaturan Payroll terlebih dahulu.</p>:<div className="flex flex-wrap items-end gap-2"><label className="text-xs font-medium text-slate-600">Periode aktif<select value={selectedPeriod} onChange={e=>{setSelectedPeriod(e.target.value);setPreviewOpen(false);setPreviewEmployees([]);}} className="mt-1.5 h-10 min-w-64 rounded-xl border border-slate-200 bg-white px-3 text-sm" >{periods.map(p=><option key={p.id} value={p.id}>{p.period_code} · {dateLabel(p.start_date)} – {dateLabel(p.end_date)}</option>)}</select></label><button onClick={()=>void buildPayrollPreview()} disabled={previewLoading||saving} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white disabled:opacity-50">{previewLoading?"Memuat...":"Muat Pratinjau"}</button></div>}{previewOpen&&<div className="space-y-3">
-      <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900"><b>Pratinjau dan laporan pemeriksaan, bukan hasil gaji final.</b> Data kebijakan efektif dan komponen tersimpan ditampilkan untuk rekonsiliasi. Mesin hitung gaji, transport/makan harian, lembur, dan basis iuran BPJS belum seluruhnya tervalidasi; PPh 21 tetap dikecualikan.</div>
+      <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900"><b>Pratinjau sementara sampai {dateLabel(resolvePayrollPreviewCutoff(selectedPeriodDetails.start_date,selectedPeriodDetails.end_date,today()))} — bukan hasil gaji final.</b> Perhitungan hanya memakai absensi, jadwal, cuti, sakit, dan lembur sampai tanggal berjalan. Hari kerja setelah tanggal tersebut belum dihitung. Hari yang belum diverifikasi tetap menjadi temuan dan memblokir finalisasi, tetapi nominal sementara dari hari yang sudah terverifikasi tetap ditampilkan. PPh 21 tetap dikecualikan.</div>
       {previewPolicySet&&<section className="rounded-xl border border-slate-200 p-3"><h3 className="text-sm font-semibold">Kebijakan efektif untuk periode ini</h3><p className="mt-1 text-xs text-slate-500">Dipilih per kategori dari versi APPROVED yang tanggal efektifnya tidak melewati awal periode.</p><div className="mt-3 grid gap-2 sm:grid-cols-3">{["salary","absence","leave","transport","overtime","bpjs"].map(key=>{const v=previewPolicySet.bySection[key];return <div key={key} className="rounded-lg bg-slate-50 p-2 text-xs"><div className="font-medium">{({salary:"Gaji pokok",absence:"Ketidakhadiran",leave:"Cuti",transport:"Transport",overtime:"Lembur",bpjs:"BPJS"} as Record<string,string>)[key]}</div><div className="mt-1">v{v?.version||"—"} · {v?dateLabel(v.effective_from):"Tidak tersedia"}</div></div>})}</div><div className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900"><b>PPh 21: Dikecualikan (EXCLUDED).</b> Sistem tidak menambahkan pajak ke potongan payroll.</div></section>}
       <div className="space-y-4">
         <nav className="flex flex-wrap gap-2 border-b border-slate-200 pb-2" aria-label="Navigasi pratinjau payroll">
