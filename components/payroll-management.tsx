@@ -2057,10 +2057,8 @@ export function PayrollManagement() {
     const position=Array.isArray(row.employee.positions)?row.employee.positions[0]?.name:row.employee.positions?.name;
     const deductionItems=row.items.filter(item=>item.type==="DEDUCTION"&&!item.code.startsWith("BPJS_"));
     const earningItems=row.items.filter(item=>item.type==="EARNING"&&!["TUNJ_TRANSPORT"].includes(item.code));
-    const transportRules=previewPolicySet?.bySection?.transport?.transport_rules||{};
-    const distanceTiers=Array.isArray(transportRules.distance_tiers)?transportRules.distance_tiers:[];
-    const distance=Number(row.employee.transport_distance_km||0);
-    const distanceTier=distanceTiers.find((tier:any)=>distance>=Number(tier.min_km??0)&&(tier.max_km===null||tier.max_km===undefined||distance<=Number(tier.max_km)));
+    const distance=row.employee.transport_distance_km===null||row.employee.transport_distance_km===undefined?null:Number(row.employee.transport_distance_km);
+    const distanceRate=resolvePtAppDailyTransportRate(distance);
     const overtimeHours=row.overtimeMinutes/60;
     const overtimeHourly=row.overtimeStatus==="KNOWN"&&overtimeHours>0?Number(row.overtimeAmount||0)/overtimeHours:null;
     return <div className="space-y-3">
@@ -2088,7 +2086,7 @@ export function PayrollManagement() {
       </article>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <div className="rounded-xl border border-slate-200 bg-white p-3"><p className="text-xs text-slate-500">{daily?"Kompensasi":"Gaji Pokok Bulanan"}</p><b className="mt-1 block text-lg">{payrollMoney(daily?row.compensation?.daily_rate:row.compensation?.monthly_salary)} <span className="text-xs font-normal text-slate-500">{daily?"/ hari":""}</span></b></div>
-        <div className="rounded-xl border border-slate-200 bg-white p-3"><p className="text-xs text-slate-500">Tunjangan Transport</p><b className="mt-1 block text-lg">{daily&&distanceTier?payrollMoney(Number(distanceTier.daily_amount||0)):row.transportStatus==="KNOWN"?payrollMoney(Number(row.transportAmount||0)): "Perlu validasi"} <span className="text-xs font-normal text-slate-500">{daily?"/ hari":"total periode"}</span></b></div>
+        <div className="rounded-xl border border-slate-200 bg-white p-3"><p className="text-xs text-slate-500">Tunjangan Transport</p><b className="mt-1 block text-lg">{daily&&distanceRate.status==="KNOWN"?payrollMoney(Number(distanceRate.rate||0)):row.transportStatus==="KNOWN"?payrollMoney(Number(row.transportAmount||0)): "Perlu validasi"} <span className="text-xs font-normal text-slate-500">{daily?"/ hari":"total periode"}</span></b></div>
         <div className="rounded-xl border border-slate-200 bg-white p-3"><p className="text-xs text-slate-500">Tarif lembur efektif</p><b className="mt-1 block text-lg">{overtimeHourly!==null?payrollMoney(overtimeHourly):"Sesuai kebijakan"}</b><span className="text-xs text-slate-500">/ jam · nominal APPROVED dibagi durasi</span></div>
       </div>
       <div className="rounded-xl border border-slate-200 bg-white p-4"><h4 className="text-sm font-semibold text-slate-800">Rekap Kehadiran & Lembur</h4><div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4"><div><span className="block text-xs text-slate-500">Hari kerja terjadwal</span><b className="text-lg">{row.scheduledDays}</b></div><div><span className="block text-xs text-slate-500">Hari dibayar</span><b className="text-lg">{row.payableDays}</b></div><div><span className="block text-xs text-slate-500">Hari masuk terverifikasi</span><b className="text-lg">{row.presentDays}</b></div><div><span className="block text-xs text-slate-500">Total lembur</span><b className="text-lg">{overtimeHours.toLocaleString("id-ID",{maximumFractionDigits:2})} jam</b></div></div><p className="mt-3 text-xs text-slate-500">{row.transportDetail}</p></div>
