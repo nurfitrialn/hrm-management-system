@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate } from "../lib/payroll-calculation.mjs";
+import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays } from "../lib/payroll-calculation.mjs";
 
 test("daily pay counts unique verified payable dates and excludes unpaid dates",()=>{
   const result=calculateDailyPay(115000,["2026-11-30","2026-11-30","2026-12-01"],["2026-12-01"]);
@@ -165,34 +165,6 @@ test("payroll preview cutoff rejects invalid date ranges",()=>{
   assert.throws(()=>resolvePayrollPreviewCutoff("2026-12-29","2026-11-28","2026-12-21"));
 });
 
-
-// Payroll attendance reconciliation: status and verification are separate,
-// and only unique dates with a matching SCHEDULED work date are payable.
-function resolvePayrollAttendanceDays(attendanceRows, scheduledDates) {
-  const scheduled = new Set(scheduledDates || []);
-  const verifiedByDate = new Map();
-  for (const row of attendanceRows || []) {
-    if (!["VERIFIED", "LOCKED"].includes(String(row.verification_status || "").toUpperCase())) continue;
-    const date = String(row.attendance_date || "");
-    if (!date) continue;
-    const prior = verifiedByDate.get(date);
-    const isPresent = ["PRESENT", "LATE"].includes(String(row.status || "").toUpperCase());
-    const priorPresent = prior && ["PRESENT", "LATE"].includes(String(prior.status || "").toUpperCase());
-    if (!prior || (isPresent && !priorPresent)) verifiedByDate.set(date, row);
-  }
-  const payableDates = [...verifiedByDate.entries()]
-    .filter(([date, row]) => scheduled.has(date) && ["PRESENT", "LATE"].includes(String(row.status || "").toUpperCase()))
-    .map(([date]) => date);
-  const mismatchedPresentDates = [...verifiedByDate.entries()]
-    .filter(([date, row]) => !scheduled.has(date) && ["PRESENT", "LATE"].includes(String(row.status || "").toUpperCase()))
-    .map(([date]) => date);
-  return {
-    presentDays: payableDates.length,
-    payableDates,
-    mismatchedPresentDates,
-    verifiedDates: [...verifiedByDate.keys()]
-  };
-}
 
 test("payroll attendance counts verified PRESENT dates only when matching SCHEDULED date exists", () => {
   const result = resolvePayrollAttendanceDays([
