@@ -867,7 +867,7 @@ export function PayrollManagement() {
         if(manualDeductionRows.length)issues.push(manualDeductionRows.length+" catatan potongan manual termasuk dalam komponen potongan tetap.");
         if(transportStatus==="PENDING")issues.push("Komponen transport belum dapat difinalisasi; lihat rincian transport dan alasan validasi.");
         const previousPayroll=previousPayrollByEmployee.get(employee.id);
-        const currentNet=unresolvedScheduleDates.length>0?null:netKnown;
+        const currentNet=netKnown;
         const blockers:string[]=[];
         if(roleAllowanceAmbiguous)blockers.push("Record Tunjangan Jabatan pada tanggal efektif terbaru tidak unik; periksa ID record sumber.");
         if(matchingCompensations.length!==1)blockers.push(matchingCompensations.length===0?"Kompensasi tidak ditemukan pada periode.":"Riwayat kompensasi bertumpang tindih.");
