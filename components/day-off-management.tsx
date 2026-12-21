@@ -2,9 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { CalendarClock, RefreshCw, Save, Trash2, AlertCircle, CheckCircle2, Users, CalendarDays } from "lucide-react";
+import { CalendarClock, RefreshCw, Save, Trash2, AlertCircle, CheckCircle2, Users, CalendarDays, Fingerprint, Search } from "lucide-react";
 
-type Employee = { id:string; npk:string; full_name:string; department_id:string|null; employment_type:string|null };
+type Employee = { id:string; npk:string; full_name:string; department_id:string|null; position_id:string|null; placement:string|null; employment_type:string|null; positions?:{name:string}|{name:string}[]|null };
+type ScheduleStatus = "SCHEDULED"|"DAY_OFF"|"HOLIDAY";
+type DetectionRow = {key:string;employee:Employee;date:string;scheduleId:string|null;scheduleStatus:ScheduleStatus|"UNASSIGNED";scanCount:number;mappingIssue:string|null;reviewStatus:string|null};
+type FingerprintMapping = {device_user_id:string;employee_id:string;effective_from:string;effective_to:string|null;is_active:boolean};
+type RawFingerprint = {id:string;npk:string|null;device_user_id:string|null;scan_at:string;raw_payload:Record<string,unknown>|null};
 type Department = { id:string; name:string };
 type OffRow = { id:string; employee_id:string; work_date:string; notes:string|null; schedule_status:string };
 const today = () => { const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
@@ -26,6 +30,17 @@ export function DayOffManagement(){
  const [saving,setSaving]=useState(false);
  const [error,setError]=useState("");
  const [notice,setNotice]=useState("");
+ const [activeTab,setActiveTab]=useState<"MANUAL"|"DETECTION">("MANUAL");
+ const [position,setPosition]=useState("ALL");
+ const [placement,setPlacement]=useState("ALL");
+ const [detectionRows,setDetectionRows]=useState<DetectionRow[]>([]);
+ const [detectionLoading,setDetectionLoading]=useState(false);
+ const [detectionDone,setDetectionDone]=useState(false);
+ const [detectionSearch,setDetectionSearch]=useState("");
+ const [detectionStatus,setDetectionStatus]=useState("ALL");
+ const [selectedCandidates,setSelectedCandidates]=useState<string[]>([]);
+ const [reviewNotes,setReviewNotes]=useState("");
+
 
  async function load(){
   setLoading(true);setError("");
@@ -35,7 +50,7 @@ export function DayOffManagement(){
    const {data:profile,error:profileError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(profileError)throw profileError;
    if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Jadwal OFF hanya dapat dikelola Super Admin dan HRD.");
    const [er,dr,sr]=await Promise.all([
-    db.from("employees").select("id,npk,full_name,department_id,employment_type").eq("employment_status","ACTIVE").order("full_name"),
+    db.from("employees").select("id,npk,full_name,department_id,position_id,placement,employment_type,positions(name)").eq("employment_status","ACTIVE").order("full_name"),
     db.from("departments").select("id,name").eq("is_active",true).order("name"),
     db.from("work_schedules").select("id,employee_id,work_date,notes,schedule_status").eq("schedule_status","DAY_OFF").gte("work_date",from).lte("work_date",to).order("work_date")
    ]);
@@ -47,11 +62,112 @@ export function DayOffManagement(){
  useEffect(()=>{void load();},[from,to]);
 
  const departmentMap=useMemo(()=>new Map(departments.map(d=>[d.id,d.name])),[departments]);
- const eligible=useMemo(()=>employees.filter(e=>(department==="ALL"||e.department_id===department)&&(!search.trim()||(e.npk+" "+e.full_name).toLowerCase().includes(search.trim().toLowerCase()))),[employees,department,search]);
+ const eligible=useMemo(()=>employees.filter(e=>(department==="ALL"||e.department_id===department)&&(position==="ALL"||e.position_id===position)&&(placement==="ALL"||(placement==="Plant 1"?String(e.placement||"").toLowerCase().includes("plant 1"):String(e.placement||"").toLowerCase().includes("plant 2")))&&(!search.trim()||(e.npk+" "+e.full_name).toLowerCase().includes(search.trim().toLowerCase()))),[employees,department,position,placement,search]);
  const employeeMap=useMemo(()=>new Map(employees.map(e=>[e.id,e])),[employees]);
  const toggle=(id:string)=>setSelected(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id]);
  function toggleVisible(){const ids=eligible.map(e=>e.id);setSelected(old=>ids.every(id=>old.includes(id))?old.filter(id=>!ids.includes(id)):[...new Set([...old,...ids])]);}
 
+ 
+ const positionOptions=Array.from(new Map(employees.filter(e=>e.position_id).map(e=>[e.position_id,Array.isArray(e.positions)?e.positions[0]?.name:e.positions?.name||""])).entries()).filter(([,name])=>!!name).sort((a,b)=>String(a[1]).localeCompare(String(b[1])));
+ const localDate=(value:string)=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(value));
+ const selectedDetectionRows=detectionRows.filter(row=>
+   (department==="ALL"||row.employee.department_id===department)&&
+   (position==="ALL"||row.employee.position_id===position)&&
+   (placement==="ALL"||(placement==="Plant 1"?String(row.employee.placement||"").toLowerCase().includes("plant 1"):String(row.employee.placement||"").toLowerCase().includes("plant 2")))&&
+   (!detectionSearch.trim()||(row.employee.npk+" "+row.employee.full_name).toLowerCase().includes(detectionSearch.trim().toLowerCase()))&&
+   (detectionStatus==="ALL"||row.scheduleStatus===detectionStatus||row.reviewStatus===detectionStatus)
+ );
+ const offCandidates=selectedDetectionRows.filter(r=>r.scheduleStatus==="SCHEDULED"&&r.scanCount===0&&!r.reviewStatus);
+ function toggleCandidate(key:string){setSelectedCandidates(old=>old.includes(key)?old.filter(x=>x!==key):[...old,key]);}
+ async function detectFingerprintGaps(){
+  if(!from||!to||to<from){setError("Rentang tanggal deteksi tidak valid.");return;}
+  const start=new Date(from+"T00:00:00+07:00"),end=new Date(to+"T00:00:00+07:00");
+  const totalDays=Math.floor((end.getTime()-start.getTime())/86400000)+1;
+  if(totalDays<1||totalDays>62){setError("Rentang deteksi maksimal 62 hari.");return;}
+  setDetectionLoading(true);setError("");setNotice("");setDetectionDone(false);setDetectionRows([]);setSelectedCandidates([]);
+  try{
+   const db=createClient();
+   const [{data:schedules,error:scheduleError},{data:mappingData,error:mappingError},{data:reviewData,error:reviewError}]=await Promise.all([
+    db.from("work_schedules").select("id,employee_id,work_date,schedule_status").gte("work_date",from).lte("work_date",to),
+    db.from("fingerprint_employee_mappings").select("device_user_id,employee_id,effective_from,effective_to,is_active").eq("source_device","SOLUTION"),
+    db.from("fingerprint_off_day_reviews").select("employee_id,work_date,status").gte("work_date",from).lte("work_date",to)
+   ]);
+   if(scheduleError)throw scheduleError;if(mappingError)throw mappingError;if(reviewError)throw new Error("Riwayat pemeriksaan OFF fingerprint belum tersedia. Terapkan migration 078 terlebih dahulu. "+reviewError.message);
+   const rawLogs:RawFingerprint[]=[];const fromIso=start.toISOString();const until=new Date(end.getTime()+86400000).toISOString();
+   for(let offset=0;offset<100000;offset+=1000){
+    const {data,error:rawError}=await db.from("attendance_raw_logs").select("id,npk,device_user_id,scan_at,raw_payload").gte("scan_at",fromIso).lt("scan_at",until).order("scan_at").order("id").range(offset,offset+999);
+    if(rawError)throw rawError;
+    const batch=(data||[]) as RawFingerprint[];rawLogs.push(...batch);
+    if(batch.length<1000)break;
+    if(offset>=99000)throw new Error("Log fingerprint melebihi 100.000 baris. Pecah rentang pemeriksaan.");
+   }
+   const mappings=(mappingData||[]) as FingerprintMapping[];
+   const logCounts=new Map<string,number>();const mappingIssues=new Set<string>();
+   for(const log of rawLogs){
+    if(!log.scan_at)continue;
+    const scanDate=localDate(log.scan_at);
+    const deviceId=String(log.device_user_id||log.raw_payload?.no_id||"").trim();
+    if(!deviceId)continue;
+    const matches=mappings.filter(m=>m.device_user_id.trim()===deviceId&&m.effective_from<=scanDate&&(!m.effective_to||m.effective_to>=scanDate));
+    const active=matches.filter(m=>m.is_active);
+    if(active.length!==1){mappingIssues.add(deviceId);continue;}
+    const employee=employees.find(e=>e.id===active[0].employee_id);
+    if(!employee)continue;
+    if(log.npk&&String(log.npk).trim()!==employee.npk.trim())continue;
+    const key=employee.id+"|"+scanDate;logCounts.set(key,(logCounts.get(key)||0)+1);
+   }
+   const scheduleMap=new Map((schedules||[]).map((row:any)=>[row.employee_id+"|"+row.work_date,row]));
+   const reviewMap=new Map((reviewData||[]).map((row:any)=>[row.employee_id+"|"+row.work_date,row.status]));
+   const dates:string[]=[];const cursor=new Date(start);for(let i=0;i<totalDays;i++){dates.push(localDate(cursor.toISOString()));cursor.setUTCDate(cursor.getUTCDate()+1);}
+   const output:DetectionRow[]=[];
+   for(const employee of employees.filter(e=>(department==="ALL"||e.department_id===department)&&(position==="ALL"||e.position_id===position)&&(placement==="ALL"||(placement==="Plant 1"?String(e.placement||"").toLowerCase().includes("plant 1"):String(e.placement||"").toLowerCase().includes("plant 2"))))){
+    for(const date of dates){
+     const schedule=(scheduleMap.get(employee.id+"|"+date) as any)||null;
+     const status=(schedule?.schedule_status||"UNASSIGNED") as DetectionRow["scheduleStatus"];
+     const scanCount=logCounts.get(employee.id+"|"+date)||0;
+     const reviewStatus=(reviewMap.get(employee.id+"|"+date) as string|null)||null;
+     output.push({key:employee.id+"|"+date,employee,date,scheduleId:schedule?.id||null,scheduleStatus:status,scanCount,reviewStatus,mappingIssue:null});
+    }
+   }
+   setDetectionRows(output);setDetectionDone(true);
+   const missing=output.filter(r=>r.scheduleStatus==="SCHEDULED"&&r.scanCount===0).length;
+   setNotice("Pemeriksaan selesai: "+output.length+" pasangan karyawan/tanggal diperiksa; "+missing+" tanggal kerja tidak memiliki fingerprint. Tidak ada jadwal yang diubah otomatis.");
+  }catch(e){setError(errorText(e));}
+  finally{setDetectionLoading(false);}
+ }
+ async function reviewCandidates(approve:boolean){
+  const targets=selectedDetectionRows.filter(r=>selectedCandidates.includes(r.key));
+  if(!targets.length){setError("Pilih kandidat yang akan diperiksa.");return;}
+  if(!reviewNotes.trim()){setError("Catatan/alasan HRD wajib diisi.");return;}
+  const label=approve?"DISETUJUI menjadi OFF":"DITOLAK sebagai OFF";
+  if(!window.confirm("Anda akan "+label+" untuk "+targets.length+" tanggal. Pastikan sudah memeriksa penyebab fingerprint kosong."))return;
+  setSaving(true);setError("");setNotice("");
+  try{
+   const db=createClient();const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
+   for(const row of targets){
+    if(row.scheduleStatus!=="SCHEDULED"||row.scanCount!==0)throw new Error("Kandidat "+row.employee.full_name+" "+row.date+" tidak lagi memenuhi syarat: jadwal harus SCHEDULED dan fingerprint kosong.");
+    const [{data:latestSchedule,error:scheduleError},{data:latestRaw,error:rawError}]=await Promise.all([
+      db.from("work_schedules").select("id,schedule_status").eq("employee_id",row.employee.id).eq("work_date",row.date).maybeSingle(),
+      db.from("attendance_raw_logs").select("id,npk,device_user_id,scan_at,raw_payload").gte("scan_at",new Date(row.date+"T00:00:00+07:00").toISOString()).lt("scan_at",new Date(new Date(row.date+"T00:00:00+07:00").getTime()+86400000).toISOString()).limit(1000)
+    ]);
+    if(scheduleError)throw scheduleError;if(rawError)throw rawError;
+    if(!latestSchedule||latestSchedule.schedule_status!=="SCHEDULED"||(latestRaw||[]).length>0)throw new Error("Data berubah setelah deteksi untuk "+row.employee.full_name+" "+row.date+". Jalankan deteksi ulang.");
+    if(approve){
+      const {error:updateError}=await db.from("work_schedules").update({schedule_status:"DAY_OFF",shift_id:null,notes:"OFF dikonfirmasi HRD berdasarkan pemeriksaan fingerprint: "+reviewNotes.trim()}).eq("id",latestSchedule.id).eq("schedule_status","SCHEDULED");
+      if(updateError)throw updateError;
+    }
+    const {error:reviewError}=await db.from("fingerprint_off_day_reviews").upsert({
+      employee_id:row.employee.id,work_date:row.date,status:approve?"APPROVED":"REJECTED",
+      detected_log_count:row.scanCount,source_from:from,source_to:to,
+      review_note:reviewNotes.trim(),reviewed_by:user.id,reviewed_at:new Date().toISOString(),updated_at:new Date().toISOString()
+    },{onConflict:"employee_id,work_date"});
+    if(reviewError)throw reviewError;
+   }
+   setSelectedCandidates([]);setReviewNotes("");setNotice(targets.length+" pemeriksaan OFF berhasil disimpan. "+(approve?"Jadwal disinkronkan menjadi DAY_OFF.":"Jadwal SCHEDULED tetap dipertahankan."));
+   await detectFingerprintGaps();await load();
+  }catch(e){setError(errorText(e));}
+  finally{setSaving(false);}
+ }
  async function saveOff(){
   if(!selected.length){setError("Pilih minimal satu karyawan.");return;}
   if(!offDate){setError("Tanggal OFF wajib diisi.");return;}
