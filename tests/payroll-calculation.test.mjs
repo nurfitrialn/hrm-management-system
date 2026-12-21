@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates } from "../lib/payroll-calculation.mjs";
+import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment } from "../lib/payroll-calculation.mjs";
 
 test("daily pay counts unique verified payable dates and excludes unpaid dates",()=>{
   const result=calculateDailyPay(115000,["2026-11-30","2026-11-30","2026-12-01"],["2026-12-01"]);
@@ -87,4 +87,59 @@ test("explicit sickness, leave, permission, holiday and single-scan statuses are
   for(const status of ["SICK","WORK_ACCIDENT","LEAVE","PERMISSION","HOLIDAY","MISSING_IN","MISSING_OUT","ABSENT"]){
     assert.equal(classifyAttendance({status,checkIn:"07:55",checkOut:"17:00",lateMinutes:0}),status);
   }
+});
+
+test("PT APP direct daily transport bands resolve from employee distance without policy tiers",()=>{
+  assert.equal(resolvePtAppDailyTransportRate(9).rate,10000);
+  assert.equal(resolvePtAppDailyTransportRate(10).rate,15000);
+  assert.equal(resolvePtAppDailyTransportRate(20).rate,15000);
+  assert.equal(resolvePtAppDailyTransportRate(20.1).rate,20000);
+  assert.equal(resolvePtAppDailyTransportRate(null).status,"PENDING");
+});
+test("BPJS fixed assignments sum employee deductions without requiring general policy approval",()=>{
+  const result=calculateBpjsFixedAssignment([
+    {component_code:"BPJS_KESEHATAN",amount:60000,calculation_method:"FIXED",effective_from:"2026-11-29"},
+    {component_code:"BPJS_KETENAGAKERJAAN",amount:120000,calculation_method:"FIXED",effective_from:"2026-11-29"}
+  ]);
+  assert.equal(result.amount,180000);
+  assert.equal(result.status,"KNOWN");
+});
+test("BPJS percentage assignments remain pending without approved wage-base policy",()=>{
+  const result=calculateBpjsFixedAssignment([
+    {component_code:"BPJS_KESEHATAN",amount:1,calculation_method:"PERCENTAGE",effective_from:"2026-11-29"}
+  ]);
+  assert.equal(result.amount,null);
+  assert.equal(result.status,"PENDING");
+});
+test("duplicate BPJS assignment for same active component is rejected",()=>{
+  const result=calculateBpjsFixedAssignment([
+    {component_code:"BPJS_KESEHATAN",amount:60000,calculation_method:"FIXED",effective_from:"2026-11-29"},
+    {component_code:"BPJS_KESEHATAN",amount:60000,calculation_method:"FIXED",effective_from:"2026-11-29"}
+  ]);
+  assert.equal(result.amount,null);
+  assert.equal(result.status,"PENDING");
+});
+
+test("PT APP daily transport uses exact stored-distance bands at 9, 10, 20 and above 20 km",()=>{
+  assert.equal(resolvePtAppDailyTransportRate(9).rate,10000);
+  assert.equal(resolvePtAppDailyTransportRate(10).rate,15000);
+  assert.equal(resolvePtAppDailyTransportRate(20).rate,15000);
+  assert.equal(resolvePtAppDailyTransportRate(21).rate,20000);
+});
+test("monthly transport of Rp500,000 uses Fixed 22-day prorata",()=>{
+  const result=calculateMonthlyProrata(500000,22,10);
+  assert.equal(result.status,"KNOWN");
+  assert.ok(Math.abs(result.amount-(500000/22*10))<0.000001);
+});
+test("BPJS health and employment employee deductions are included as two separate assignments",()=>{
+  const health=calculateBpjsFixedAssignment([{component_code:"BPJS_KESEHATAN",amount:60000,calculation_method:"FIXED",effective_from:"2026-11-29"}]);
+  const employment=calculateBpjsFixedAssignment([{component_code:"BPJS_KETENAGAKERJAAN",amount:120000,calculation_method:"FIXED",effective_from:"2026-11-29"}]);
+  assert.equal(health.amount,60000);
+  assert.equal(employment.amount,120000);
+  assert.equal(health.amount+employment.amount,180000);
+});
+test("employee without BPJS assignments has no employee BPJS deduction",()=>{
+  const result=calculateBpjsFixedAssignment([]);
+  assert.equal(result.amount,0);
+  assert.equal(result.status,"KNOWN");
 });
