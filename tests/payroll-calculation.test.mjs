@@ -164,3 +164,64 @@ test("Jakarta date remains on prior day before midnight in Jakarta",()=>{
 test("payroll preview cutoff rejects invalid date ranges",()=>{
   assert.throws(()=>resolvePayrollPreviewCutoff("2026-12-29","2026-11-28","2026-12-21"));
 });
+
+
+// Payroll attendance reconciliation: status and verification are separate,
+// and only unique dates with a matching SCHEDULED work date are payable.
+function resolvePayrollAttendanceDays(attendanceRows, scheduledDates) {
+  const scheduled = new Set(scheduledDates || []);
+  const verifiedByDate = new Map();
+  for (const row of attendanceRows || []) {
+    if (!["VERIFIED", "LOCKED"].includes(String(row.verification_status || "").toUpperCase())) continue;
+    const date = String(row.attendance_date || "");
+    if (!date) continue;
+    const prior = verifiedByDate.get(date);
+    const isPresent = ["PRESENT", "LATE"].includes(String(row.status || "").toUpperCase());
+    const priorPresent = prior && ["PRESENT", "LATE"].includes(String(prior.status || "").toUpperCase());
+    if (!prior || (isPresent && !priorPresent)) verifiedByDate.set(date, row);
+  }
+  const payableDates = [...verifiedByDate.entries()]
+    .filter(([date, row]) => scheduled.has(date) && ["PRESENT", "LATE"].includes(String(row.status || "").toUpperCase()))
+    .map(([date]) => date);
+  const mismatchedPresentDates = [...verifiedByDate.entries()]
+    .filter(([date, row]) => !scheduled.has(date) && ["PRESENT", "LATE"].includes(String(row.status || "").toUpperCase()))
+    .map(([date]) => date);
+  return {
+    presentDays: payableDates.length,
+    payableDates,
+    mismatchedPresentDates,
+    verifiedDates: [...verifiedByDate.keys()]
+  };
+}
+
+test("payroll attendance counts verified PRESENT dates only when matching SCHEDULED date exists", () => {
+  const result = resolvePayrollAttendanceDays([
+    { attendance_date: "2026-12-01", status: "PRESENT", verification_status: "VERIFIED" },
+    { attendance_date: "2026-12-02", status: "LATE", verification_status: "LOCKED" },
+    { attendance_date: "2026-12-03", status: "PRESENT", verification_status: "UNVERIFIED" },
+    { attendance_date: "2026-12-04", status: "PRESENT", verification_status: "VERIFIED" }
+  ], ["2026-12-01", "2026-12-02", "2026-12-03"]);
+  assert.equal(result.presentDays, 2);
+  assert.deepEqual(result.payableDates, ["2026-12-01", "2026-12-02"]);
+  assert.deepEqual(result.mismatchedPresentDates, ["2026-12-04"]);
+});
+
+test("payroll attendance does not double-count duplicate rows on the same date", () => {
+  const result = resolvePayrollAttendanceDays([
+    { attendance_date: "2026-12-01", status: "ABSENT", verification_status: "VERIFIED" },
+    { attendance_date: "2026-12-01", status: "PRESENT", verification_status: "VERIFIED" },
+    { attendance_date: "2026-12-01", status: "PRESENT", verification_status: "LOCKED" }
+  ], ["2026-12-01"]);
+  assert.equal(result.presentDays, 1);
+});
+
+test("payroll attendance does not promote unverified or incomplete rows into payable presence", () => {
+  const result = resolvePayrollAttendanceDays([
+    { attendance_date: "2026-12-01", status: "PRESENT", verification_status: "UNVERIFIED" },
+    { attendance_date: "2026-12-02", status: "PENDING", verification_status: "VERIFIED" },
+    { attendance_date: "2026-12-03", status: "MISSING_OUT", verification_status: "VERIFIED" },
+    { attendance_date: "2026-12-04", status: "PRESENT", verification_status: "VERIFIED" }
+  ], ["2026-12-01", "2026-12-02", "2026-12-03"]);
+  assert.equal(result.presentDays, 0);
+  assert.deepEqual(result.mismatchedPresentDates, ["2026-12-04"]);
+});
