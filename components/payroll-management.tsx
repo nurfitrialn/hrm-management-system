@@ -624,7 +624,6 @@ export function PayrollManagement() {
         const scheduledRows=(scheduledResult.data||[]).filter(x=>x.employee_id===employee.id);
         const scheduledDates=new Set(scheduledRows.map(x=>x.work_date));
         const attendanceReconciliation=resolvePayrollAttendanceDays(attendanceRows,scheduledRows.map(x=>x.work_date));
-        if(attendanceReconciliation.incompletePresentDates.length)issues.push(attendanceReconciliation.incompletePresentDates.length+" absensi HADIR terverifikasi memiliki scan atau durasi efektif tidak lengkap; tidak dihitung sebagai hari hadir/transport dan harus dikoreksi HRD.");
         const scheduledDaysRaw=scheduledDates.size;
         const plantOneEmployee=String(employee.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1");
         let plantOneDecisionMap=new Map<string,string>();
@@ -686,6 +685,7 @@ export function PayrollManagement() {
          const approvedLeave=approvedLeaveRows.filter(x=>x.is_paid);
 
         const issues:string[]=[];
+        if(attendanceReconciliation.incompletePresentDates.length)issues.push(attendanceReconciliation.incompletePresentDates.length+" absensi HADIR terverifikasi memiliki scan atau durasi efektif tidak lengkap; tidak dihitung sebagai hari hadir/transport dan harus dikoreksi HRD.");
         if(overlappingRoleAllowanceCount>0)issues.push(overlappingRoleAllowanceCount+" riwayat Tunjangan Jabatan lama bertumpang tindih. Sistem hanya menggunakan satu record terbaru; riwayat lama tidak dihapus.");
         if(roleAllowanceAmbiguous)issues.push("Ada lebih dari satu record Tunjangan Jabatan dengan tanggal efektif terbaru yang sama. Nominal tidak dijumlahkan; HRD harus memeriksa record sumber sebelum payroll dilanjutkan.");
         const absencePolicy=absenceVersion.absence_policy||{};
