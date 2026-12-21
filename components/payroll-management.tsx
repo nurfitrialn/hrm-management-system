@@ -1,6 +1,6 @@
 "use client";
 
-import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays } from "@/lib/payroll-calculation.mjs";
+import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "@/lib/payroll-calculation.mjs";
 import {useEffect, useMemo, useState, type FormEvent, useRef} from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Wallet, RefreshCw, Plus, AlertCircle, CheckCircle2, CalendarDays, Settings2, Users, Trash2, Pencil, Search, Download } from "lucide-react";
@@ -527,7 +527,7 @@ export function PayrollManagement() {
       // PPh 21 is intentionally excluded by company decision and does not block payroll readiness.
       const [attendanceResult,overtimeResult,leaveResult,dayOffResult,sicknessResult,scheduledResult]=await Promise.all([
         db.from("attendance_records").select("employee_id,attendance_date,status,verification_status,check_in,check_out,effective_work_minutes,late_minutes,work_schedule_id").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",previewCutoffDate).limit(30000),
-        db.from("overtime_records").select("employee_id,work_date,approved_minutes,status").gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).in("status",["APPROVED","PAID"]).limit(20000),
+        db.from("overtime_records").select("id,employee_id,work_date,approved_minutes,status").gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).eq("status","APPROVED").limit(20000),
         db.from("leave_requests").select("employee_id,start_date,end_date,requested_days,status,is_paid").lte("start_date",previewCutoffDate).gte("end_date",currentPeriod.start_date).eq("status","APPROVED").limit(10000),
         db.from("work_schedules").select("employee_id,work_date").eq("schedule_status","DAY_OFF").gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).limit(30000),
         db.from("sickness_records").select("employee_id,sick_date,sick_category,days,payment_status,is_approved,payroll_treatment").gte("sick_date",currentPeriod.start_date).lte("sick_date",previewCutoffDate).eq("is_approved",true).limit(20000),
@@ -762,7 +762,7 @@ export function PayrollManagement() {
         if(monthlyPartial&&activeCalendarDays>prorataDays)issues.push("Hari kalender efektif melebihi basis prorata 22/25; prorata bulanan perlu pemeriksaan HRD.");
         const resolvedBasePay=basePay??monthlyPay;
         const overtimePolicy=overtimeVersion?.overtime_policy||{};
-        const overtimeMinutes=overtimeRows.filter(row=>["APPROVED","PAID"].includes(String(row.status||"").toUpperCase())).reduce((sum,row)=>sum+Math.max(0,Number(row.approved_minutes||0)),0);
+        const overtimeMinutes=resolveApprovedOvertimeMinutes(overtimeRows);
         const positionValue=employee.positions;
         const positionName=String(Array.isArray(positionValue)?positionValue[0]?.name||"":positionValue?.name||"").trim().toLowerCase();
         const isOvertimeExcluded=Array.isArray(overtimePolicy.excluded_positions)&&overtimePolicy.excluded_positions.some((item:any)=>
@@ -782,7 +782,7 @@ export function PayrollManagement() {
             const basicWage=comp.pay_type==="DAILY"?(dailyBase==="BASIC_X_25"?Number(comp.daily_rate||0)*25:dailyBase==="BASIC_X_26"?Number(comp.daily_rate||0)*26:0):Number(comp.monthly_salary||0);
             if(divisor>0&&factor>0&&basicWage>0&&Number.isFinite(overtimeMinutes)){overtimeAmount=(overtimeMinutes/60)*(basicWage/divisor)*factor;overtimeStatus="KNOWN";}
             else{overtimeAmount=null;overtimeStatus="PENDING";issues.push("Kebijakan lembur APPROVED belum menyediakan divisor, faktor, atau dasar upah yang valid; nominal tidak direka.");}
-          }else{overtimeAmount=null;overtimeStatus="PENDING";issues.push("Ada lembur APPROVED/PAID, tetapi kebijakan tarif per jam belum APPROVED/terkonfirmasi dengan parameter lengkap.");}
+          }else{overtimeAmount=null;overtimeStatus="PENDING";issues.push("Ada lembur APPROVED, tetapi kebijakan tarif per jam belum APPROVED/terkonfirmasi dengan parameter lengkap.");}
         }
         const transportItem=items.find(x=>x.code==="TUNJ_TRANSPORT"&&x.type==="EARNING"&&x.method==="FIXED");
         const transportDistance=employee.transport_distance_km===null||employee.transport_distance_km===undefined?null:Number(employee.transport_distance_km);
