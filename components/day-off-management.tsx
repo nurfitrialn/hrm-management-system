@@ -118,7 +118,7 @@ export function DayOffManagement(){
    }
    const scheduleMap=new Map((schedules||[]).map((row:any)=>[row.employee_id+"|"+row.work_date,row]));
    const reviewMap=new Map((reviewData||[]).map((row:any)=>[row.employee_id+"|"+row.work_date,row.status]));
-   const dates:string[]=[];const cursor=new Date(start);for(let i=0;i<totalDays;i++){dates.push(localDate(cursor.toISOString()));cursor.setUTCDate(cursor.getUTCDate()+1);}
+   const dates:string[]=[];for(let i=0;i<totalDays;i++){const day=new Date(start.getTime()+i*86400000);dates.push(day.toISOString().slice(0,10));}
    const output:DetectionRow[]=[];
    for(const employee of employees.filter(e=>(department==="ALL"||e.department_id===department)&&(position==="ALL"||e.position_id===position)&&(placement==="ALL"||(placement==="Plant 1"?String(e.placement||"").toLowerCase().includes("plant 1"):String(e.placement||"").toLowerCase().includes("plant 2"))))){
     for(const date of dates){
