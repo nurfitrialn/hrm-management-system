@@ -18,9 +18,6 @@ type EffectivePolicySet = { bySection:Record<string,any>; missing:string[]; sour
 const statusLabels: Record<PeriodStatus,string> = { OPEN:"Terbuka", PROCESSING:"Diproses", REVIEWED:"Ditinjau", APPROVED:"Disetujui", PAID:"Dibayar", CLOSED:"Ditutup" };
 const dateLabel = (v:string) => new Date(v+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"short",year:"numeric"});
 const today = () => getJakartaDate();
-const previewCutoffForSelectedPeriod = selectedPeriodDetails
-  ? resolvePayrollPreviewCutoff(selectedPeriodDetails.start_date, selectedPeriodDetails.end_date, today()) || selectedPeriodDetails.start_date
-  : today();
 const errorText = (e:unknown) => e && typeof e==="object" && "message" in e ? String((e as {message:unknown}).message) : "Terjadi kesalahan.";
 
 function defaultPeriod(anchor:string) {
@@ -1626,6 +1623,9 @@ export function PayrollManagement() {
   const input="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-emerald-600";
   const fieldLabel="block text-xs font-medium text-slate-600";
   const selectedPeriodDetails=periods.find(p=>p.id===selectedPeriod);
+  const previewCutoffForSelectedPeriod = selectedPeriodDetails
+    ? resolvePayrollPreviewCutoff(selectedPeriodDetails.start_date, selectedPeriodDetails.end_date, today()) || selectedPeriodDetails.start_date
+    : today();
   const requiredPolicySections=["salary","absence","leave","transport","overtime","bpjs"] as const;
   const effectivePoliciesForSelectedPeriod=useMemo(()=>{
     if(!selectedPeriodDetails)return {bySection:{} as Record<string,any>,missing:[...requiredPolicySections]};
