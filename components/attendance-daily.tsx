@@ -579,10 +579,45 @@ export function AttendanceDaily(){
     if(row.verification_status==="LOCKED")return;
     const next:Verification=row.verification_status==="VERIFIED"?"UNVERIFIED":"VERIFIED";
     try{
-      const supabase=createClient();const {data:{user}}=await supabase.auth.getUser();
-      const {error:updateError}=await supabase.from("attendance_records").update({verification_status:next,verified_by:next==="VERIFIED"?user?.id:null,verified_at:next==="VERIFIED"?new Date().toISOString():null,updated_at:new Date().toISOString()}).eq("id",row.id);
-      if(updateError)throw updateError;
-      setNotice(next==="VERIFIED"?"Absensi berhasil diverifikasi.":"Verifikasi dibatalkan.");await load();
+      const supabase=createClient();
+      const {data:{user},error:authError}=await supabase.auth.getUser();
+      if(authError)throw authError;
+      if(!user)throw new Error("Sesi login berakhir.");
+      if(next==="VERIFIED"){
+        const blockers:string[]=[];
+        if(!row.work_schedule_id)blockers.push("Relasi jadwal kerja (work_schedule_id) belum tersedia.");
+        if(!row.check_in)blockers.push("Jam masuk (check-in) belum tersedia.");
+        if(!row.check_out)blockers.push("Jam pulang (check-out) belum tersedia.");
+        if(row.check_in&&row.check_out&&new Date(row.check_out)<=new Date(row.check_in))blockers.push("Jam pulang harus lebih besar daripada jam masuk.");
+        if(!Number.isFinite(Number(row.effective_work_minutes))||Number(row.effective_work_minutes)<=0)blockers.push("Durasi kerja efektif harus lebih besar dari 0 menit.");
+        if(!["PENDING","PRESENT","LATE"].includes(String(row.status).toUpperCase()))blockers.push("Status absensi tidak termasuk status hadir normal yang dapat diverifikasi.");
+        if(blockers.length){throw new Error("Verifikasi diblokir: "+blockers.join(" "));}
+        const {data:schedule,error:scheduleError}=await supabase.from("work_schedules")
+          .select("id,employee_id,work_date,schedule_status")
+          .eq("id",row.work_schedule_id).maybeSingle();
+        if(scheduleError)throw scheduleError;
+        if(!schedule)blockers.push("Jadwal kerja yang dirujuk tidak ditemukan.");
+        else{
+          if(schedule.employee_id!==row.employee_id)blockers.push("Jadwal kerja bukan milik karyawan pada absensi ini.");
+          if(schedule.work_date!==row.attendance_date)blockers.push("Tanggal jadwal tidak sama dengan tanggal absensi.");
+          if(schedule.schedule_status!=="SCHEDULED")blockers.push("Jadwal bukan SCHEDULED; hari OFF/HOLIDAY tidak dapat diverifikasi sebagai hadir normal.");
+        }
+        if(blockers.length)throw new Error("Verifikasi diblokir: "+blockers.join(" "));
+        const status:AttendanceStatus=Number(row.late_minutes||0)>0||row.status==="LATE"?"LATE":"PRESENT";
+        const {data:updated,error:updateError}=await supabase.from("attendance_records").update({
+          status,verification_status:"VERIFIED",verified_by:user.id,verified_at:new Date().toISOString(),updated_at:new Date().toISOString()
+        }).eq("id",row.id).eq("verification_status","UNVERIFIED").select("id");
+        if(updateError)throw updateError;
+        if(!updated?.length)throw new Error("Absensi tidak diperbarui karena statusnya berubah. Muat ulang sebelum mencoba lagi.");
+        setNotice("Absensi lengkap dan sesuai jadwal berhasil diverifikasi.");
+      }else{
+        const {data:updated,error:updateError}=await supabase.from("attendance_records").update({verification_status:"UNVERIFIED",verified_by:null,verified_at:null,updated_at:new Date().toISOString()})
+          .eq("id",row.id).eq("verification_status","VERIFIED").select("id");
+        if(updateError)throw updateError;
+        if(!updated?.length)throw new Error("Verifikasi tidak dibatalkan karena statusnya berubah. Muat ulang data.");
+        setNotice("Verifikasi absensi dibatalkan.");
+      }
+      await load();
     }catch(e){setError(messageOf(e));}
   }
   function exportCsv(){
