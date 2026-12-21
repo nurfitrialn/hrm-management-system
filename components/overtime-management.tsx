@@ -101,7 +101,6 @@ export function OvertimeManagement() {
       setCandidates(eligible);
 
       const employeeById=new Map((employeeResult.data||[]).map((e:any)=>[e.id,e]));
-      const employeeByNpk=new Map((employeeResult.data||[]).map((e:any)=>[String(e.npk),e]));
       const schedulesByEmployeeDate=new Map<string,any>();
       for(const sch of scheduleData||[])if(sch.schedule_status==="DAY_OFF"||sch.schedule_status==="HOLIDAY")schedulesByEmployeeDate.set(sch.employee_id+"|"+sch.work_date,sch);
       const scansBySchedule=new Map<string,{schedule:any;scans:any[]}>();
@@ -109,7 +108,8 @@ export function OvertimeManagement() {
       const mappings=(mappingData||[]) as Array<{source_device:string;device_user_id:string;employee_id:string;effective_from:string;effective_to:string|null;is_active:boolean}>;
       for(const raw of rawData||[]){
         const deviceId=String(raw.device_user_id||raw.raw_payload?.no_id||"").trim();
-        const scanDate=String(raw.scan_at).slice(0,10);
+        const ts=new Date(raw.scan_at);
+        const scanDate=dateKey(ts);
         const matching=mappings.filter(m=>m.device_user_id.trim()===deviceId&&m.effective_from<=scanDate&&(!m.effective_to||m.effective_to>=scanDate));
         const active=matching.filter(m=>m.is_active);
         // Follow the same explicit, date-effective device mapping as attendance.
@@ -117,7 +117,6 @@ export function OvertimeManagement() {
         if(!deviceId||active.length!==1)continue;
         const employeeId=active[0].employee_id;
         if(raw.npk&&String(raw.npk).trim()!==String((employeeById.get(employeeId) as any)?.npk||""))continue;
-        const ts=new Date(raw.scan_at);
         let schedule=schedulesByEmployeeDate.get(employeeId+"|"+dateKey(ts));
         if(!schedule){
           const prior=new Date(ts);prior.setDate(prior.getDate()-1);
