@@ -609,7 +609,6 @@ export function PayrollManagement() {
         const fixedDeductions=items.filter(x=>x.type==="DEDUCTION"&&x.method==="FIXED").reduce((sum,x)=>sum+x.amount,0);
         const attendanceRows=(attendanceResult.data||[]).filter(x=>x.employee_id===employee.id);
         const verifiedAttendanceRows=attendanceRows.filter(x=>["VERIFIED","LOCKED"].includes(String(x.verification_status||"").toUpperCase()));
-        const attendanceReconciliation=resolvePayrollAttendanceDays(attendanceRows,scheduledRows.map(x=>x.work_date));
         const verifiedAttendanceByDate=new Map<string,any>();
         verifiedAttendanceRows.forEach(row=>{
           const date=String(row.attendance_date);
@@ -622,6 +621,7 @@ export function PayrollManagement() {
         const dayOffRows=(dayOffResult.data||[]).filter(x=>x.employee_id===employee.id);
         const scheduledRows=(scheduledResult.data||[]).filter(x=>x.employee_id===employee.id);
         const scheduledDates=new Set(scheduledRows.map(x=>x.work_date));
+        const attendanceReconciliation=resolvePayrollAttendanceDays(attendanceRows,scheduledRows.map(x=>x.work_date));
         const scheduledDaysRaw=scheduledDates.size;
         const plantOneEmployee=String(employee.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1");
         let plantOneDecisionMap=new Map<string,string>();
