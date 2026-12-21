@@ -77,7 +77,7 @@ export function DayOffManagement(){
  function toggleVisible(){const ids=eligible.map(e=>e.id);setSelected(old=>ids.every(id=>old.includes(id))?old.filter(id=>!ids.includes(id)):[...new Set([...old,...ids])]);}
 
  
- const positionOptions=Array.from(new Map(employees.filter(e=>e.position_id).map(e=>[e.position_id,Array.isArray(e.positions)?e.positions[0]?.name:e.positions?.name||""])).entries()).filter(([,name])=>!!name).sort((a,b)=>String(a[1]).localeCompare(String(b[1])));
+ const positionOptions:Array<[string,string]>=Array.from(new Map(employees.filter((e):e is Employee & {position_id:string}=>Boolean(e.position_id)).map(e=>[e.position_id,Array.isArray(e.positions)?e.positions[0]?.name||"":e.positions?.name||""] as [string,string])).entries()).filter(([,name])=>!!name).sort((a,b)=>a[1].localeCompare(b[1]));
  const localDate=(value:string)=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(value));
  const selectedDetectionRows=detectionRows.filter(row=>
    (department==="ALL"||row.employee.department_id===department)&&
