@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays } from "../lib/payroll-calculation.mjs";
+import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "../lib/payroll-calculation.mjs";
 
 test("daily pay counts unique verified payable dates and excludes unpaid dates",()=>{
   const result=calculateDailyPay(115000,["2026-11-30","2026-11-30","2026-12-01"],["2026-12-01"]);
@@ -225,4 +225,32 @@ test("payroll counts verified and locked complete scans once per scheduled date"
   assert.equal(result.presentDays, 1);
   assert.deepEqual(result.payableDates, ["2026-12-01"]);
   assert.deepEqual(result.incompletePresentDates, []);
+});
+
+
+test("payroll overtime includes APPROVED rows only and excludes already PAID rows",()=>{
+  const minutes=resolveApprovedOvertimeMinutes([
+    {id:"approved-1",status:"APPROVED",approved_minutes:120},
+    {id:"paid-1",status:"PAID",approved_minutes:90},
+    {id:"pending-1",status:"PENDING",approved_minutes:60}
+  ]);
+  assert.equal(minutes,120);
+});
+
+test("payroll overtime deduplicates the same approved overtime record",()=>{
+  const minutes=resolveApprovedOvertimeMinutes([
+    {id:"overtime-1",status:"APPROVED",approved_minutes:120},
+    {id:"overtime-1",status:"APPROVED",approved_minutes:120},
+    {id:"overtime-2",status:"APPROVED",approved_minutes:30}
+  ]);
+  assert.equal(minutes,150);
+});
+
+test("payroll overtime ignores invalid or negative approved minutes",()=>{
+  const minutes=resolveApprovedOvertimeMinutes([
+    {id:"valid",status:"APPROVED",approved_minutes:45},
+    {id:"negative",status:"APPROVED",approved_minutes:-10},
+    {id:"invalid",status:"APPROVED",approved_minutes:"bad"}
+  ]);
+  assert.equal(minutes,45);
 });
