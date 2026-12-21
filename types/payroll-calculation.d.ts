@@ -1,0 +1,9 @@
+// Type declarations for the payroll helper module.
+declare module "@/lib/payroll-calculation.mjs" {
+  export function calculateDailyTransport(rate: number|null, verifiedAttendanceDays: number): { amount: number|null; eligible_days: number; status: string; reason: string };
+  export function calculateMonthlyProrata(amount: number|null, basisDays: number, eligibleDays: number): { amount: number|null; status: string; reason: string };
+  export function resolvePtAppDailyTransportRate(distanceKm: number|null): { rate: number|null; status: string; tier?: string; reason?: string };
+  export function calculateBpjsFixedAssignment(assignments: Array<{ component_code?: string; code?: string; amount: number|string; calculation_method?: string; effective_from?: string; active?: boolean }>): { amount: number|null; status: string; reason: string };
+  export function getJakartaDate(now?: Date): string;
+  export function resolvePayrollPreviewCutoff(periodStart: string, periodEnd: string, asOfDate: string): string|null;
+}
