@@ -50,7 +50,7 @@ export function ShiftSchedule(){
    if(!scheduleFrom||!scheduleTo||scheduleTo<scheduleFrom)throw new Error("Rentang tanggal jadwal tidak valid.");
    const db=createClient();
    const [er,dr,sr,sh]=await Promise.all([
-    db.from("employees").select("id,npk,full_name,placement,department_id,position_id,positions:positions(employee_group,saturday_effective_minutes)").eq("employment_status","ACTIVE").order("full_name"),
+    db.from("employees").select("id,npk,full_name,placement,department_id,position_id,positions:positions(name,employee_group,saturday_effective_minutes)").eq("employment_status","ACTIVE").order("full_name"),
     db.from("departments").select("id,name").eq("is_active",true).order("name"),
     db.from("work_schedules").select("id,employee_id,shift_id,work_date,schedule_status,notes").gte("work_date",scheduleFrom).lte("work_date",scheduleTo),
     db.from("shifts").select("id,shift_code,shift_name,start_time,end_time,break_minutes,is_overnight,is_active").eq("is_active",true).order("shift_code")
