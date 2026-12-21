@@ -197,3 +197,32 @@ test("payroll attendance does not promote unverified or incomplete rows into pay
   assert.equal(result.presentDays, 0);
   assert.deepEqual(result.mismatchedPresentDates, ["2026-12-04"]);
 });
+
+
+test("payroll does not count verified presence with a missing check-in or check-out", () => {
+  const result = resolvePayrollAttendanceDays([
+    { attendance_date: "2026-12-01", status: "PRESENT", verification_status: "VERIFIED", check_in: null, check_out: "2026-12-01T17:00:00Z", effective_work_minutes: 430 },
+    { attendance_date: "2026-12-02", status: "LATE", verification_status: "LOCKED", check_in: "2026-12-02T08:10:00Z", check_out: null, effective_work_minutes: 430 }
+  ], ["2026-12-01", "2026-12-02"]);
+  assert.equal(result.presentDays, 0);
+  assert.deepEqual(result.incompletePresentDates, ["2026-12-01", "2026-12-02"]);
+});
+
+test("payroll excludes verified presence with zero or invalid effective work duration", () => {
+  const result = resolvePayrollAttendanceDays([
+    { attendance_date: "2026-12-01", status: "PRESENT", verification_status: "VERIFIED", check_in: "2026-12-01T08:00:00Z", check_out: "2026-12-01T17:00:00Z", effective_work_minutes: 0 },
+    { attendance_date: "2026-12-02", status: "PRESENT", verification_status: "VERIFIED", check_in: "2026-12-02T08:00:00Z", check_out: "2026-12-02T17:00:00Z", effective_work_minutes: "invalid" }
+  ], ["2026-12-01", "2026-12-02"]);
+  assert.equal(result.presentDays, 0);
+  assert.deepEqual(result.incompletePresentDates, ["2026-12-01", "2026-12-02"]);
+});
+
+test("payroll counts verified and locked complete scans once per scheduled date", () => {
+  const result = resolvePayrollAttendanceDays([
+    { attendance_date: "2026-12-01", status: "PRESENT", verification_status: "VERIFIED", check_in: "2026-12-01T08:00:00Z", check_out: "2026-12-01T17:00:00Z", effective_work_minutes: 430 },
+    { attendance_date: "2026-12-01", status: "LATE", verification_status: "LOCKED", check_in: "2026-12-01T08:10:00Z", check_out: "2026-12-01T17:00:00Z", effective_work_minutes: 420 }
+  ], ["2026-12-01"]);
+  assert.equal(result.presentDays, 1);
+  assert.deepEqual(result.payableDates, ["2026-12-01"]);
+  assert.deepEqual(result.incompletePresentDates, []);
+});
