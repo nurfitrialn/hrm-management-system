@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Search, History, Eye, Pencil, Ban, X, Filter } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Clock3, RefreshCw, Save, AlertCircle, CheckCircle2, CalendarDays } from "lucide-react";
 
@@ -44,6 +45,92 @@ export function ShiftSchedule(){
  const [scheduleError,setScheduleError]=useState("");
  const [scheduleNotice,setScheduleNotice]=useState("");
  const [includeJointLeave,setIncludeJointLeave]=useState(false);
+ const [scheduleBatches,setScheduleBatches]=useState<any[]>([]);
+ const [batchLoading,setBatchLoading]=useState(false);
+ const [batchError,setBatchError]=useState("");
+ const [batchDepartment,setBatchDepartment]=useState("ALL");
+ const [batchLocation,setBatchLocation]=useState("ALL");
+ const [batchStatus,setBatchStatus]=useState("ALL");
+ const [batchSearch,setBatchSearch]=useState("");
+ const [selectedBatch,setSelectedBatch]=useState<any|null>(null);
+ const [batchDetailRows,setBatchDetailRows]=useState<any[]>([]);
+ const [batchDetailLoading,setBatchDetailLoading]=useState(false);
+ const [batchDetailSearch,setBatchDetailSearch]=useState("");
+ const [batchReason,setBatchReason]=useState("");
+ const [batchActionLoading,setBatchActionLoading]=useState(false);
+ const [batchEditRows,setBatchEditRows]=useState<Record<string,{status:"SCHEDULED"|"DAY_OFF"|"HOLIDAY";shift_id:string|null}>>({});
+ const [showBatchEditor,setShowBatchEditor]=useState(false);
+
+
+ async function loadScheduleBatches(){
+  setBatchLoading(true);setBatchError("");
+  try{const db=createClient();const {data,error}=await db.from("work_schedule_batches").select("*,departments(name),positions(name),user_profiles:created_by(full_name)").order("created_at",{ascending:false}).limit(500);if(error)throw error;setScheduleBatches(data||[]);}
+  catch(e){setBatchError(errorText(e));}
+  finally{setBatchLoading(false);}
+ }
+ async function openBatchDetail(batch:any){
+  setSelectedBatch(batch);setBatchDetailRows([]);setBatchDetailSearch("");setBatchReason("");setBatchEditRows({});
+  setBatchDetailLoading(true);
+  try{
+   const db=createClient();
+   const {data,error}=await db.from("work_schedules").select("id,batch_id,employee_id,work_date,schedule_status,shift_id,notes,employees:employee_id(id,npk,full_name,department_id,placement,departments:department_id(name),positions:position_id(name)),shifts:shift_id(shift_code,shift_name,start_time,end_time)").eq("batch_id",batch.id).order("work_date").limit(5000);
+   if(error)throw error;setBatchDetailRows(data||[]);
+  }catch(e){setBatchError(errorText(e));}
+  finally{setBatchDetailLoading(false);}
+ }
+ async function cancelBatch(){
+  if(!selectedBatch||!batchReason.trim()){setBatchError("Alasan pembatalan wajib diisi.");return;}
+  setBatchActionLoading(true);setBatchError("");
+  try{
+   const db=createClient();
+   const ids=batchDetailRows.map(r=>r.id);
+   if(ids.length){
+    const {count:attendanceCount,error:attendanceErr}=await db.from("attendance_records").select("id",{count:"exact",head:true}).in("work_schedule_id",ids);
+    if(attendanceErr)throw attendanceErr;
+    if((attendanceCount||0)>0)throw new Error("Batch tidak dapat dibatalkan: "+attendanceCount+" jadwal telah memiliki absensi. Riwayat absensi harus dipertahankan dan dependensi ditangani terlebih dahulu.");
+    const {data:payrollRows,error:payrollErr}=await db.from("payroll_details").select("employee_id,payroll_runs!inner(status,payroll_periods!inner(start_date,end_date))").gte("payroll_runs.payroll_periods.start_date",selectedBatch.start_date).lte("payroll_runs.payroll_periods.end_date",selectedBatch.end_date).in("employee_id",Array.from(new Set(batchDetailRows.map(r=>r.employee_id)))).in("payroll_runs.status",["APPROVED","PAID","CLOSED"]);
+    if(payrollErr)throw payrollErr;
+    if((payrollRows||[]).length)throw new Error("Batch tidak dapat dibatalkan: terdapat payroll APPROVED/PAID/CLOSED untuk karyawan dan rentang periode ini.");
+   }
+   const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
+   const {error}=await db.from("work_schedule_batches").update({status:"CANCELLED",cancelled_by:user.id,cancelled_at:new Date().toISOString(),cancellation_reason:batchReason,updated_at:new Date().toISOString()}).eq("id",selectedBatch.id).in("status",["ACTIVE","REVISED"]);
+   if(error)throw error;
+   setBatchReason("");setSelectedBatch(null);await loadScheduleBatches();
+  }catch(e){setBatchError(errorText(e));}
+  finally{setBatchActionLoading(false);}
+ }
+ async function saveBatchRevision(){
+  if(!selectedBatch||!batchReason.trim()){setBatchError("Alasan revisi wajib diisi.");return;}
+  const edits=Object.entries(batchEditRows);
+  if(!edits.length){setBatchError("Belum ada perubahan jadwal.");return;}
+  setBatchActionLoading(true);setBatchError("");
+  try{
+   const db=createClient();const ids=edits.map(([id])=>id);
+   const {data:changedRows,error:changedError}=await db.from("work_schedules").select("id,employee_id,work_date").in("id",ids).eq("batch_id",selectedBatch.id);
+   if(changedError)throw changedError;
+   if((changedRows||[]).length!==ids.length)throw new Error("Sebagian jadwal tidak lagi termasuk batch ini. Muat ulang detail sebelum melanjutkan.");
+   const {count:attendanceCount,error:attendanceErr}=await db.from("attendance_records").select("id",{count:"exact",head:true}).in("work_schedule_id",ids);
+   if(attendanceErr)throw attendanceErr;
+   if((attendanceCount||0)>0)throw new Error("Revisi ditolak: jadwal sudah terhubung dengan absensi. Gunakan prosedur koreksi absensi/jadwal agar data historis tetap konsisten.");
+   const employeesInBatch=Array.from(new Set((changedRows||[]).map(r=>r.employee_id)));
+   const {data:payrollRows,error:payrollErr}=await db.from("payroll_details").select("employee_id,payroll_runs!inner(status,payroll_periods!inner(start_date,end_date))").in("employee_id",employeesInBatch).in("payroll_runs.status",["APPROVED","PAID","CLOSED"]).lte("payroll_runs.payroll_periods.start_date",selectedBatch.end_date).gte("payroll_runs.payroll_periods.end_date",selectedBatch.start_date);
+   if(payrollErr)throw payrollErr;
+   if((payrollRows||[]).length)throw new Error("Revisi ditolak: terdapat payroll final untuk karyawan pada periode batch.");
+   const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
+   const updatePayload=edits.map(([id,edit])=>({id,edit}));
+   for(const item of updatePayload){
+    const {error}=await db.from("work_schedules").update({schedule_status:item.edit.status,shift_id:item.edit.status==="SCHEDULED"?item.edit.shift_id:null,notes:"Revisi batch "+selectedBatch.batch_code+": "+batchReason}).eq("id",item.id).eq("batch_id",selectedBatch.id);
+    if(error)throw error;
+   }
+   const {error:batchError}=await db.from("work_schedule_batches").update({status:"REVISED",updated_at:new Date().toISOString()}).eq("id",selectedBatch.id);
+   if(batchError)throw batchError;
+   setBatchEditRows({});setShowBatchEditor(false);await openBatchDetail({...selectedBatch,status:"REVISED"});
+   setNotice("Revisi tersimpan dan audit log jadwal mencatat perubahan oleh pengguna aktif.");
+  }catch(e){setBatchError(errorText(e));}
+  finally{setBatchActionLoading(false);}
+ }
+ const filteredScheduleBatches=scheduleBatches.filter(batch=>(batchDepartment==="ALL"||batch.department_id===batchDepartment)&&(batchLocation==="ALL"||batch.location_label===batchLocation)&&(batchStatus==="ALL"||batch.status===batchStatus)&&(!batchSearch.trim()||(batch.batch_code+" "+(batch.departments?.name||"")+" "+(batch.positions?.name||"")+" "+(batch.created_by||"")).toLowerCase().includes(batchSearch.trim().toLowerCase())));
+ const filteredBatchDetails=batchDetailRows.filter(row=>!batchDetailSearch.trim()||((row.employees?.npk||"")+" "+(row.employees?.full_name||"")).toLowerCase().includes(batchDetailSearch.trim().toLowerCase()));
  async function loadScheduleData(){
   setScheduleLoading(true);setScheduleError("");
   try{
@@ -88,17 +175,36 @@ export function ShiftSchedule(){
   if(!scheduleShift){setScheduleError("Pilih default shift terlebih dahulu.");return;}
   setScheduleSaving(true);setScheduleError("");setScheduleNotice("");
   try{
-   const db=createClient();const payload:any[]=[];
+   const db=createClient();
+   const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
+   const {data:batch,error:batchError}=await db.from("work_schedule_batches").insert({
+    batch_code:"WS-"+new Date().toISOString().replace(/[-:TZ.]/g,"").slice(0,14)+"-"+Math.random().toString(36).slice(2,6).toUpperCase(),
+    department_id:scheduleDepartment==="ALL"?null:scheduleDepartment,
+    location_label:schedulePlacement==="ALL"?(visibleEmployees.every(isPlantOne)?"Plant 1":visibleEmployees.every((e:any)=>String(e.placement||"").toLowerCase().includes("plant 2"))?"Plant 2":"Semua Lokasi"):schedulePlacement,
+    position_id:schedulePosition==="ALL"?null:schedulePosition,
+    start_date:scheduleFrom,end_date:scheduleTo,schedule_pattern:scheduleMode==="PLANT1"?"PLANT1":scheduleMode+" / "+(shifts.find(x=>x.id===scheduleShift)?.shift_code||"SHIFT"),
+    total_employees:visibleEmployees.length,total_created:0,total_skipped:0,status:"ACTIVE",created_by:user.id
+   }).select("*").single();
+   if(batchError)throw batchError;
+   const payload:any[]=[];
    for(const e of visibleEmployees)for(const date of scheduleDayKeys){
     if(getScheduleCell(e.id,date))continue;
     const holiday=holidayByDate.get(date);
     const holidayStatus=holidayScheduleStatus(date);
     const status=holidayStatus||defaultDayStatus(e,date);
     const hasHoliday=holidayStatus!==null;
-    payload.push({employee_id:e.id,work_date:date,schedule_status:status,shift_id:status==="SCHEDULED"?scheduleShift:null,notes:hasHoliday?"Kalender Indonesia: "+holiday!.name+" ("+(holiday!.kind==="NATIONAL"?"Libur Nasional":"Cuti Bersama")+"). Status HOLIDAY dipilih otomatis; HRD dapat mengubahnya bila operasional tetap berjalan.":"Dibentuk dari aturan kerja kelompok/jabatan."});
+    payload.push({batch_id:batch.id,employee_id:e.id,work_date:date,schedule_status:status,shift_id:status==="SCHEDULED"?scheduleShift:null,notes:hasHoliday?"Kalender Indonesia: "+holiday!.name+" ("+(holiday!.kind==="NATIONAL"?"Libur Nasional":"Cuti Bersama")+"). Status HOLIDAY dipilih otomatis; HRD dapat mengubahnya bila operasional tetap berjalan.":"Dibentuk dari aturan kerja kelompok/jabatan."});
    }
-   if(payload.length){const {error}=await db.from("work_schedules").upsert(payload,{onConflict:"employee_id,work_date"});if(error)throw error;}
-   setScheduleNotice(payload.length+" jadwal baru dibuat; jadwal yang telah ada tidak ditimpa.");await loadScheduleData();
+   const {data:existingRows,error:existingError}=await db.from("work_schedules").select("employee_id,work_date").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",visibleEmployees.map((e:any)=>e.id));
+   if(existingError)throw existingError;
+   const existingKeys=new Set((existingRows||[]).map((r:any)=>r.employee_id+"|"+r.work_date));
+   const insertRows=payload.filter(row=>!existingKeys.has(row.employee_id+"|"+row.work_date));
+   const skipped=payload.length-insertRows.length;
+   for(let i=0;i<insertRows.length;i+=500){const {error}=await db.from("work_schedules").insert(insertRows.slice(i,i+500));if(error)throw error;}
+   const {error:updateBatchError}=await db.from("work_schedule_batches").update({total_created:insertRows.length,total_skipped:skipped}).eq("id",batch.id);
+   if(updateBatchError)throw updateBatchError;
+   if(!insertRows.length){await db.from("work_schedule_batches").update({status:"CANCELLED",cancelled_by:user.id,cancelled_at:new Date().toISOString(),cancellation_reason:"Tidak ada baris baru; semua tanggal sudah memiliki jadwal.",updated_at:new Date().toISOString()}).eq("id",batch.id);}
+   setScheduleNotice(insertRows.length+" jadwal baru dibuat, "+skipped+" jadwal dilewati. Batch "+batch.batch_code+" tercatat di Riwayat Pembuatan Jadwal.");await loadScheduleData();
   }catch(e){setScheduleError(errorText(e));}finally{setScheduleSaving(false);}
  }
  async function applyNonShiftSchedule(){
@@ -119,8 +225,16 @@ export function ShiftSchedule(){
      const status=existing?.schedule_status==="HOLIDAY"?"HOLIDAY":dow===0?"DAY_OFF":"SCHEDULED";
      payload.push({employee_id:e.id,work_date:date,schedule_status:status,shift_id:status==="SCHEDULED"?plantShift.id:null,notes:status==="SCHEDULED"?"Plant 1 fixed 08.00–17.00; absensi/lembur manual HRD.":status==="DAY_OFF"?"Libur mingguan Plant 1 (Minggu).":existing?.notes||"Libur khusus."});
     }
-    for(let i=0;i<payload.length;i+=500){const {error}=await db.from("work_schedules").upsert(payload.slice(i,i+500),{onConflict:"employee_id,work_date"});if(error)throw error;}
-    setScheduleNotice("Aturan Plant 1 diterapkan. Absensi/lembur manual HRD.");await loadScheduleData();
+    const {data:existing,error:existingError}=await db.from("work_schedules").select("employee_id,work_date").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",visibleEmployees.map((e:any)=>e.id));if(existingError)throw existingError;
+    const existingSet=new Set((existing||[]).map((x:any)=>x.employee_id+"|"+x.work_date));const fresh=payload.filter(x=>!existingSet.has(x.employee_id+"|"+x.work_date));
+    if(fresh.length){
+     const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
+     const {data:batch,error:batchError}=await db.from("work_schedule_batches").insert({batch_code:"WS-"+Date.now()+"-"+Math.random().toString(36).slice(2,6).toUpperCase(),department_id:scheduleDepartment==="ALL"?null:scheduleDepartment,location_label:schedulePlacement==="ALL"?"Plant 1":schedulePlacement,position_id:schedulePosition==="ALL"?null:schedulePosition,start_date:scheduleFrom,end_date:scheduleTo,schedule_pattern:"PLANT1",total_employees:visibleEmployees.length,total_created:fresh.length,total_skipped:payload.length-fresh.length,status:"ACTIVE",created_by:user.id}).select("*").single();
+     if(batchError)throw batchError;
+     for(let i=0;i<fresh.length;i+=500){const rows=fresh.slice(i,i+500).map(x=>({...x,batch_id:batch.id}));const {error}=await db.from("work_schedules").insert(rows);if(error)throw error;}
+     setScheduleNotice("Batch "+batch.batch_code+": "+fresh.length+" jadwal Plant 1 dibuat, "+(payload.length-fresh.length)+" dilewati. Absensi/lembur manual HRD.");
+    }else setScheduleNotice("0 jadwal baru dibuat; semua jadwal pada periode tersebut sudah ada.");
+    await loadScheduleData();
    }catch(e){setScheduleError(errorText(e));}finally{setScheduleSaving(false);}
    return;
   }
@@ -133,6 +247,7 @@ export function ShiftSchedule(){
   if(!confirmed)return;
   setScheduleSaving(true);setScheduleError("");setScheduleNotice("");
   try{
+   const db=createClient();
    const payload:any[]=[];
    for(const e of visibleEmployees)for(const date of scheduleDayKeys){
     const existing=getScheduleCell(e.id,date);
@@ -142,12 +257,15 @@ export function ShiftSchedule(){
     const status=(existing?.schedule_status==="HOLIDAY"?"HOLIDAY":(isWeeklyOff?"DAY_OFF":(existing?.schedule_status||defaultDayStatus(e,date))));
     payload.push({employee_id:e.id,work_date:date,schedule_status:status,shift_id:status==="SCHEDULED"?nonShift.id:null,notes:status==="SCHEDULED"?(scheduleMode==="NS5"?"Non Shift NS5 tetap pagi 08.00–17.00; Senin–Jumat, tidak rolling.":"Non Shift NS6 tetap pagi 08.00–16.00; Senin–Sabtu, Minggu Libur, tidak rolling.") : status==="DAY_OFF"?"Libur otomatis untuk pola Non Shift "+(scheduleMode==="NS5"?"5 hari":"6 hari")+".":existing?.notes||"Jadwal libur dipertahankan."});
    }
-   const db=createClient();
-   for(let i=0;i<payload.length;i+=500){
-    const {error}=await db.from("work_schedules").upsert(payload.slice(i,i+500),{onConflict:"employee_id,work_date"});
-    if(error)throw error;
-   }
-   setScheduleNotice("Jadwal "+modeLabel+" berhasil diterapkan untuk "+visibleEmployees.length+" karyawan. Hari libur dan libur khusus dipertahankan.");
+   const {data:existing,error:existingError}=await db.from("work_schedules").select("employee_id,work_date").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",visibleEmployees.map((e:any)=>e.id));if(existingError)throw existingError;
+   const existingSet=new Set((existing||[]).map((x:any)=>x.employee_id+"|"+x.work_date));const fresh=payload.filter(x=>!existingSet.has(x.employee_id+"|"+x.work_date));
+   if(fresh.length){
+    const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
+    const {data:batch,error:batchError}=await db.from("work_schedule_batches").insert({batch_code:"WS-"+Date.now()+"-"+Math.random().toString(36).slice(2,6).toUpperCase(),department_id:scheduleDepartment==="ALL"?null:scheduleDepartment,location_label:schedulePlacement==="ALL"?"Semua Lokasi":schedulePlacement,position_id:schedulePosition==="ALL"?null:schedulePosition,start_date:scheduleFrom,end_date:scheduleTo,schedule_pattern:scheduleMode+" / "+nonShift.shift_code,total_employees:visibleEmployees.length,total_created:fresh.length,total_skipped:payload.length-fresh.length,status:"ACTIVE",created_by:user.id}).select("*").single();
+    if(batchError)throw batchError;
+    for(let i=0;i<fresh.length;i+=500){const rows=fresh.slice(i,i+500).map(x=>({...x,batch_id:batch.id}));const {error}=await db.from("work_schedules").insert(rows);if(error)throw error;}
+    setScheduleNotice("Batch "+batch.batch_code+": "+fresh.length+" jadwal "+modeLabel+" dibuat, "+(payload.length-fresh.length)+" dilewati. Hari libur dan libur khusus dipertahankan.");
+   }else setScheduleNotice("0 jadwal baru dibuat; seluruh tanggal pada periode sudah memiliki jadwal.");
    await loadScheduleData();
   }catch(e){setScheduleError(errorText(e));}finally{setScheduleSaving(false);}
  }
@@ -200,12 +318,13 @@ export function ShiftSchedule(){
   }catch(e){setError(errorText(e));}finally{setSaving(false);}
  }
  const field="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800";
- const [activeScheduleTab,setActiveScheduleTab]=useState<"rules"|"planner">("rules");
+ const [activeScheduleTab,setActiveScheduleTab]=useState<"rules"|"planner"|"history">("rules");
  return <div className="space-y-6">
   <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold tracking-[0.18em] text-emerald-700">TIME MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold text-slate-900">Aturan Kerja & Shift</h1><p className="mt-2 text-sm text-slate-500">Atur standar kerja per kelompok dan parameter identifikasi shift dari fingerprint.</p></div><button onClick={()=>void load()} className="inline-flex h-10 items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600"><RefreshCw size={15}/> Muat Ulang</button></header>
   <nav className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2">
    <button type="button" onClick={()=>setActiveScheduleTab("rules")} className={activeScheduleTab==="rules"?"rounded-lg bg-[#176044] px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-sm":"rounded-lg px-4 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-white hover:text-slate-900"}>1. Aturan Kerja & Shift</button>
    <button type="button" onClick={()=>{setActiveScheduleTab("planner");void loadScheduleData();}} className={activeScheduleTab==="planner"?"rounded-lg bg-[#176044] px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-sm":"rounded-lg px-4 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-white hover:text-slate-900"}>2. Jadwal Kerja</button>
+   <button type="button" onClick={()=>{setActiveScheduleTab("history");void loadScheduleBatches();}} className={activeScheduleTab==="history"?"rounded-lg bg-[#176044] px-4 py-2.5 text-sm font-semibold text-white shadow-sm":"rounded-lg px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-white"}>3. Riwayat Pembuatan Jadwal</button>
   </nav>
   {error&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"><AlertCircle size={16} className="mr-2 inline"/>{error}</div>}
   {notice&&<div role="status" className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 size={16} className="mr-2 inline"/>{notice}</div>}
@@ -227,6 +346,22 @@ export function ShiftSchedule(){
    <p className="mt-3 text-xs leading-5 text-slate-500">Lokasi diambil dari kolom Penempatan pada master karyawan; master data dan template import tidak diubah. Plant 1 otomatis memilih pola PLANT1 (08.00–17.00, Senin–Sabtu, Minggu Libur). Plant 2 menggunakan pilihan shift yang tersedia (NS5, NS6, S1, S2). Pilihan lokasi hanya memfilter karyawan, tidak mengubah penempatan master. Jadwal yang sudah ada tidak ditimpa oleh pembentukan otomatis biasa. Maksimal 62 hari per proses.</p>
   </section>
   </>}
+  {activeScheduleTab==="history"&&<section className="space-y-4">
+   <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold text-slate-900">Riwayat Pembuatan Jadwal</h2><p className="text-xs text-slate-500">Batch jadwal baru tercatat di sini. Jadwal lama tanpa batch tetap berada di kalender dan tidak diberi identitas batch secara asumtif.</p></div><button onClick={()=>void loadScheduleBatches()} className="rounded-lg border px-3 py-2 text-xs"><RefreshCw size={13} className="mr-1 inline"/> Muat Ulang</button></div>
+    <div className="mt-4 grid gap-3 sm:grid-cols-3"><div className="rounded-xl bg-emerald-50 p-3"><p className="text-xs text-emerald-700">Batch aktif</p><b className="text-2xl">{scheduleBatches.filter(x=>x.status==="ACTIVE").length}</b></div><div className="rounded-xl bg-amber-50 p-3"><p className="text-xs text-amber-700">Batch direvisi</p><b className="text-2xl">{scheduleBatches.filter(x=>x.status==="REVISED").length}</b></div><div className="rounded-xl bg-slate-100 p-3"><p className="text-xs text-slate-600">Batch dibatalkan</p><b className="text-2xl">{scheduleBatches.filter(x=>x.status==="CANCELLED").length}</b></div></div>
+    <div className="mt-4 grid gap-3 md:grid-cols-4"><select value={batchDepartment} onChange={e=>setBatchDepartment(e.target.value)} className={field}><option value="ALL">Semua Departemen</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select><select value={batchLocation} onChange={e=>setBatchLocation(e.target.value)} className={field}><option value="ALL">Semua Lokasi</option><option>Plant 1</option><option>Plant 2</option></select><select value={batchStatus} onChange={e=>setBatchStatus(e.target.value)} className={field}><option value="ALL">Semua Status</option><option value="ACTIVE">AKTIF</option><option value="REVISED">DIREVISI</option><option value="CANCELLED">DIBATALKAN</option></select><div className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={batchSearch} onChange={e=>setBatchSearch(e.target.value)} placeholder="Cari batch / departemen" className={field+" pl-9"}/></div></div>
+    {batchError&&<p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{batchError}</p>}
+    <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[900px] text-left text-xs"><thead className="bg-slate-50 text-slate-600"><tr><th className="p-3">Dibuat</th><th className="p-3">Kode Batch</th><th className="p-3">Departemen / Lokasi</th><th className="p-3">Periode</th><th className="p-3">Pola / Shift</th><th className="p-3">Karyawan</th><th className="p-3">Dibuat / Dilewati</th><th className="p-3">Status</th><th className="p-3">Aksi</th></tr></thead><tbody>{filteredScheduleBatches.map(batch=><tr key={batch.id} className="border-t"><td className="p-3">{new Date(batch.created_at).toLocaleString("id-ID")}</td><td className="p-3 font-semibold">{batch.batch_code}</td><td className="p-3">{batch.departments?.name||"Semua"} / {batch.location_label||"—"}</td><td className="p-3">{batch.start_date} – {batch.end_date}</td><td className="p-3">{batch.schedule_pattern||"—"}</td><td className="p-3">{batch.total_employees}</td><td className="p-3">{batch.total_created} / {batch.total_skipped}</td><td className="p-3"><span className={"rounded-full px-2 py-1 "+(batch.status==="CANCELLED"?"bg-slate-100":batch.status==="REVISED"?"bg-amber-100 text-amber-800":"bg-emerald-100 text-emerald-800")}>{batch.status==="CANCELLED"?"DIBATALKAN":batch.status==="REVISED"?"DIREVISI":"AKTIF"}</span></td><td className="p-3"><button onClick={()=>void openBatchDetail(batch)} className="rounded-lg border px-3 py-1.5">Detail</button></td></tr>)}{!filteredScheduleBatches.length&&<tr><td colSpan={9} className="p-8 text-center text-slate-500">{batchLoading?"Memuat riwayat...":"Belum ada batch pada filter ini. Batch lama mungkin belum memiliki identitas batch."}</td></tr>}</tbody></table></div>
+   </div>
+   {selectedBatch&&<div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-semibold text-slate-900">Detail {selectedBatch.batch_code}</h3><p className="mt-1 text-xs text-slate-500">{selectedBatch.start_date} – {selectedBatch.end_date} · {selectedBatch.departments?.name||"Semua departemen"} · {selectedBatch.location_label||"Semua lokasi"} · {selectedBatch.total_employees} karyawan</p></div><button onClick={()=>setSelectedBatch(null)} className="rounded-lg border px-3 py-2 text-xs"><X size={13} className="mr-1 inline"/> Tutup</button></div>
+    <div className="mt-3 flex flex-wrap items-center gap-2"><input value={batchDetailSearch} onChange={e=>setBatchDetailSearch(e.target.value)} placeholder="Cari nama / NPK" className={field+" max-w-sm"}/>{selectedBatch.status!=="CANCELLED"&&<button onClick={()=>setShowBatchEditor(x=>!x)} className="rounded-lg bg-[#176044] px-3 py-2 text-xs text-white"><Pencil size={13} className="mr-1 inline"/> Revisi Jadwal</button>}</div>
+    {batchDetailLoading?<p className="p-6 text-center text-sm text-slate-500">Memuat detail batch...</p>:<div className="mt-3 max-h-[55vh] overflow-auto rounded-xl border"><table className="w-full min-w-[900px] text-left text-xs"><thead className="sticky top-0 bg-slate-50"><tr><th className="p-3">Tanggal</th><th className="p-3">NPK / Karyawan</th><th className="p-3">Departemen</th><th className="p-3">Lokasi</th><th className="p-3">Status Jadwal</th><th className="p-3">Shift</th><th className="p-3">Jam</th></tr></thead><tbody>{filteredBatchDetails.map(row=>{const edit=batchEditRows[row.id];const status=edit?.status||row.schedule_status;const shift=edit?.shift_id??row.shift_id;return <tr key={row.id} className="border-t"><td className="p-3">{row.work_date}</td><td className="p-3"><b>{row.employees?.npk}</b><br/>{row.employees?.full_name}</td><td className="p-3">{row.employees?.departments?.name||"—"}</td><td className="p-3">{row.employees?.placement||"—"}</td><td className="p-3">{showBatchEditor?<select value={status} onChange={e=>setBatchEditRows(old=>({...old,[row.id]:{status:e.target.value as any,shift_id:shift}}))} className="rounded border p-2"><option value="SCHEDULED">KERJA</option><option value="DAY_OFF">OFF</option><option value="HOLIDAY">LIBUR</option></select>:status}</td><td className="p-3">{showBatchEditor&&status==="SCHEDULED"?<select value={shift||""} onChange={e=>setBatchEditRows(old=>({...old,[row.id]:{status:"SCHEDULED",shift_id:e.target.value||null}}))} className="rounded border p-2"><option value="">Pilih shift</option>{shifts.map(sh=><option key={sh.id} value={sh.id}>{sh.shift_code}</option>)}</select>:row.shifts?.shift_code||"—"}</td><td className="p-3">{row.shifts?short(row.shifts.start_time)+"–"+short(row.shifts.end_time):"—"}</td></tr>;})}{!filteredBatchDetails.length&&<tr><td colSpan={7} className="p-6 text-center text-slate-500">Tidak ada jadwal pada batch ini.</td></tr>}</tbody></table></div>}
+    {showBatchEditor&&<div className="mt-3 space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-3"><p className="text-xs text-amber-900">Revisi hanya memperbarui jadwal dalam batch ini. Payroll final akan memblokir revisi. Absensi terkait dipertahankan dan tidak diproses ulang otomatis. Alasan wajib dicatat.</p><textarea value={batchReason} onChange={e=>setBatchReason(e.target.value)} placeholder="Alasan revisi..." className="min-h-20 w-full rounded-lg border p-3 text-sm"/><div className="flex justify-end gap-2"><button onClick={()=>setShowBatchEditor(false)} className="rounded-lg border px-3 py-2 text-xs">Batal</button><button onClick={()=>void saveBatchRevision()} disabled={batchActionLoading} className="rounded-lg bg-[#176044] px-3 py-2 text-xs text-white">Simpan Revisi ({Object.keys(batchEditRows).length})</button></div></div>}
+    {selectedBatch.status==="ACTIVE"&&<div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3"><h4 className="text-sm font-semibold text-rose-900">Batalkan Batch</h4><p className="mt-1 text-xs text-rose-800">Soft delete. Jika ditemukan referensi absensi, lembur, atau payroll, pembatalan akan ditolak. Tidak ada data historis terkait yang dihapus.</p><textarea value={batchReason} onChange={e=>setBatchReason(e.target.value)} placeholder="Alasan pembatalan..." className="mt-2 min-h-16 w-full rounded-lg border p-3 text-sm"/><button onClick={()=>void cancelBatch()} disabled={batchActionLoading} className="mt-2 rounded-lg bg-rose-700 px-3 py-2 text-xs font-semibold text-white">Konfirmasi Batalkan Batch</button></div>}
+   </div>}
+  </section>}
   {activeScheduleTab==="rules"&&<>
   <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex items-center gap-2"><CalendarDays className="text-emerald-700"/><div><h2 className="font-semibold text-slate-900">Standar Hari Kerja & Jam Efektif</h2><p className="text-xs text-slate-500">Jam efektif di luar waktu istirahat.</p></div></div>
    <div className="mt-4 grid gap-3 md:grid-cols-3">{rules.map(r=><article key={r.employee_group} className="rounded-xl border border-slate-200 p-4"><h3 className="font-semibold text-slate-900">{label[r.employee_group]}</h3><label className="mt-3 block text-xs text-slate-600">Hari kerja per minggu<input type="number" min="1" max="7" value={r.workdays_per_week} onChange={e=>update(r.employee_group,"workdays_per_week",Number(e.target.value))} className={field}/></label><label className="mt-3 block text-xs text-slate-600">Jam efektif per hari (menit)<input type="number" min="1" max="1440" value={r.effective_minutes_per_day} onChange={e=>update(r.employee_group,"effective_minutes_per_day",Number(e.target.value))} className={field}/></label><p className="mt-2 text-sm font-medium text-emerald-800">Senin–Jumat: {hm(r.effective_minutes_per_day)} per hari</p><label className="mt-3 block text-xs text-slate-600">Jam efektif hari Sabtu (menit)<input type="number" min="0" max="1440" value={r.saturday_effective_minutes} onChange={e=>update(r.employee_group,"saturday_effective_minutes",Number(e.target.value))} className={field}/></label><p className="mt-2 text-xs text-slate-500">Sabtu: {r.saturday_effective_minutes?hm(r.saturday_effective_minutes):"Tidak dijadwalkan"}</p><label className="mt-3 block text-xs text-slate-600">Istirahat utama (menit)<input type="number" min="0" max="600" value={r.break_minutes} onChange={e=>update(r.employee_group,"break_minutes",Number(e.target.value))} className={field}/></label><label className="mt-3 block text-xs text-slate-600">Break tambahan (menit)<input type="number" min="0" max="120" value={r.short_break_minutes} onChange={e=>update(r.employee_group,"short_break_minutes",Number(e.target.value))} className={field}/></label><p className="mt-2 text-xs text-slate-500">Total jeda harian: {r.break_minutes+r.short_break_minutes} menit.</p><p className="mt-2 text-xs text-slate-500">Total efektif mingguan: {hm((r.workdays_per_week===6?5*r.effective_minutes_per_day+r.saturday_effective_minutes:5*r.effective_minutes_per_day))}</p></article>)}</div>
