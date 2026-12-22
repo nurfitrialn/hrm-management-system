@@ -582,6 +582,27 @@ export function PayrollManagement() {
       previousPayrollByEmployeeRef.current=previousPayrollByEmployee;
       setPreviousPayrollPeriodLabel(previousPayrollLabel);
       setPreviousBaselineWarning(previousWarning);
+      // Load Plant 1 absence decisions once for the whole period instead of issuing
+      // one Supabase request per employee during preview generation.
+      const plantOneEmployeeIds=employees
+        .filter(employee=>String(employee.placement||"").trim().toLowerCase().replace(/\\s+/g," ").includes("plant 1"))
+        .map(employee=>employee.id);
+      const plantOneDecisionsByEmployee=new Map<string,Map<string,string>>();
+      if(plantOneEmployeeIds.length){
+        const {data:plantDecisions,error:plantDecisionError}=await db
+          .from("plant1_absence_decisions")
+          .select("employee_id,work_date,decision")
+          .in("employee_id",plantOneEmployeeIds)
+          .gte("work_date",currentPeriod.start_date)
+          .lte("work_date",previewCutoffDate)
+          .limit(30000);
+        if(plantDecisionError)throw new Error("Keputusan ketidakhadiran Plant 1: "+plantDecisionError.message);
+        (plantDecisions||[]).forEach((decision:any)=>{
+          const employeeDecisions=plantOneDecisionsByEmployee.get(decision.employee_id)||new Map<string,string>();
+          employeeDecisions.set(String(decision.work_date),String(decision.decision));
+          plantOneDecisionsByEmployee.set(decision.employee_id,employeeDecisions);
+        });
+      }
       const effectiveSalaryPolicy=effectivePolicySet.bySection.salary;
       const salaryPolicySettings=effectiveSalaryPolicy?.salary_settings||{};
       const salaryPolicyEffectiveFrom=String(effectiveSalaryPolicy?.effective_from||"9999-12-31");
@@ -626,12 +647,7 @@ export function PayrollManagement() {
         const attendanceReconciliation=resolvePayrollAttendanceDays(attendanceRows,scheduledRows.map(x=>x.work_date));
         const scheduledDaysRaw=scheduledDates.size;
         const plantOneEmployee=String(employee.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1");
-        let plantOneDecisionMap=new Map<string,string>();
-        if(plantOneEmployee){
-          const {data:plantDecisions,error:plantDecisionError}=await db.from("plant1_absence_decisions").select("work_date,decision").eq("employee_id",employee.id).gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate);
-          if(plantDecisionError)throw plantDecisionError;
-          plantOneDecisionMap=new Map((plantDecisions||[]).map((x:any)=>[String(x.work_date),String(x.decision)]));
-        }
+        const plantOneDecisionMap=plantOneDecisionsByEmployee.get(employee.id)||new Map<string,string>();
         const plantOneApprovedOffDates=new Set(Array.from(plantOneDecisionMap.entries()).filter(([,decision])=>decision==="APPROVED_OFF").map(([date])=>date));
         const plantOneUnpaidAbsenceDates=new Set(Array.from(plantOneDecisionMap.entries()).filter(([,decision])=>decision==="UNPAID_ABSENCE").map(([date])=>date));
         const plantOneResolvedDates=new Set(Array.from(plantOneDecisionMap.entries()).filter(([,decision])=>["APPROVED_OFF","UNPAID_ABSENCE","PAID_ABSENCE"].includes(decision)).map(([date])=>date));
