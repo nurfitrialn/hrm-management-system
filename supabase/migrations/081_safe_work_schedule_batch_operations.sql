@@ -384,7 +384,8 @@ begin
       where ws.employee_id = new.employee_id
         and ws.work_date = new.work_date
         and b.status = 'CANCELLED'
-      limit 1;
+      limit 1
+      for key share of ws, b;
     end if;
   end if;
 
