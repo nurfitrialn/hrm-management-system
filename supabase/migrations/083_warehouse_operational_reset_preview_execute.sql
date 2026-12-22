@@ -227,7 +227,7 @@ begin
         and (r.scan_at at time zone 'Asia/Jakarta')::date between date '2026-11-01' and date '2026-12-31'))
       and not bool_and(exists(select 1 from public.employees e join public.departments d on d.id=e.department_id
         where e.npk=r.npk and upper(trim(d.name))='WAREHOUSE')
-        and (r.scan_at at time zone 'Asia/Jakarta')::date between date '2026-11-01' and date '2026-12-31'))
+        and (r.scan_at at time zone 'Asia/Jakarta')::date between date '2026-11-01' and date '2026-12-31')
   ) then raise exception 'Reset diblokir: terdapat import fingerprint campuran/shared. Audit atau pisahkan batch terlebih dahulu.'; end if;
 
   if exists(
