@@ -12,6 +12,7 @@ export default function SettingsHome() {
   useEffect(()=>{let live=true;(async()=>{try{const db=createClient();const {data:{user}}=await db.auth.getUser();if(!user)return;const {data}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(live&&data?.is_active)setRole(data.role||"");}finally{if(live)setLoading(false);}})();return()=>{live=false}},[]);
   const cards=[
     {title:"Preferensi Sistem",desc:"Atur bahasa, tampilan aplikasi, format tanggal, zona waktu, dan preferensi workspace.",icon:SlidersHorizontal,href:"/settings/preferences",label:"Kelola preferensi"},
+    {title:"Reset Operasional Warehouse",desc:"Audit dan preview reset jadwal operasional, fingerprint, absensi, dan lembur Warehouse periode November–Desember 2026.",icon:RotateCcw,href:"/settings/warehouse-reset",label:"Audit & preview reset"},
   ];
   return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar/><main className="min-h-screen px-4 py-7 sm:px-6 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-5xl">
     <div className="mb-7"><p className="text-[10px] font-semibold tracking-[0.18em] text-emerald-700">ADMINISTRATION</p><h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Pengaturan</h1><p className="mt-2 text-sm text-slate-500">Pusat pengaturan umum HR Management System.</p></div>
