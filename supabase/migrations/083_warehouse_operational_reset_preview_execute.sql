@@ -226,3 +226,8 @@ revoke all on function public.preview_warehouse_operational_reset() from public;
 revoke all on function public.execute_warehouse_operational_reset(text) from public;
 grant execute on function public.preview_warehouse_operational_reset() to authenticated;
 grant execute on function public.execute_warehouse_operational_reset(text) to authenticated;
+
+-- Disable the unbounded legacy RPC installed by migration 082.
+-- The UI no longer calls it; all future reset execution must use the scoped RPC above.
+revoke all on function public.reset_department_overtime(text) from public;
+revoke all on function public.reset_department_overtime(text) from authenticated;
