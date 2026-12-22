@@ -53,7 +53,8 @@ export function ShiftSchedule(){
  const [batchStatus,setBatchStatus]=useState("ALL");
  const [batchSearch,setBatchSearch]=useState("");
  const [selectedBatch,setSelectedBatch]=useState<any|null>(null);
- const [batchDetailRows,setBatchDetailRows]=useState<any[]>([]);\n const [batchDependencies,setBatchDependencies]=useState<{schedule_count:number;attendance_count:number;overtime_count:number;payroll_count:number;can_cancel:boolean}|null>(null);
+ const [batchDetailRows,setBatchDetailRows]=useState<any[]>([]);
+ const [batchDependencies,setBatchDependencies]=useState<{schedule_count:number;attendance_count:number;overtime_count:number;payroll_count:number;can_cancel:boolean}|null>(null);
  const [batchDetailLoading,setBatchDetailLoading]=useState(false);
  const [batchDetailSearch,setBatchDetailSearch]=useState("");
  const [batchReason,setBatchReason]=useState("");
@@ -74,7 +75,10 @@ export function ShiftSchedule(){
   try{
    const db=createClient();
    const {data,error}=await db.from("work_schedules").select("id,batch_id,employee_id,work_date,schedule_status,shift_id,notes,employees:employee_id(id,npk,full_name,department_id,placement,departments:department_id(name),positions:position_id(name)),shifts:shift_id(shift_code,shift_name,start_time,end_time)").eq("batch_id",batch.id).order("work_date").limit(5000);
-   if(error)throw error;setBatchDetailRows(data||[]);\n   const {data:dependencies,error:dependencyError}=await db.rpc("get_work_schedule_batch_dependencies",{p_batch_id:batch.id});\n   if(dependencyError)throw dependencyError;\n   setBatchDependencies(dependencies as any);
+   if(error)throw error;setBatchDetailRows(data||[]);
+   const {data:dependencies,error:dependencyError}=await db.rpc("get_work_schedule_batch_dependencies",{p_batch_id:batch.id});
+   if(dependencyError)throw dependencyError;
+   setBatchDependencies(dependencies as any);
   }catch(e){setBatchError(errorText(e));}
   finally{setBatchDetailLoading(false);}
  }
