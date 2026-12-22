@@ -2088,63 +2088,41 @@ export function PayrollManagement() {
 <div className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-500">
   <span>Menampilkan {previewEmployees.filter(row=>{const dep=(Array.isArray(row.employee.departments)?row.employee.departments[0]?.name:row.employee.departments?.name)||"";const pos=(Array.isArray(row.employee.positions)?row.employee.positions[0]?.name:row.employee.positions?.name)||"";const q=previewSummarySearch.trim().toLocaleLowerCase("id-ID");return (previewSummaryDepartment==="ALL"||dep===previewSummaryDepartment)&&(previewSummaryPosition==="ALL"||pos===previewSummaryPosition)&&(!q||[row.employee.full_name,row.employee.npk,dep,pos].some(v=>String(v||"").toLocaleLowerCase("id-ID").includes(q)));}).length} dari {previewEmployees.length} karyawan.</span>
   <button type="button" onClick={()=>{setPreviewSummaryDepartment("ALL");setPreviewSummaryPosition("ALL");setPreviewSummarySearch("");}} className="rounded-lg border border-slate-200 px-3 py-1.5">Reset filter</button>
-</div><div className="mt-3 grid gap-4 xl:grid-cols-[minmax(250px,0.85fr)_minmax(0,2fr)]">
-  <aside className="overflow-hidden rounded-xl border border-slate-200">
-    <div className="border-b bg-slate-50 px-3 py-3"><h4 className="text-sm font-semibold text-slate-800">Daftar Karyawan</h4><p className="mt-1 text-xs text-slate-500">Pilih karyawan untuk melihat slip gaji.</p></div>
-    <div className="max-h-[70vh] overflow-auto divide-y divide-slate-100">
-      {summaryFilteredEmployees.map(row=><button type="button" key={row.employee.id} onClick={()=>setSelectedPreviewEmployeeId(row.employee.id)} className={"w-full px-3 py-3 text-left transition-colors "+((selectedSummaryEmployee?.employee.id===row.employee.id)?"bg-emerald-50 border-l-4 border-l-[#176044]":"hover:bg-slate-50 border-l-4 border-l-transparent")}>
-        <span className="flex items-center justify-between gap-2"><b className="text-sm text-slate-800">{row.employee.full_name}</b><span className={"shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold "+(row.blockers.length?"bg-amber-100 text-amber-800":"bg-emerald-100 text-emerald-800")}>{row.blockers.length?"Validasi":"Siap diperiksa"}</span></span>
-        <span className="mt-1 block text-xs text-slate-500">{row.employee.npk} · {row.compensation?.pay_type==="DAILY"?"Harian":row.compensation?.pay_type==="MONTHLY"?"Bulanan":"Kompensasi belum ada"}</span>
-        <span className="mt-2 block text-xs font-semibold text-slate-700">{payrollMoney(row.netKnown)}</span>
-      </button>)}
-      {summaryFilteredEmployees.length===0&&<p className="p-4 text-center text-xs text-slate-500">Tidak ada karyawan yang sesuai filter.</p>}
-    </div>
-  </aside>
-  {selectedSummaryEmployee ? (()=>{
-    const row=selectedSummaryEmployee;
-    const daily=row.compensation?.pay_type==="DAILY";
-    const department=Array.isArray(row.employee.departments)?row.employee.departments[0]?.name:row.employee.departments?.name;
-    const position=Array.isArray(row.employee.positions)?row.employee.positions[0]?.name:row.employee.positions?.name;
-    const deductionItems=row.items.filter(item=>item.type==="DEDUCTION"&&!item.code.startsWith("BPJS_"));
-    const earningItems=row.items.filter(item=>item.type==="EARNING"&&!["TUNJ_TRANSPORT"].includes(item.code));
-    const distance=row.employee.transport_distance_km===null||row.employee.transport_distance_km===undefined?null:Number(row.employee.transport_distance_km);
-    const distanceRate=resolvePtAppDailyTransportRate(distance);
-    const overtimeHours=row.overtimeMinutes/60;
-    const overtimeHourly=row.overtimeStatus==="KNOWN"&&overtimeHours>0?Number(row.overtimeAmount||0)/overtimeHours:null;
-    return <div className="space-y-3">
-      <article className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <header className="border-b-2 border-[#176044] bg-slate-50 px-5 py-4">
-          <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#176044]">PT ABDI PUTRA PRATAMA</p><h3 className="mt-1 text-xl font-bold tracking-wide text-slate-900">SLIP GAJI</h3><p className="mt-1 text-xs text-slate-500">{selectedPeriodDetails?.period_label||selectedPeriodDetails?.period_code||"Periode payroll"}</p></div><span className={"rounded-full px-3 py-1.5 text-xs font-semibold "+(row.blockers.length?"bg-amber-100 text-amber-800":"bg-emerald-100 text-emerald-800")}>{row.blockers.length?"Perlu validasi":"Pratinjau perhitungan"}</span></div>
-          <div className="mt-4 grid gap-x-5 gap-y-2 text-xs sm:grid-cols-2"><div><span className="text-slate-500">Nama Karyawan</span><b className="mt-0.5 block text-sm text-slate-900">{row.employee.full_name}</b></div><div><span className="text-slate-500">NPK</span><b className="mt-0.5 block text-sm text-slate-900">{row.employee.npk}</b></div><div><span className="text-slate-500">Departemen</span><b className="mt-0.5 block text-slate-800">{department||"—"}</b></div><div><span className="text-slate-500">Jabatan</span><b className="mt-0.5 block text-slate-800">{position||"—"}</b></div><div><span className="text-slate-500">Jenis Penggajian</span><b className="mt-0.5 block text-slate-800">{daily?"Harian":"Bulanan"}</b></div><div><span className="text-slate-500">Status</span><b className="mt-0.5 block text-slate-800">{row.blockers.length?"Belum dapat difinalisasi":"Menunggu proses payroll"}</b></div></div>
-        </header>
-        <div className="grid gap-5 p-5 md:grid-cols-2">
-          <section><h4 className="border-b pb-2 text-sm font-bold uppercase tracking-wide text-slate-700">Penghasilan</h4><div className="mt-2 space-y-2 text-sm">
-            <div className="flex justify-between gap-3"><span>{daily?"Gaji Pokok":"Gaji Pokok Bulanan"}</span><b className="text-right">{payrollMoney(row.basePay)}</b></div>
-            {earningItems.filter(item=>!["TUNJ_TRANSPORT"].includes(item.code)).map((item,i)=><div key={i} className="flex justify-between gap-3"><span>{item.name}</span><b className="text-right">{item.method==="FIXED"?payrollMoney(item.amount):item.amount+"%"}</b></div>)}
-            {row.transportStatus!=="NOT_APPLICABLE"&&<div className="flex justify-between gap-3"><span>Tunjangan Transport</span><b className="text-right">{row.transportStatus==="KNOWN"?payrollMoney(row.transportAmount):"Perlu validasi"}</b></div>}
-            {row.overtimeMinutes>0&&<div className="flex justify-between gap-3"><span>Lembur disetujui ({overtimeHours.toLocaleString("id-ID",{maximumFractionDigits:2})} jam)</span><b className="text-right">{row.overtimeStatus==="KNOWN"?payrollMoney(row.overtimeAmount):"Perlu validasi"}</b></div>}
-            <div className="mt-3 flex justify-between border-t pt-3 font-semibold"><span>Total Penghasilan</span><b>{payrollMoney(row.grossKnown)}</b></div>
-          </div></section>
-          <section><h4 className="border-b pb-2 text-sm font-bold uppercase tracking-wide text-slate-700">Potongan</h4><div className="mt-2 space-y-2 text-sm">
-            {deductionItems.map((item,i)=><div key={i} className="flex justify-between gap-3"><span>{item.name}</span><b className="text-right">{item.method==="FIXED"?payrollMoney(item.amount):item.amount+"%"}</b></div>)}
-             {row.bpjsHealthAssigned&&<div className="flex justify-between gap-3"><span>Potongan BPJS Kesehatan</span><b className="text-right">{row.bpjsStatus==="KNOWN"?payrollMoney(row.bpjsHealthAmount):"Perlu validasi"}</b></div>}
-             {row.bpjsEmploymentAssigned&&<div className="flex justify-between gap-3"><span>Potongan BPJS Ketenagakerjaan</span><b className="text-right">{row.bpjsStatus==="KNOWN"?payrollMoney(row.bpjsEmploymentAmount):"Perlu validasi"}</b></div>}
-            {previewPolicySet?.pph21Mode==="EXCLUDED"&&<div className="flex justify-between gap-3 text-slate-500"><span>PPh 21</span><span className="font-medium">Dikecualikan</span></div>}
-            <div className="mt-3 flex justify-between border-t pt-3 font-semibold"><span>Total Potongan</span><b>{payrollMoney(row.deductionKnown)}</b></div>
-          </div></section>
-        </div>
-        <div className="mx-5 mb-5 rounded-xl bg-[#eff7f2] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-semibold text-slate-700">TOTAL TAKE HOME PAY (THP)</span><strong className="text-2xl text-[#176044]">{payrollMoney(row.netKnown)}</strong></div><p className="mt-1 text-[11px] text-slate-500">Nilai pratinjau dari payroll engine; bukan bukti pembayaran final.</p></div>
-      </article>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-3"><p className="text-xs text-slate-500">{daily?"Kompensasi":"Gaji Pokok Bulanan"}</p><b className="mt-1 block text-lg">{payrollMoney(daily?row.compensation?.daily_rate:row.compensation?.monthly_salary)} <span className="text-xs font-normal text-slate-500">{daily?"/ hari":""}</span></b></div>
-        <div className="rounded-xl border border-slate-200 bg-white p-3"><p className="text-xs text-slate-500">Tunjangan Transport</p><b className="mt-1 block text-lg">{daily&&distanceRate.status==="KNOWN"?payrollMoney(Number(distanceRate.rate||0)):row.transportStatus==="KNOWN"?payrollMoney(Number(row.transportAmount||0)): "Perlu validasi"} <span className="text-xs font-normal text-slate-500">{daily?"/ hari":"total periode"}</span></b></div>
-        <div className="rounded-xl border border-slate-200 bg-white p-3"><p className="text-xs text-slate-500">Tarif lembur efektif</p><b className="mt-1 block text-lg">{overtimeHourly!==null?payrollMoney(overtimeHourly):"Sesuai kebijakan"}</b><span className="text-xs text-slate-500">/ jam · nominal APPROVED dibagi durasi</span></div>
-      </div>
-      <div className="rounded-xl border border-slate-200 bg-white p-4"><h4 className="text-sm font-semibold text-slate-800">Rekap Kehadiran & Lembur</h4><div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4"><div><span className="block text-xs text-slate-500">Hari kerja terjadwal</span><b className="text-lg">{row.scheduledDays}</b></div><div><span className="block text-xs text-slate-500">Hari dibayar</span><b className="text-lg">{row.payableDays}</b></div><div><span className="block text-xs text-slate-500">Hari masuk terverifikasi</span><b className="text-lg">{row.presentDays}</b></div><div><span className="block text-xs text-slate-500">Total lembur</span><b className="text-lg">{overtimeHours.toLocaleString("id-ID",{maximumFractionDigits:2})} jam</b></div></div><p className="mt-3 text-xs text-slate-500">{row.transportDetail}</p></div>
-      {row.issues.length>0&&<div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900"><b>Catatan validasi</b><ul className="mt-1 list-disc pl-4">{row.issues.map((issue,i)=><li key={i}>{issue}</li>)}</ul></div>}
-    </div>;
-  })() : <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">Pilih filter yang sesuai untuk menampilkan slip gaji.</div>}
-</div></section>}
+</div><div className="mt-3 overflow-hidden rounded-xl border border-slate-200 bg-white">
+   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
+     <div><h4 className="text-sm font-semibold text-slate-800">Tabel Ringkasan Payroll Karyawan</h4><p className="mt-1 text-xs text-slate-500">Rekap seluruh karyawan dalam satu tabel, bukan tampilan slip gaji. Gulir horizontal untuk melihat seluruh kolom.</p></div>
+     <span className="text-xs text-slate-500">{summaryFilteredEmployees.length} karyawan</span>
+   </div>
+   <div className="max-h-[70vh] overflow-auto">
+     <table className="min-w-[1250px] w-full text-left text-xs">
+       <thead className="sticky top-0 z-10 bg-slate-100 text-slate-600"><tr>
+         <th className="whitespace-nowrap px-3 py-3 font-semibold">NPK</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Nama Karyawan</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Departemen</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Jenis Gaji</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Gaji Pokok</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Transport</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Lembur</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Total Penghasilan</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Total Potongan</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">THP</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Status</th>
+       </tr></thead>
+       <tbody className="divide-y divide-slate-100">
+         {summaryFilteredEmployees.map(row=>{
+           const department=Array.isArray(row.employee.departments)?row.employee.departments[0]?.name:row.employee.departments?.name;
+           const position=Array.isArray(row.employee.positions)?row.employee.positions[0]?.name:row.employee.positions?.name;
+           const daily=row.compensation?.pay_type==="DAILY";
+           return <tr key={row.employee.id} className="hover:bg-slate-50">
+             <td className="whitespace-nowrap px-3 py-3 font-medium text-slate-700">{row.employee.npk}</td>
+             <td className="min-w-48 px-3 py-3"><div className="font-semibold text-slate-800">{row.employee.full_name}</div><div className="mt-1 text-[10px] text-slate-500">{position||"—"}</div></td>
+             <td className="whitespace-nowrap px-3 py-3">{department||"—"}</td>
+             <td className="whitespace-nowrap px-3 py-3">{daily?"Harian":row.compensation?.pay_type==="MONTHLY"?"Bulanan":"Belum diatur"}</td>
+             <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{payrollMoney(row.basePay)}</td>
+             <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{row.transportStatus==="KNOWN"?payrollMoney(row.transportAmount):row.transportStatus==="PENDING"?"Perlu validasi":"—"}</td>
+             <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{row.overtimeStatus==="KNOWN"?payrollMoney(row.overtimeAmount):row.overtimeStatus==="PENDING"?"Perlu validasi":"—"}</td>
+             <td className="whitespace-nowrap px-3 py-3 text-right font-medium tabular-nums">{payrollMoney(row.grossKnown)}</td>
+             <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{payrollMoney(row.deductionKnown)}</td>
+             <td className="whitespace-nowrap px-3 py-3 text-right font-bold text-emerald-800 tabular-nums">{payrollMoney(row.netKnown)}</td>
+             <td className="whitespace-nowrap px-3 py-3"><span className={"rounded-full px-2 py-1 text-[10px] font-semibold "+(row.blockers.length?"bg-amber-100 text-amber-800":"bg-emerald-100 text-emerald-800")}>{row.blockers.length?"Perlu validasi":"Siap diperiksa"}</span>{row.issues.length>0&&<p className="mt-1 max-w-48 whitespace-normal text-[10px] text-amber-700">{row.issues.length} catatan</p>}</td>
+           </tr>;
+         })}
+         {summaryFilteredEmployees.length===0&&<tr><td colSpan={11} className="px-4 py-10 text-center text-slate-500">Tidak ada karyawan yang sesuai filter.</td></tr>}
+       </tbody>
+       <tfoot className="sticky bottom-0 bg-slate-50 font-semibold text-slate-700"><tr><td colSpan={7} className="px-3 py-3">Jumlah karyawan: {summaryFilteredEmployees.length}</td><td className="whitespace-nowrap px-3 py-3 text-right">{payrollMoney(summaryFilteredEmployees.every(row=>row.grossKnown!==null)?summaryFilteredEmployees.reduce((sum,row)=>sum+Number(row.grossKnown||0),0):null)}</td><td className="whitespace-nowrap px-3 py-3 text-right">{payrollMoney(summaryFilteredEmployees.reduce((sum,row)=>sum+Number(row.deductionKnown||0),0))}</td><td className="whitespace-nowrap px-3 py-3 text-right text-emerald-800">{payrollMoney(summaryFilteredEmployees.every(row=>row.netKnown!==null)?summaryFilteredEmployees.reduce((sum,row)=>sum+Number(row.netKnown||0),0):null)}</td><td className="px-3 py-3">—</td></tr></tfoot>
+     </table>
+   </div>
+ </div></section>}
         {previewMainTab==="audit"&&<section className="space-y-4">
   <div className="rounded-xl border border-slate-200 bg-white p-4">
     <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="text-base font-semibold">Laporan Pemeriksaan Payroll</h3><p className="mt-1 text-xs text-slate-500">Rekonsiliasi komponen penggajian berdasarkan hasil payroll engine. Pilih baris untuk membuka slip karyawan.</p></div><span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">{previewAudit.length} pemeriksaan</span></div>
