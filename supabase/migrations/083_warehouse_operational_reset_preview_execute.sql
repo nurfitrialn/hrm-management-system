@@ -76,15 +76,27 @@ begin
       'mixed_or_shared_import_batches',(select count(*) from import_stats where target_rows>0 and target_rows<>total_rows),
       'schedule_batches_fully_scoped',(select count(*) from schedule_batch_stats where target_rows=total_rows),
       'schedule_batches_mixed_scope',(select count(*) from schedule_batch_stats where target_rows<>total_rows),
+      'unbatched_warehouse_schedules',(select count(*) from schedules where batch_id is null),
       'payroll_details_in_intersecting_periods',(select count(*) from public.payroll_details pd
         join wh on wh.id=pd.employee_id join public.payroll_runs pr on pr.id=pd.payroll_run_id
         join public.payroll_periods pp on pp.id=pr.payroll_period_id
         where pp.start_date<=date '2026-12-31' and pp.end_date>=date '2026-11-01'),
-      'finalized_payroll_runs',(select count(distinct pr.id) from public.payroll_details pd
+      'payroll_runs_by_status',(select coalesce(jsonb_object_agg(status,cnt),'{}'::jsonb) from(
+        select pr.status,count(distinct pr.id) cnt from public.payroll_details pd
         join wh on wh.id=pd.employee_id join public.payroll_runs pr on pr.id=pd.payroll_run_id
         join public.payroll_periods pp on pp.id=pr.payroll_period_id
         where pp.start_date<=date '2026-12-31' and pp.end_date>=date '2026-11-01'
-          and (pr.status in('APPROVED','PAID','CLOSED') or pp.status in('APPROVED','PAID','CLOSED')))
+        group by pr.status)x),
+      'payroll_runs_with_payment_evidence',(select count(distinct pr.id) from public.payroll_details pd
+        join wh on wh.id=pd.employee_id join public.payroll_runs pr on pr.id=pd.payroll_run_id
+        join public.payroll_periods pp on pp.id=pr.payroll_period_id
+        where pp.start_date<=date '2026-12-31' and pp.end_date>=date '2026-11-01'
+          and (nullif(btrim(pr.payment_reference),'') is not null or pr.payment_recorded_at is not null or pr.payment_recorded_by is not null)),
+      'payroll_blocking_runs',(select count(distinct pr.id) from public.payroll_details pd
+        join wh on wh.id=pd.employee_id join public.payroll_runs pr on pr.id=pd.payroll_run_id
+        join public.payroll_periods pp on pp.id=pr.payroll_period_id
+        where pp.start_date<=date '2026-12-31' and pp.end_date>=date '2026-11-01'
+          and pr.status<>'REJECTED')
     ),
     'exclusions',jsonb_build_array(
       'Payroll runs, details, line items and payslips are not deleted or modified.',
@@ -126,7 +138,9 @@ begin
 
   perform pg_advisory_xact_lock(hashtext('warehouse-operational-reset-2026-11-01-2026-12-31'));
 
-  -- Do not modify operational data if related snapshots are finalized.
+  -- Any payroll snapshot for a Warehouse employee in an intersecting 29-28
+  -- period is a dependency, even when DRAFT/CALCULATED. Never invalidate it.
+  -- Payment evidence is also treated as immutable regardless of workflow status.
   if exists(
     select 1 from public.payroll_details pd
     join public.employees e on e.id=pd.employee_id
@@ -135,9 +149,12 @@ begin
     join public.payroll_periods pp on pp.id=pr.payroll_period_id
     where upper(trim(d.name))='WAREHOUSE'
       and pp.start_date<=date '2026-12-31' and pp.end_date>=date '2026-11-01'
-      and (pr.status in('APPROVED','PAID','CLOSED') or pp.status in('APPROVED','PAID','CLOSED'))
+      and (pr.status<>'REJECTED'
+        or nullif(btrim(pr.payment_reference),'') is not null
+        or pr.payment_recorded_at is not null
+        or pr.payment_recorded_by is not null)
   ) then
-    raise exception 'Reset diblokir: payroll Warehouse pada periode terkait berstatus APPROVED/PAID/CLOSED. Rekonsiliasi payroll dahulu.';
+    raise exception 'Reset diblokir: ditemukan payroll snapshot atau bukti pembayaran Warehouse pada periode yang beririsan. Payroll dipertahankan; selesaikan rekonsiliasi melalui mekanisme payroll resmi sebelum reset.';
   end if;
 
   -- The migration does not clear payroll drafts either: payroll runs are shared
@@ -198,16 +215,69 @@ begin
 
   -- Parent import metadata may have other FK/audit references. Retain it as history.
 
-  -- Preserve work_schedules and batch history. Migration 081 deliberately protects
-  -- schedules referenced by attendance/overtime/payroll. Replanning is done after
-  -- transaction reset using the existing schedule UI and revision/cancellation RPCs.
+  -- Reset schedules/OFF only for batches wholly contained in Warehouse and
+  -- the fixed date range. Mixed/shared batches and legacy rows without a batch
+  -- remain untouched and are exposed in the preview.
+  -- Migration 081 performs its own dependency checks and records cancellation.
+  perform set_config('app.work_schedule_change_reason',
+    'Reset operasional Warehouse periode 1 Nov–31 Des 2026; histori disimpan pada audit jadwal.', true);
+
+  for v_batch in
+    with target_schedules as (
+      select ws.* from public.work_schedules ws
+      join public.employees e on e.id=ws.employee_id
+      join public.departments d on d.id=e.department_id
+      where upper(trim(d.name))='WAREHOUSE'
+        and ws.work_date between date '2026-11-01' and date '2026-12-31'
+        and ws.batch_id is not null
+    ),
+    eligible_batches as (
+      select ts.batch_id
+      from target_schedules ts
+      group by ts.batch_id
+      having count(*) = (
+        select count(*) from public.work_schedules all_ws
+        where all_ws.batch_id=ts.batch_id
+      )
+    )
+    select b.* from public.work_schedule_batches b
+    join eligible_batches eb on eb.batch_id=b.id
+    where b.status<>'CANCELLED'
+    order by b.id
+  loop
+    perform public.cancel_work_schedule_batch(
+      v_batch.id,
+      'Reset operasional Warehouse periode 1 Nov–31 Des 2026; batch sepenuhnya berada dalam scope.'
+    );
+  end loop;
+
+  -- Cancelled batch schedule rows can now be removed only after attendance,
+  -- overtime and payroll dependencies have been checked. The row-level trigger
+  -- from Migration 077/081 writes old values and reason into work_schedule_audit_logs.
+  delete from public.work_schedules ws
+  using public.employees e, public.departments d
+  where ws.employee_id=e.id and e.department_id=d.id
+    and upper(trim(d.name))='WAREHOUSE'
+    and ws.work_date between date '2026-11-01' and date '2026-12-31'
+    and ws.batch_id is not null
+    and exists (
+      select 1 from public.work_schedule_batches b
+      where b.id=ws.batch_id and b.status='CANCELLED'
+    )
+    and not exists (
+      select 1 from public.work_schedules other_ws
+      where other_ws.batch_id=ws.batch_id
+        and (other_ws.work_date not between date '2026-11-01' and date '2026-12-31'
+          or not exists(select 1 from public.employees oe join public.departments od on od.id=oe.department_id
+            where oe.id=other_ws.employee_id and upper(trim(od.name))='WAREHOUSE'))
+    );
 
   insert into public.audit_logs(actor_id,action,entity_table,before_data,after_data)
   values(v_actor,'RESET_WAREHOUSE_OPERATIONAL_DATA','warehouse_operational_reset',
     jsonb_build_object('department','WAREHOUSE','date_from','2026-11-01','date_to','2026-12-31'),
     jsonb_build_object('overtime_records',v_overtime,'attendance_records',v_attendance,
       'plant1_absence_decisions',v_decisions,'attendance_import_corrections',v_corrections,
-      'attendance_raw_logs',v_raw,'work_schedules_deleted',false,'schedule_batches_deleted',false,
+      'attendance_raw_logs',v_raw,'work_schedules_deleted',true,'schedule_batches_cancelled',true,
       'payroll_deleted',false,'completed_at',now()));
 
   return jsonb_build_object(
