@@ -77,6 +77,16 @@ begin
       'schedule_batches_fully_scoped',(select count(*) from schedule_batch_stats where target_rows=total_rows),
       'schedule_batches_mixed_scope',(select count(*) from schedule_batch_stats where target_rows<>total_rows),
       'unbatched_warehouse_schedules',(select count(*) from schedules where batch_id is null),
+      'schedule_external_attendance_references',(select count(*) from public.attendance_records ar
+        join schedules ws on ws.id=ar.work_schedule_id
+        where ar.attendance_date not between date '2026-11-01' and date '2026-12-31'),
+      'schedule_external_overtime_references',(select count(*) from public.overtime_records ot
+        join schedules ws on ws.id=ot.source_work_schedule_id
+        where ot.work_date not between date '2026-11-01' and date '2026-12-31'),
+      'raw_external_overtime_references',(select count(*) from public.overtime_records ot
+        join raw_logs rl on rl.id=ot.source_fingerprint_in_log_id or rl.id=ot.source_fingerprint_out_log_id
+        where ot.work_date not between date '2026-11-01' and date '2026-12-31'
+          or not exists(select 1 from wh where wh.id=ot.employee_id)),
       'payroll_details_in_intersecting_periods',(select count(*) from public.payroll_details pd
         join wh on wh.id=pd.employee_id join public.payroll_runs pr on pr.id=pd.payroll_run_id
         join public.payroll_periods pp on pp.id=pr.payroll_period_id
@@ -196,6 +206,37 @@ begin
       and ws.work_date between date '2026-11-01' and date '2026-12-31'
       and ws.batch_id is null
   ) then raise exception 'Reset diblokir: terdapat jadwal Warehouse tanpa batch. Audit jadwal legacy terlebih dahulu.'; end if;
+
+  if exists(
+    select 1 from public.attendance_records ar
+    join public.work_schedules ws on ws.id=ar.work_schedule_id
+    join public.employees e on e.id=ws.employee_id
+    join public.departments d on d.id=e.department_id
+    where upper(trim(d.name))='WAREHOUSE'
+      and ws.work_date between date '2026-11-01' and date '2026-12-31'
+      and ar.attendance_date not between date '2026-11-01' and date '2026-12-31'
+  ) then raise exception 'Reset diblokir: jadwal Warehouse memiliki referensi absensi di luar periode target.'; end if;
+
+  if exists(
+    select 1 from public.overtime_records ot
+    join public.work_schedules ws on ws.id=ot.source_work_schedule_id
+    join public.employees e on e.id=ws.employee_id
+    join public.departments d on d.id=e.department_id
+    where upper(trim(d.name))='WAREHOUSE'
+      and ws.work_date between date '2026-11-01' and date '2026-12-31'
+      and ot.work_date not between date '2026-11-01' and date '2026-12-31'
+  ) then raise exception 'Reset diblokir: jadwal Warehouse memiliki referensi lembur di luar periode target.'; end if;
+
+  if exists(
+    select 1 from public.overtime_records ot
+    join public.attendance_raw_logs r
+      on r.id=ot.source_fingerprint_in_log_id or r.id=ot.source_fingerprint_out_log_id
+    join public.employees e on e.npk=r.npk
+    join public.departments d on d.id=e.department_id
+    where upper(trim(d.name))='WAREHOUSE'
+      and (r.scan_at at time zone 'Asia/Jakarta')::date between date '2026-11-01' and date '2026-12-31'
+      and (ot.work_date not between date '2026-11-01' and date '2026-12-31' or ot.employee_id<>e.id)
+  ) then raise exception 'Reset diblokir: raw fingerprint Warehouse menjadi sumber lembur di luar scope.'; end if;
 
   if exists(
     select 1 from public.work_schedules target_ws
