@@ -1,0 +1,74 @@
+name: Supabase Staging Migration Check
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply_migrations:
+        description: "Apply pending migrations to the configured STAGING project after reviewing dry-run"
+        required: true
+        type: choice
+        options:
+          - "no"
+          - "yes"
+        default: "no"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-staging-migrations
+  cancel-in-progress: false
+
+jobs:
+  staging-migrations:
+    runs-on: ubuntu-latest
+    environment: supabase-staging
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate staging secrets and protect production
+        shell: bash
+        env:
+          STAGING_PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
+          PRODUCTION_PROJECT_REF: ${{ secrets.SUPABASE_PRODUCTION_PROJECT_REF }}
+          DB_PASSWORD: ${{ secrets.SUPABASE_STAGING_DB_PASSWORD }}
+          ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$STAGING_PROJECT_REF" || { echo "Missing SUPABASE_STAGING_PROJECT_REF"; exit 1; }
+          test -n "$PRODUCTION_PROJECT_REF" || { echo "Missing SUPABASE_PRODUCTION_PROJECT_REF"; exit 1; }
+          test -n "$DB_PASSWORD" || { echo "Missing SUPABASE_STAGING_DB_PASSWORD"; exit 1; }
+          test -n "$ACCESS_TOKEN" || { echo "Missing SUPABASE_ACCESS_TOKEN"; exit 1; }
+          if [ "$STAGING_PROJECT_REF" = "$PRODUCTION_PROJECT_REF" ]; then
+            echo "::error::Staging project ref equals production project ref. Refusing to continue."
+            exit 1
+          fi
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Link isolated staging project
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          STAGING_PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
+          DB_PASSWORD: ${{ secrets.SUPABASE_STAGING_DB_PASSWORD }}
+        run: supabase link --project-ref "$STAGING_PROJECT_REF" --password "$DB_PASSWORD"
+
+      - name: Show migration status before apply
+        run: supabase migration list --linked
+
+      - name: Dry-run pending migrations
+        run: supabase db push --linked --dry-run
+
+      - name: Apply migrations to STAGING only
+        if: ${{ inputs.apply_migrations == 'yes' }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase db push --linked --yes
+
+      - name: Verify migration history after apply
+        if: ${{ inputs.apply_migrations == 'yes' }}
+        run: supabase migration list --linked
