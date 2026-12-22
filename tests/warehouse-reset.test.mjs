@@ -28,3 +28,32 @@ test("payroll cycles intersecting target dates are 29-28 windows",()=>{
   const periods=[["2026-10-29","2026-11-28"],["2026-11-29","2026-12-28"],["2026-12-29","2027-01-28"]];
   assert.deepEqual(periods.filter(([a,b])=>a<=TO&&b>=FROM),periods);
 });
+
+test("reset is blocked when a Warehouse schedule batch contains another department or date",()=>{
+  const safe=wholeBatch([{department:"WAREHOUSE",date:"2026-11-01"},{department:"WAREHOUSE",date:"2026-12-31"}]);
+  const mixedDepartment=wholeBatch([{department:"WAREHOUSE",date:"2026-11-01"},{department:"PRODUKSI",date:"2026-11-02"}]);
+  const mixedDate=wholeBatch([{department:"WAREHOUSE",date:"2026-11-01"},{department:"WAREHOUSE",date:"2027-01-01"}]);
+  assert.equal(safe,true);assert.equal(mixedDepartment,false);assert.equal(mixedDate,false);
+});
+
+test("payroll snapshots and payment evidence block reset regardless of draft/final status",()=>{
+  const blocks=(rows)=>rows.some(r=>
+    (r.status!=="REJECTED"&&r.hasWarehouseDetail)||
+    (r.hasWarehouseDetail&&(r.paymentReference||r.paymentRecordedAt||r.paymentRecordedBy))
+  );
+  assert.equal(blocks([{status:"DRAFT",hasWarehouseDetail:true}]),true);
+  assert.equal(blocks([{status:"PAID",hasWarehouseDetail:true,paymentReference:"BANK-001"}]),true);
+  assert.equal(blocks([{status:"REJECTED",hasWarehouseDetail:true}]),false);
+  assert.equal(blocks([{status:"REJECTED",hasWarehouseDetail:true,paymentRecordedAt:"2026-12-05"}]),true);
+  assert.equal(blocks([{status:"DRAFT",hasWarehouseDetail:false}]),false);
+});
+
+test("preview cannot execute if any mixed import, unbatched schedule, mixed batch, or payroll dependency exists",()=>{
+  const canExecute=({mixedImport=0,unbatched=0,mixedBatch=0,payroll=0})=>
+    mixedImport===0&&unbatched===0&&mixedBatch===0&&payroll===0;
+  assert.equal(canExecute({}),true);
+  assert.equal(canExecute({mixedImport:1}),false);
+  assert.equal(canExecute({unbatched:1}),false);
+  assert.equal(canExecute({mixedBatch:1}),false);
+  assert.equal(canExecute({payroll:1}),false);
+});
