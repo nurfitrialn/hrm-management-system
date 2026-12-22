@@ -121,11 +121,14 @@ as $$
 declare
   v_actor uuid:=auth.uid();
   v_role text;
+  v_batch public.work_schedule_batches%rowtype;
   v_overtime bigint:=0;
   v_attendance bigint:=0;
   v_decisions bigint:=0;
   v_corrections bigint:=0;
   v_raw bigint:=0;
+  v_schedules bigint:=0;
+  v_batches bigint:=0;
 begin
   select role into v_role from public.user_profiles
    where id=v_actor and is_active=true;
@@ -249,6 +252,7 @@ begin
       v_batch.id,
       'Reset operasional Warehouse periode 1 Nov–31 Des 2026; batch sepenuhnya berada dalam scope.'
     );
+    v_batches := v_batches + 1;
   end loop;
 
   -- Cancelled batch schedule rows can now be removed only after attendance,
@@ -271,20 +275,21 @@ begin
           or not exists(select 1 from public.employees oe join public.departments od on od.id=oe.department_id
             where oe.id=other_ws.employee_id and upper(trim(od.name))='WAREHOUSE'))
     );
+  get diagnostics v_schedules=row_count;
 
   insert into public.audit_logs(actor_id,action,entity_table,before_data,after_data)
   values(v_actor,'RESET_WAREHOUSE_OPERATIONAL_DATA','warehouse_operational_reset',
     jsonb_build_object('department','WAREHOUSE','date_from','2026-11-01','date_to','2026-12-31'),
     jsonb_build_object('overtime_records',v_overtime,'attendance_records',v_attendance,
       'plant1_absence_decisions',v_decisions,'attendance_import_corrections',v_corrections,
-      'attendance_raw_logs',v_raw,'work_schedules_deleted',true,'schedule_batches_cancelled',true,
+      'attendance_raw_logs',v_raw,'work_schedules_deleted',v_schedules,'schedule_batches_cancelled',v_batches,
       'payroll_deleted',false,'completed_at',now()));
 
   return jsonb_build_object(
     'success',true,'department','WAREHOUSE','date_from','2026-11-01','date_to','2026-12-31',
     'deleted',jsonb_build_object('overtime_records',v_overtime,'attendance_records',v_attendance,
       'plant1_absence_decisions',v_decisions,'attendance_import_corrections',v_corrections,
-      'attendance_raw_logs',v_raw),
+      'attendance_raw_logs',v_raw,'work_schedules',v_schedules,'schedule_batches_cancelled',v_batches),
     'retained',jsonb_build_object('work_schedules',true,'schedule_batches',true,
       'attendance_imports_metadata',true,'payroll',true,'employee_master',true,
       'fingerprint_mapping',true,'compensation',true)
