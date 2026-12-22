@@ -223,7 +223,7 @@ export function ShiftSchedule(){
     for(const e of visibleEmployees)for(const date of scheduleDayKeys){
      const existing=getScheduleCell(e.id,date);const dow=new Date(date+"T00:00:00").getDay();
      const status=existing?.schedule_status==="HOLIDAY"?"HOLIDAY":dow===0?"DAY_OFF":"SCHEDULED";
-     payload.push({batch_id:batch.id,employee_id:e.id,work_date:date,schedule_status:status,shift_id:status==="SCHEDULED"?plantShift.id:null,notes:status==="SCHEDULED"?"Plant 1 fixed 08.00–17.00; absensi/lembur manual HRD.":status==="DAY_OFF"?"Libur mingguan Plant 1 (Minggu).":existing?.notes||"Libur khusus."});
+     payload.push({employee_id:e.id,work_date:date,schedule_status:status,shift_id:status==="SCHEDULED"?plantShift.id:null,notes:status==="SCHEDULED"?"Plant 1 fixed 08.00–17.00; absensi/lembur manual HRD.":status==="DAY_OFF"?"Libur mingguan Plant 1 (Minggu).":existing?.notes||"Libur khusus."});
     }
     const {data:existing,error:existingError}=await db.from("work_schedules").select("employee_id,work_date").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",visibleEmployees.map((e:any)=>e.id));if(existingError)throw existingError;
     const existingSet=new Set((existing||[]).map((x:any)=>x.employee_id+"|"+x.work_date));const fresh=payload.filter(x=>!existingSet.has(x.employee_id+"|"+x.work_date));
@@ -255,7 +255,7 @@ export function ShiftSchedule(){
     const isFixedFiveDay=scheduleMode==="NS5"||e.position?.workdays_per_week===5||e.position?.employee_group==="MANAGEMENT";
     const isWeeklyOff=isFixedFiveDay?(dayOfWeek===0||dayOfWeek===6):(dayOfWeek===0);
     const status=(existing?.schedule_status==="HOLIDAY"?"HOLIDAY":(isWeeklyOff?"DAY_OFF":(existing?.schedule_status||defaultDayStatus(e,date))));
-    payload.push({batch_id:batch.id,employee_id:e.id,work_date:date,schedule_status:status,shift_id:status==="SCHEDULED"?nonShift.id:null,notes:status==="SCHEDULED"?(scheduleMode==="NS5"?"Non Shift NS5 tetap pagi 08.00–17.00; Senin–Jumat, tidak rolling.":"Non Shift NS6 tetap pagi 08.00–16.00; Senin–Sabtu, Minggu Libur, tidak rolling.") : status==="DAY_OFF"?"Libur otomatis untuk pola Non Shift "+(scheduleMode==="NS5"?"5 hari":"6 hari")+".":existing?.notes||"Jadwal libur dipertahankan."});
+    payload.push({employee_id:e.id,work_date:date,schedule_status:status,shift_id:status==="SCHEDULED"?nonShift.id:null,notes:status==="SCHEDULED"?(scheduleMode==="NS5"?"Non Shift NS5 tetap pagi 08.00–17.00; Senin–Jumat, tidak rolling.":"Non Shift NS6 tetap pagi 08.00–16.00; Senin–Sabtu, Minggu Libur, tidak rolling.") : status==="DAY_OFF"?"Libur otomatis untuk pola Non Shift "+(scheduleMode==="NS5"?"5 hari":"6 hari")+".":existing?.notes||"Jadwal libur dipertahankan."});
    }
    const {data:existing,error:existingError}=await db.from("work_schedules").select("employee_id,work_date").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",visibleEmployees.map((e:any)=>e.id));if(existingError)throw existingError;
    const existingSet=new Set((existing||[]).map((x:any)=>x.employee_id+"|"+x.work_date));const fresh=payload.filter(x=>!existingSet.has(x.employee_id+"|"+x.work_date));
