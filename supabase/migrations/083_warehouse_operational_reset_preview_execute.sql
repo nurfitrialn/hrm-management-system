@@ -96,7 +96,7 @@ begin
         join wh on wh.id=pd.employee_id join public.payroll_runs pr on pr.id=pd.payroll_run_id
         join public.payroll_periods pp on pp.id=pr.payroll_period_id
         where pp.start_date<=date '2026-12-31' and pp.end_date>=date '2026-11-01'
-          and pr.status<>'REJECTED')
+          and (pr.status<>'REJECTED' or pp.status in('APPROVED','PAID','CLOSED')))
     ),
     'fingerprint_off_day_reviews',(select count(*) from public.fingerprint_off_day_reviews fr
       join wh on wh.id=fr.employee_id
@@ -109,7 +109,7 @@ begin
         join public.payroll_runs pr on pr.id=pd.payroll_run_id
         join public.payroll_periods pp on pp.id=pr.payroll_period_id
         where pp.start_date<=date '2026-12-31' and pp.end_date>=date '2026-11-01'
-          and (pr.status<>'REJECTED' or nullif(btrim(pr.payment_reference),'') is not null
+          and (pr.status<>'REJECTED' or pp.status in('APPROVED','PAID','CLOSED') or nullif(btrim(pr.payment_reference),'') is not null
             or pr.payment_recorded_at is not null or pr.payment_recorded_by is not null))=0
     ),
     'blocking_reasons',(
@@ -221,7 +221,7 @@ begin
     join public.payroll_periods pp on pp.id=pr.payroll_period_id
     where upper(trim(d.name))='WAREHOUSE'
       and pp.start_date<=date '2026-12-31' and pp.end_date>=date '2026-11-01'
-      and (pr.status<>'REJECTED'
+      and (pr.status<>'REJECTED' or pp.status in('APPROVED','PAID','CLOSED')
         or nullif(btrim(pr.payment_reference),'') is not null
         or pr.payment_recorded_at is not null
         or pr.payment_recorded_by is not null)
