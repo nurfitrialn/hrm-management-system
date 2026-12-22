@@ -465,11 +465,11 @@ grant execute on function public.execute_warehouse_operational_reset(text) to au
 
 -- Disable the unbounded legacy RPC installed by migration 082.
 -- The UI no longer calls it; all future reset execution must use the scoped RPC above.
-do $
-begin
-  if to_regprocedure('public.reset_department_overtime(text)') is not null then
-    execute 'revoke all on function public.reset_department_overtime(text) from public';
-    execute 'revoke all on function public.reset_department_overtime(text) from authenticated';
-  end if;
-end;
-$;
+DO $$
+BEGIN
+  IF to_regprocedure('public.reset_department_overtime(text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.reset_department_overtime(text) FROM public';
+    EXECUTE 'REVOKE ALL ON FUNCTION public.reset_department_overtime(text) FROM authenticated';
+  END IF;
+END;
+$$;
