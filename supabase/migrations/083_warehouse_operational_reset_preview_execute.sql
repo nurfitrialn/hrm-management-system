@@ -74,6 +74,7 @@ begin
       'raw_fingerprint_logs',(select count(*) from raw_logs),
       'fully_scoped_import_batches',(select count(*) from import_stats where target_rows=total_rows and total_rows>0),
       'mixed_or_shared_import_batches',(select count(*) from import_stats where target_rows>0 and target_rows<>total_rows),
+      'target_raw_logs_without_import_batch',(select count(*) from raw_logs where import_id is null),
       'schedule_batches_fully_scoped',(select count(*) from schedule_batch_stats where target_rows=total_rows),
       'schedule_batches_mixed_scope',(select count(*) from schedule_batch_stats where target_rows<>total_rows),
       'unbatched_warehouse_schedules',(select count(*) from schedules where batch_id is null),
@@ -113,6 +114,7 @@ begin
     ),
     'can_execute',(
       (select count(*) from import_stats where target_rows>0 and target_rows<>total_rows)=0
+      and (select count(*) from raw_logs where import_id is null)=0
       and (select count(*) from schedule_batch_stats where target_rows<>total_rows)=0
       and (select count(*) from schedules where batch_id is null)=0
       and (select count(*) from public.attendance_records ar join schedules ws on ws.id=ar.work_schedule_id
@@ -134,6 +136,9 @@ begin
       select coalesce(jsonb_agg(reason),'[]'::jsonb) from (
         select 'Ada import fingerprint campuran/shared; data belum dapat dipastikan aman untuk reset menyeluruh.'::text reason
           where (select count(*) from import_stats where target_rows>0 and target_rows<>total_rows)>0
+        union all
+        select 'Ada raw fingerprint target tanpa import_id; baris ini tidak dapat dihapus dengan aman per batch.'::text
+          where (select count(*) from raw_logs where import_id is null)>0
         union all
         select 'Ada batch jadwal yang mencakup departemen atau tanggal di luar scope.'::text
           where (select count(*) from schedule_batch_stats where target_rows<>total_rows)>0
@@ -205,6 +210,15 @@ begin
 
   -- Stop before touching any operational table when the preview cannot prove
   -- complete, isolated Warehouse scope or when payroll snapshots/evidence exist.
+  if exists(
+    select 1 from public.attendance_raw_logs r
+    join public.employees e on e.npk=r.npk
+    join public.departments d on d.id=e.department_id
+    where upper(trim(d.name))='WAREHOUSE'
+      and (r.scan_at at time zone 'Asia/Jakarta')::date between date '2026-11-01' and date '2026-12-31'
+      and r.import_id is null
+  ) then raise exception 'Reset diblokir: terdapat raw fingerprint Warehouse tanpa import_id; data harus diaudit terlebih dahulu.'; end if;
+
   if exists(
     select 1 from public.attendance_raw_logs r
     group by r.import_id
