@@ -85,16 +85,15 @@ export function ShiftSchedule(){
    const db=createClient();
    const ids=batchDetailRows.map(r=>r.id);
    if(ids.length){
-    const [{count:attendanceCount,error:attendanceErr},{count:overtimeCount,error:overtimeErr},{count:payrollCount,error:payrollErr}]=await Promise.all([
-     db.from("attendance_records").select("id",{count:"exact",head:true}).in("work_schedule_id",ids),
-     db.from("overtime_records").select("id",{count:"exact",head:true}).in("work_schedule_id",ids),
-     db.from("payroll_details").select("id",{count:"exact",head:true}).in("work_schedule_id",ids)
-    ]);
-    if(attendanceErr)throw attendanceErr;if(overtimeErr)throw overtimeErr;if(payrollErr)throw payrollErr;
-    if((attendanceCount||0)+(overtimeCount||0)+(payrollCount||0)>0)throw new Error("Batch tidak dapat dibatalkan karena jadwal sudah dipakai absensi, lembur, atau payroll. Tangani dependensi terlebih dahulu; tidak ada data yang dihapus.");
+    const {count:attendanceCount,error:attendanceErr}=await db.from("attendance_records").select("id",{count:"exact",head:true}).in("work_schedule_id",ids);
+    if(attendanceErr)throw attendanceErr;
+    if((attendanceCount||0)>0)throw new Error("Batch tidak dapat dibatalkan: "+attendanceCount+" jadwal telah memiliki absensi. Riwayat absensi harus dipertahankan dan dependensi ditangani terlebih dahulu.");
+    const {data:payrollRows,error:payrollErr}=await db.from("payroll_details").select("employee_id,payroll_runs!inner(status,payroll_periods!inner(start_date,end_date))").gte("payroll_runs.payroll_periods.start_date",selectedBatch.start_date).lte("payroll_runs.payroll_periods.end_date",selectedBatch.end_date).in("employee_id",Array.from(new Set(batchDetailRows.map(r=>r.employee_id)))).in("payroll_runs.status",["APPROVED","PAID","CLOSED"]);
+    if(payrollErr)throw payrollErr;
+    if((payrollRows||[]).length)throw new Error("Batch tidak dapat dibatalkan: terdapat payroll APPROVED/PAID/CLOSED untuk karyawan dan rentang periode ini.");
    }
    const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
-   const {error}=await db.from("work_schedule_batches").update({status:"CANCELLED",cancelled_by:user.id,cancelled_at:new Date().toISOString(),cancellation_reason:batchReason,updated_at:new Date().toISOString()}).eq("id",selectedBatch.id).eq("status","ACTIVE");
+   const {error}=await db.from("work_schedule_batches").update({status:"CANCELLED",cancelled_by:user.id,cancelled_at:new Date().toISOString(),cancellation_reason:batchReason,updated_at:new Date().toISOString()}).eq("id",selectedBatch.id).in("status",["ACTIVE","REVISED"]);
    if(error)throw error;
    setBatchReason("");setSelectedBatch(null);await loadScheduleBatches();
   }catch(e){setBatchError(errorText(e));}
@@ -106,15 +105,15 @@ export function ShiftSchedule(){
   if(!edits.length){setBatchError("Belum ada perubahan jadwal.");return;}
   setBatchActionLoading(true);setBatchError("");
   try{
-   const db=createClient();
-   const ids=edits.map(([id])=>id);
-   const [{count:payrollCount,error:payrollErr},{count:attendanceCount,error:attendanceErr}]=await Promise.all([
-    db.from("payroll_details").select("id",{count:"exact",head:true}).in("work_schedule_id",ids),
-    db.from("attendance_records").select("id",{count:"exact",head:true}).in("work_schedule_id",ids)
-   ]);
-   if(payrollErr)throw payrollErr;if(attendanceErr)throw attendanceErr;
-   if((payrollCount||0)>0)throw new Error("Revisi ditolak: jadwal sudah dipakai payroll. Lakukan prosedur koreksi payroll resmi terlebih dahulu.");
-   const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
+   const db=createClient();const ids=edits.map(([id])=>id);
+   const {count:attendanceCount,error:attendanceErr}=await db.from("attendance_records").select("id",{count:"exact",head:true}).in("work_schedule_id",ids);
+   if(attendanceErr)throw attendanceErr;
+   if((attendanceCount||0)>0)throw new Error("Revisi ditolak: "+attendanceCount+" jadwal sudah terhubung dengan absensi. Koreksi jadwal yang telah digunakan absensi memerlukan prosedur koreksi khusus agar data historis tidak berubah diam-diam.");
+   const {data:changedRows,error:changedError}=await db.from("work_schedules").select("employee_id,work_date").in("id",ids).eq("batch_id",selectedBatch.id);
+   if(changedError)throw changedError;
+   const employeeIds=Array.from(new Set((changedRows||[]).map(r=>r.employee_id)));
+   const {data:payrollRows,error:payrollErr}=await db.from("payroll_details").select("employee_id,payroll_runs!inner(status,payroll_periods!inner(start_date,end_date))").gte("payroll_runs.payroll_periods.start_date",selectedBatch.start_date).lte("payroll_runs.payroll_periods.end_date",selectedBatch.end_date).in("employee_id",employeeIds).in("payroll_runs.status",["APPROVED","PAID","CLOSED"]);
+   if(payrollErr)throw payrollErr;if((payrollRows||[]).length)throw new Error("Revisi ditolak: payroll untuk periode batch sudah APPROVED/PAID/CLOSED.");
    for(const [id,edit] of edits){
     const {error}=await db.from("work_schedules").update({schedule_status:edit.status,shift_id:edit.status==="SCHEDULED"?edit.shift_id:null,notes:"Revisi batch "+selectedBatch.batch_code+": "+batchReason}).eq("id",id).eq("batch_id",selectedBatch.id);
     if(error)throw error;
@@ -122,8 +121,7 @@ export function ShiftSchedule(){
    const {error:batchError}=await db.from("work_schedule_batches").update({status:"REVISED",updated_at:new Date().toISOString()}).eq("id",selectedBatch.id);
    if(batchError)throw batchError;
    setBatchEditRows({});setShowBatchEditor(false);await openBatchDetail({...selectedBatch,status:"REVISED"});
-   setNotice("Revisi jadwal tersimpan. Audit log jadwal mencatat nilai sebelum dan sesudah perubahan.");
-   void user;
+   setNotice("Revisi tersimpan dan audit log jadwal mencatat perubahan.");
   }catch(e){setBatchError(errorText(e));}
   finally{setBatchActionLoading(false);}
  }
