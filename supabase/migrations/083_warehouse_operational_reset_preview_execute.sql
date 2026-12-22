@@ -79,10 +79,10 @@ begin
       'unbatched_warehouse_schedules',(select count(*) from schedules where batch_id is null),
       'schedule_external_attendance_references',(select count(*) from public.attendance_records ar
         join schedules ws on ws.id=ar.work_schedule_id
-        where ar.attendance_date not between date '2026-11-01' and date '2026-12-31'),
+        where ar.attendance_date not between date '2026-11-01' and date '2026-12-31' or ar.employee_id<>ws.employee_id),
       'schedule_external_overtime_references',(select count(*) from public.overtime_records ot
         join schedules ws on ws.id=ot.source_work_schedule_id
-        where ot.work_date not between date '2026-11-01' and date '2026-12-31'),
+        where ot.work_date not between date '2026-11-01' and date '2026-12-31' or ot.employee_id<>ws.employee_id),
       'raw_external_overtime_references',(select count(*) from public.overtime_records ot
         join raw_logs rl on rl.id=ot.source_fingerprint_in_log_id or rl.id=ot.source_fingerprint_out_log_id
         where ot.work_date not between date '2026-11-01' and date '2026-12-31'
@@ -115,6 +115,14 @@ begin
       (select count(*) from import_stats where target_rows>0 and target_rows<>total_rows)=0
       and (select count(*) from schedule_batch_stats where target_rows<>total_rows)=0
       and (select count(*) from schedules where batch_id is null)=0
+      and (select count(*) from public.attendance_records ar join schedules ws on ws.id=ar.work_schedule_id
+        where ar.attendance_date not between date '2026-11-01' and date '2026-12-31' or ar.employee_id<>ws.employee_id)=0
+      and (select count(*) from public.overtime_records ot join schedules ws on ws.id=ot.source_work_schedule_id
+        where ot.work_date not between date '2026-11-01' and date '2026-12-31' or ot.employee_id<>ws.employee_id)=0
+      and (select count(*) from public.overtime_records ot join raw_logs rl
+        on rl.id=ot.source_fingerprint_in_log_id or rl.id=ot.source_fingerprint_out_log_id
+        where ot.work_date not between date '2026-11-01' and date '2026-12-31'
+          or not exists(select 1 from wh where wh.id=ot.employee_id))=0
       and (select count(*) from public.payroll_details pd join wh on wh.id=pd.employee_id
         join public.payroll_runs pr on pr.id=pd.payroll_run_id
         join public.payroll_periods pp on pp.id=pr.payroll_period_id
@@ -132,6 +140,16 @@ begin
         union all
         select 'Ada jadwal Warehouse tanpa batch; perlu audit dan pengelompokan terlebih dahulu.'::text
           where (select count(*) from schedules where batch_id is null)>0
+        union all
+        select 'Ada referensi absensi/lembur ke jadwal atau fingerprint di luar scope.'::text
+          where (select count(*) from public.attendance_records ar join schedules ws on ws.id=ar.work_schedule_id
+            where ar.attendance_date not between date '2026-11-01' and date '2026-12-31' or ar.employee_id<>ws.employee_id)>0
+            or (select count(*) from public.overtime_records ot join schedules ws on ws.id=ot.source_work_schedule_id
+              where ot.work_date not between date '2026-11-01' and date '2026-12-31' or ot.employee_id<>ws.employee_id)>0
+            or (select count(*) from public.overtime_records ot join raw_logs rl
+              on rl.id=ot.source_fingerprint_in_log_id or rl.id=ot.source_fingerprint_out_log_id
+              where ot.work_date not between date '2026-11-01' and date '2026-12-31'
+                or not exists(select 1 from wh where wh.id=ot.employee_id))>0
         union all
         select 'Ada payroll snapshot atau bukti pembayaran pada periode payroll yang beririsan.'::text
           where (select count(*) from public.payroll_details pd join wh on wh.id=pd.employee_id
@@ -214,7 +232,7 @@ begin
     join public.departments d on d.id=e.department_id
     where upper(trim(d.name))='WAREHOUSE'
       and ws.work_date between date '2026-11-01' and date '2026-12-31'
-      and ar.attendance_date not between date '2026-11-01' and date '2026-12-31'
+      and (ar.attendance_date not between date '2026-11-01' and date '2026-12-31' or ar.employee_id<>ws.employee_id)
   ) then raise exception 'Reset diblokir: jadwal Warehouse memiliki referensi absensi di luar periode target.'; end if;
 
   if exists(
@@ -224,7 +242,7 @@ begin
     join public.departments d on d.id=e.department_id
     where upper(trim(d.name))='WAREHOUSE'
       and ws.work_date between date '2026-11-01' and date '2026-12-31'
-      and ot.work_date not between date '2026-11-01' and date '2026-12-31'
+      and (ot.work_date not between date '2026-11-01' and date '2026-12-31' or ot.employee_id<>ws.employee_id)
   ) then raise exception 'Reset diblokir: jadwal Warehouse memiliki referensi lembur di luar periode target.'; end if;
 
   if exists(
