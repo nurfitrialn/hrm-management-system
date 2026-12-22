@@ -128,7 +128,8 @@ begin
             join public.payroll_runs pr on pr.id=pd.payroll_run_id
             join public.payroll_periods pp on pp.id=pr.payroll_period_id
             where pp.start_date<=date '2026-12-31' and pp.end_date>=date '2026-11-01'
-              and (pr.status<>'REJECTED' or nullif(btrim(pr.payment_reference),'') is not null
+              and (pr.status<>'REJECTED' or pp.status in('APPROVED','PAID','CLOSED')
+                or nullif(btrim(pr.payment_reference),'') is not null
                 or pr.payment_recorded_at is not null or pr.payment_recorded_by is not null))>0
       ) blockers
     ),
@@ -391,5 +392,11 @@ grant execute on function public.execute_warehouse_operational_reset(text) to au
 
 -- Disable the unbounded legacy RPC installed by migration 082.
 -- The UI no longer calls it; all future reset execution must use the scoped RPC above.
-revoke all on function public.reset_department_overtime(text) from public;
-revoke all on function public.reset_department_overtime(text) from authenticated;
+do $
+begin
+  if to_regprocedure('public.reset_department_overtime(text)') is not null then
+    execute 'revoke all on function public.reset_department_overtime(text) from public';
+    execute 'revoke all on function public.reset_department_overtime(text) from authenticated';
+  end if;
+end;
+$;
