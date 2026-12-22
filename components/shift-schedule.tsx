@@ -243,8 +243,7 @@ export function ShiftSchedule(){
   if(!confirmed)return;
   setScheduleSaving(true);setScheduleError("");setScheduleNotice("");
   try{
-   const db=createClient();const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
-   const {data:batch,error:batchError}=await db.from("work_schedule_batches").insert({batch_code:"WS-"+Date.now()+"-"+Math.random().toString(36).slice(2,6).toUpperCase(),department_id:scheduleDepartment==="ALL"?null:scheduleDepartment,location_label:schedulePlacement==="ALL"?"Semua Lokasi":schedulePlacement,position_id:schedulePosition==="ALL"?null:schedulePosition,start_date:scheduleFrom,end_date:scheduleTo,schedule_pattern:scheduleMode+" / "+nonShift.shift_code,total_employees:visibleEmployees.length,status:"ACTIVE",created_by:user.id}).select("*").single();if(batchError)throw batchError;
+   const db=createClient();
    const payload:any[]=[];
    for(const e of visibleEmployees)for(const date of scheduleDayKeys){
     const existing=getScheduleCell(e.id,date);
@@ -256,9 +255,13 @@ export function ShiftSchedule(){
    }
    const {data:existing,error:existingError}=await db.from("work_schedules").select("employee_id,work_date").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",visibleEmployees.map((e:any)=>e.id));if(existingError)throw existingError;
    const existingSet=new Set((existing||[]).map((x:any)=>x.employee_id+"|"+x.work_date));const fresh=payload.filter(x=>!existingSet.has(x.employee_id+"|"+x.work_date));
-   for(let i=0;i<fresh.length;i+=500){const {error}=await db.from("work_schedules").insert(fresh.slice(i,i+500));if(error)throw error;}
-   const {error:batchUpdateError}=await db.from("work_schedule_batches").update({total_created:fresh.length,total_skipped:payload.length-fresh.length}).eq("id",batch.id);if(batchUpdateError)throw batchUpdateError;
-   setScheduleNotice("Batch "+batch.batch_code+": "+fresh.length+" jadwal "+modeLabel+" dibuat, "+(payload.length-fresh.length)+" dilewati. Hari libur dan libur khusus dipertahankan.");
+   if(fresh.length){
+    const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
+    const {data:batch,error:batchError}=await db.from("work_schedule_batches").insert({batch_code:"WS-"+Date.now()+"-"+Math.random().toString(36).slice(2,6).toUpperCase(),department_id:scheduleDepartment==="ALL"?null:scheduleDepartment,location_label:schedulePlacement==="ALL"?"Semua Lokasi":schedulePlacement,position_id:schedulePosition==="ALL"?null:schedulePosition,start_date:scheduleFrom,end_date:scheduleTo,schedule_pattern:scheduleMode+" / "+nonShift.shift_code,total_employees:visibleEmployees.length,total_created:fresh.length,total_skipped:payload.length-fresh.length,status:"ACTIVE",created_by:user.id}).select("*").single();
+    if(batchError)throw batchError;
+    for(let i=0;i<fresh.length;i+=500){const rows=fresh.slice(i,i+500).map(x=>({...x,batch_id:batch.id}));const {error}=await db.from("work_schedules").insert(rows);if(error)throw error;}
+    setScheduleNotice("Batch "+batch.batch_code+": "+fresh.length+" jadwal "+modeLabel+" dibuat, "+(payload.length-fresh.length)+" dilewati. Hari libur dan libur khusus dipertahankan.");
+   }else setScheduleNotice("0 jadwal baru dibuat; seluruh tanggal pada periode sudah memiliki jadwal.");
    await loadScheduleData();
   }catch(e){setScheduleError(errorText(e));}finally{setScheduleSaving(false);}
  }
