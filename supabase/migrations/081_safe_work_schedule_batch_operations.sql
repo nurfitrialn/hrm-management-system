@@ -375,9 +375,20 @@ begin
     v_schedule_id := new.work_schedule_id;
   elsif tg_table_name = 'overtime_records' then
     v_schedule_id := new.source_work_schedule_id;
+    -- Manual overtime may not carry source_work_schedule_id; still protect
+    -- a cancelled batch by the employee/date pair.
+    if v_schedule_id is null then
+      select ws.id into v_schedule_id
+      from public.work_schedules ws
+      join public.work_schedule_batches b on b.id = ws.batch_id
+      where ws.employee_id = new.employee_id
+        and ws.work_date = new.work_date
+        and b.status = 'CANCELLED'
+      limit 1;
+    end if;
   end if;
 
-  if v_schedule_id is not null then
+  if v_schedule_id is not null
     select b.status into v_batch_status
     from public.work_schedules ws
     join public.work_schedule_batches b on b.id = ws.batch_id
@@ -399,7 +410,7 @@ for each row execute function public.guard_cancelled_batch_schedule_usage();
 
 drop trigger if exists trg_guard_cancelled_batch_overtime on public.overtime_records;
 create trigger trg_guard_cancelled_batch_overtime
-before insert or update of source_work_schedule_id on public.overtime_records
+before insert or update of employee_id, work_date, source_work_schedule_id on public.overtime_records
 for each row execute function public.guard_cancelled_batch_schedule_usage();
 
 revoke all on function public.get_work_schedule_batch_dependencies(uuid) from public;
