@@ -24,8 +24,8 @@ const groups = [
   ]},
   { title: "TIME MANAGEMENT", items: [
     { label: "Shift & Jadwal", href: "/schedules", icon: Clock3 },
-    { label: "Jadwal OFF / DAY OFF", href: "/day-off", icon: CalendarClock },
     { label: "Import Fingerprint", href: "/attendance/import", icon: FileText },
+    { label: "Jadwal OFF / DAY OFF", href: "/day-off", icon: CalendarClock },
     { label: "Sakit", href: "/sickness", icon: HeartPulse },
     { label: "Cuti & Izin", href: "/leave", icon: CalendarDays },
     { label: "Absensi Harian", href: "/attendance", icon: CalendarCheck },
