@@ -1880,7 +1880,7 @@ export function PayrollManagement() {
           <table className="w-full min-w-[900px] text-left text-xs">
             <thead className="sticky top-0 z-10 bg-slate-50 text-slate-500"><tr><th className="p-3">Karyawan</th><th className="p-3">Jenis</th><th className="p-3">Gaji Pokok</th><th className="p-3">Tunjangan Jabatan</th><th className="p-3">Mulai berlaku</th><th className="p-3">Sampai</th><th className="p-3">Status</th><th className="p-3 text-right">Aksi</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {loading?<tr><td colSpan={8} className="p-8 text-center text-slate-500">Memuat data kompensasi...</td></tr>:employees.length===0?<tr><td colSpan={8} className="p-8 text-center text-slate-500">Belum ada karyawan aktif pada Master Data Karyawan.</td></tr>:employees.map(employee=>{
+              {loading?<tr><td colSpan={8} className="p-8 text-center text-slate-500">Memuat data kompensasi...</td></tr>:compensationListEmployees.length===0?<tr><td colSpan={8} className="p-8 text-center text-slate-500">Tidak ada karyawan yang sesuai filter.</td></tr>:compensationListEmployees.map(employee=>{
                 const comp=activeComp.get(employee.id)||null;
                 const roleComponent=components.find(x=>x.code==="TUNJ_JABATAN");
                 const roleAllowanceRows=comp?employeeComponents.filter(x=>x.employee_id===employee.id&&x.salary_component_id===roleComponent?.id&&x.effective_from<=comp.effective_from&&(!x.effective_to||x.effective_to>=comp.effective_from)).sort((a,b)=>b.effective_from.localeCompare(a.effective_from)||a.id.localeCompare(b.id)):[];
