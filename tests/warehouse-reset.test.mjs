@@ -14,7 +14,7 @@ test("target interval is inclusive and excludes dates outside November-December 
   assert.equal(inScope("2027-01-01"),false);
 });
 test("raw import is eligible only when every raw row resolves to Warehouse and target date",()=>{
-  assert.equal(wholeImport([{department:"WAREHOUSE",date:"2026-11-03",employeeResolved:true},{department:"WAREHOUSE",date:"2026-12-02",employeeResolved:true}]),true);
+  assert.equal(wholeImport([{importId:"batch-1",department:"WAREHOUSE",date:"2026-11-03",employeeResolved:true},{importId:"batch-1",department:"WAREHOUSE",date:"2026-12-02",employeeResolved:true}]),true);
   assert.equal(wholeImport([{department:"WAREHOUSE",date:"2026-11-03",employeeResolved:true},{department:"PRODUKSI",date:"2026-11-03",employeeResolved:true}]),false);
   assert.equal(wholeImport([{department:"WAREHOUSE",date:"2026-11-03",employeeResolved:true},{department:null,date:"2026-11-03",employeeResolved:false}]),false);
   assert.equal(wholeImport([{department:"WAREHOUSE",date:"2026-10-31",employeeResolved:true,importId:"batch-1"}]),false);
