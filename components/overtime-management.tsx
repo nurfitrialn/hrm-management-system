@@ -278,21 +278,6 @@ export function OvertimeManagement() {
       setSelected(null);setNotice("Catatan lembur berhasil dihapus.");await load();
     }catch(e){setError(errText(e));}finally{setBusy("");}
   }
-  async function resetWarehouseOvertime(){
-    if(!window.confirm("PERINGATAN: Hapus SELURUH catatan lembur Departemen WAREHOUSE untuk semua karyawan dan semua status (termasuk Dibayar)? Data departemen lain tidak akan dihapus. Tindakan ini tidak dapat dibatalkan."))return;
-    setBusy("RESET_WAREHOUSE");setError("");setNotice("");
-    try{
-      const db=createClient();
-      const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
-      const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(pError)throw pError;
-      if(!profile?.is_active||profile.role!=="SUPER_ADMIN")throw new Error("Reset seluruh lembur Warehouse hanya dapat dilakukan SUPER_ADMIN.");
-      const {data,error}=await db.rpc("reset_department_overtime",{p_department_name:"WAREHOUSE"});
-      if(error)throw error;
-      const deleted=Number((data as any)?.deleted_count||0);
-      setNotice("Reset lembur Warehouse selesai. "+deleted+" catatan dihapus. Data departemen lain tidak diubah.");
-      setFilter("ALL");setDepartmentFilter("WAREHOUSE");await load();
-    }catch(e){setError(errText(e));}finally{setBusy("");}
-  }
   async function markPaid(row: Overtime) {
     setBusy(row.id); setError(""); setNotice("");
     try {
@@ -312,7 +297,7 @@ export function OvertimeManagement() {
   return <div className="space-y-6">
     <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
       <div><p className="text-xs font-semibold tracking-[.18em] text-emerald-700">TIME MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold text-slate-900">Lembur</h1><p className="mt-2 text-sm text-slate-500">Pencatatan lembur berdasarkan formulir manual dan proses persetujuan HRD.</p></div>
-      <div className="flex flex-wrap items-center justify-end gap-2"><button onClick={() => void load()} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600"><RefreshCw size={15}/> Muat Ulang</button><button onClick={() => void resetWarehouseOvertime()} disabled={!!busy} className="inline-flex h-10 items-center gap-2 rounded-xl border border-rose-200 bg-white px-3 text-sm font-semibold text-rose-700 disabled:opacity-50">{busy==="RESET_WAREHOUSE"?"Mereset...":"Reset Lembur Warehouse"}</button><button onClick={() => { setError(""); setNotice(""); setFormOpen(true); }} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white"><Plus size={16}/> Input Lembur Manual</button></div>
+      <div className="flex flex-wrap items-center justify-end gap-2"><button onClick={() => void load()} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600"><RefreshCw size={15}/> Muat Ulang</button><button onClick={() => { setError(""); setNotice(""); setFormOpen(true); }} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white"><Plus size={16}/> Input Lembur Manual</button></div>
     </header>
     <nav aria-label="Tab menu lembur" className="flex w-full items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
       <button type="button" onClick={()=>setActiveTab("records")} className={activeTab==="records"?"flex-1 rounded-lg bg-[#176044] px-4 py-3 text-sm font-semibold text-white":"flex-1 rounded-lg px-4 py-3 text-sm font-medium text-slate-600 hover:bg-slate-50"}>Daftar Lembur</button>
