@@ -437,7 +437,7 @@ begin
     'deleted',jsonb_build_object('overtime_records',v_overtime,'attendance_records',v_attendance,
       'plant1_absence_decisions',v_decisions,'fingerprint_off_day_reviews',v_off_reviews,'attendance_import_corrections',v_corrections,
       'attendance_raw_logs',v_raw,'work_schedules',v_schedules,'schedule_batches_cancelled',v_batches),
-    'retained',jsonb_build_object('work_schedules',true,'schedule_batches',true,
+    'retained',jsonb_build_object('work_schedules',false,'schedule_batch_history',true,'work_schedule_audit_logs',true,
       'attendance_imports_metadata',true,'payroll',true,'employee_master',true,
       'fingerprint_mapping',true,'compensation',true)
   );
