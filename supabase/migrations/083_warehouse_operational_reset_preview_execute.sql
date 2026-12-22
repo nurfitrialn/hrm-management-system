@@ -106,11 +106,11 @@ begin
         join wh on wh.id=pd.employee_id join public.payroll_runs pr on pr.id=pd.payroll_run_id
         join public.payroll_periods pp on pp.id=pr.payroll_period_id
         where pp.start_date<=date '2026-12-31' and pp.end_date>=date '2026-11-01'
-          and (pr.status<>'REJECTED' or pp.status in('APPROVED','PAID','CLOSED')))
+          and (pr.status<>'REJECTED' or pp.status in('APPROVED','PAID','CLOSED'))),
+      'fingerprint_off_day_reviews',(select count(*) from public.fingerprint_off_day_reviews fr
+        join wh on wh.id=fr.employee_id
+        where fr.work_date between date '2026-11-01' and date '2026-12-31')
     ),
-    'fingerprint_off_day_reviews',(select count(*) from public.fingerprint_off_day_reviews fr
-      join wh on wh.id=fr.employee_id
-      where fr.work_date between date '2026-11-01' and date '2026-12-31'),
     'can_execute',(
       (select count(*) from import_stats where target_rows>0 and target_rows<>total_rows)=0
       and (select count(*) from schedule_batch_stats where target_rows<>total_rows)=0
