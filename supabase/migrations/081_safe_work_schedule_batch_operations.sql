@@ -388,7 +388,7 @@ begin
     end if;
   end if;
 
-  if v_schedule_id is not null
+  if v_schedule_id is not null then
     select b.status into v_batch_status
     from public.work_schedules ws
     join public.work_schedule_batches b on b.id = ws.batch_id
