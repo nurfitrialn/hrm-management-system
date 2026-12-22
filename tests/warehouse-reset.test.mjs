@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 const FROM="2026-11-01";
 const TO="2026-12-31";
 const inScope=(date)=>date>=FROM&&date<=TO;
-const wholeImport=(rows)=>rows.length>0&&rows.every(r=>r.department==="WAREHOUSE"&&inScope(r.date)&&r.employeeResolved===true);
+const wholeImport=(rows)=>rows.length>0&&rows.every(r=>r.importId!==null&&r.importId!==undefined&&r.department==="WAREHOUSE"&&inScope(r.date)&&r.employeeResolved===true);
 const wholeBatch=(rows)=>rows.length>0&&rows.every(r=>r.department==="WAREHOUSE"&&inScope(r.date));
 
 test("target interval is inclusive and excludes dates outside November-December 2026",()=>{
@@ -17,7 +17,8 @@ test("raw import is eligible only when every raw row resolves to Warehouse and t
   assert.equal(wholeImport([{department:"WAREHOUSE",date:"2026-11-03",employeeResolved:true},{department:"WAREHOUSE",date:"2026-12-02",employeeResolved:true}]),true);
   assert.equal(wholeImport([{department:"WAREHOUSE",date:"2026-11-03",employeeResolved:true},{department:"PRODUKSI",date:"2026-11-03",employeeResolved:true}]),false);
   assert.equal(wholeImport([{department:"WAREHOUSE",date:"2026-11-03",employeeResolved:true},{department:null,date:"2026-11-03",employeeResolved:false}]),false);
-  assert.equal(wholeImport([{department:"WAREHOUSE",date:"2026-10-31",employeeResolved:true}]),false);
+  assert.equal(wholeImport([{department:"WAREHOUSE",date:"2026-10-31",employeeResolved:true,importId:"batch-1"}]),false);
+  assert.equal(wholeImport([{department:"WAREHOUSE",date:"2026-11-03",employeeResolved:true,importId:null}]),false);
 });
 test("schedule batch is mixed if any schedule belongs to another department or date range",()=>{
   assert.equal(wholeBatch([{department:"WAREHOUSE",date:"2026-11-01"},{department:"WAREHOUSE",date:"2026-12-31"}]),true);
@@ -56,4 +57,10 @@ test("preview cannot execute if any mixed import, unbatched schedule, mixed batc
   assert.equal(canExecute({unbatched:1}),false);
   assert.equal(canExecute({mixedBatch:1}),false);
   assert.equal(canExecute({payroll:1}),false);
+});
+
+test("unbatched raw fingerprint is excluded because it cannot be safely deleted by import batch",()=>{
+  const eligible=(row)=>row.importId!==null&&row.importId!==undefined&&row.department==="WAREHOUSE"&&inScope(row.date)&&row.employeeResolved===true;
+  assert.equal(eligible({importId:"batch-1",department:"WAREHOUSE",date:"2026-11-15",employeeResolved:true}),true);
+  assert.equal(eligible({importId:null,department:"WAREHOUSE",date:"2026-11-15",employeeResolved:true}),false);
 });
