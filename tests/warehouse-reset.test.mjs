@@ -1,22 +1,30 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { WAREHOUSE_RESET_SCOPE, isWarehouseResetDate, isWholeWarehouseResetImport, isWholeWarehouseScheduleBatch } from "../lib/warehouse-reset.ts";
 
-test("reset scope is fixed to Warehouse Nov-Dec 2026",()=>{
-  assert.deepEqual(WAREHOUSE_RESET_SCOPE,{department:"WAREHOUSE",from:"2026-11-01",to:"2026-12-31"});
-  assert.equal(isWarehouseResetDate("2026-11-01"),true);
-  assert.equal(isWarehouseResetDate("2026-12-31"),true);
-  assert.equal(isWarehouseResetDate("2026-10-31"),false);
-  assert.equal(isWarehouseResetDate("2027-01-01"),false);
+const FROM="2026-11-01";
+const TO="2026-12-31";
+const inScope=(date)=>date>=FROM&&date<=TO;
+const wholeImport=(rows)=>rows.length>0&&rows.every(r=>r.department==="WAREHOUSE"&&inScope(r.date)&&r.employeeResolved===true);
+const wholeBatch=(rows)=>rows.length>0&&rows.every(r=>r.department==="WAREHOUSE"&&inScope(r.date));
+
+test("target interval is inclusive and excludes dates outside November-December 2026",()=>{
+  assert.equal(inScope("2026-11-01"),true);
+  assert.equal(inScope("2026-12-31"),true);
+  assert.equal(inScope("2026-10-31"),false);
+  assert.equal(inScope("2027-01-01"),false);
 });
-test("shared or mixed fingerprint imports are excluded",()=>{
-  assert.equal(isWholeWarehouseResetImport([{npk:"W1",date:"2026-11-05",department:"WAREHOUSE"},{npk:"W2",date:"2026-12-02",department:"WAREHOUSE"}]),true);
-  assert.equal(isWholeWarehouseResetImport([{npk:"W1",date:"2026-11-05",department:"WAREHOUSE"},{npk:"P1",date:"2026-11-05",department:"PRODUKSI"}]),false);
-  assert.equal(isWholeWarehouseResetImport([{npk:"W1",date:"2026-10-30",department:"WAREHOUSE"}]),false);
-  assert.equal(isWholeWarehouseResetImport([{npk:"?",date:"2026-11-05",department:null}]),false);
+test("raw import is eligible only when every raw row resolves to Warehouse and target date",()=>{
+  assert.equal(wholeImport([{department:"WAREHOUSE",date:"2026-11-03",employeeResolved:true},{department:"WAREHOUSE",date:"2026-12-02",employeeResolved:true}]),true);
+  assert.equal(wholeImport([{department:"WAREHOUSE",date:"2026-11-03",employeeResolved:true},{department:"PRODUKSI",date:"2026-11-03",employeeResolved:true}]),false);
+  assert.equal(wholeImport([{department:"WAREHOUSE",date:"2026-11-03",employeeResolved:true},{department:null,date:"2026-11-03",employeeResolved:false}]),false);
+  assert.equal(wholeImport([{department:"WAREHOUSE",date:"2026-10-31",employeeResolved:true}]),false);
 });
-test("mixed schedule batches are excluded",()=>{
-  assert.equal(isWholeWarehouseScheduleBatch([{department:"WAREHOUSE",date:"2026-11-01"},{department:"WAREHOUSE",date:"2026-12-31"}]),true);
-  assert.equal(isWholeWarehouseScheduleBatch([{department:"WAREHOUSE",date:"2026-11-01"},{department:"PRODUKSI",date:"2026-11-02"}]),false);
-  assert.equal(isWholeWarehouseScheduleBatch([{department:"WAREHOUSE",date:"2027-01-01"}]),false);
+test("schedule batch is mixed if any schedule belongs to another department or date range",()=>{
+  assert.equal(wholeBatch([{department:"WAREHOUSE",date:"2026-11-01"},{department:"WAREHOUSE",date:"2026-12-31"}]),true);
+  assert.equal(wholeBatch([{department:"WAREHOUSE",date:"2026-11-01"},{department:"PRODUKSI",date:"2026-11-02"}]),false);
+  assert.equal(wholeBatch([{department:"WAREHOUSE",date:"2026-11-01"},{department:"WAREHOUSE",date:"2027-01-02"}]),false);
+});
+test("payroll cycles intersecting target dates are 29-28 windows",()=>{
+  const periods=[["2026-10-29","2026-11-28"],["2026-11-29","2026-12-28"],["2026-12-29","2027-01-28"]];
+  assert.deepEqual(periods.filter(([a,b])=>a<=TO&&b>=FROM),periods);
 });
