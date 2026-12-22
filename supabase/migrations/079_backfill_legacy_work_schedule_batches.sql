@@ -1,8 +1,6 @@
 -- Migration 079: backfill legacy work schedules into batch history.
--- Group legacy rows by their original creation transaction timestamp and owner,
--- department, placement and position. This preserves reliable historical grouping
--- without merging unrelated schedule operations from the same calendar day.
--- Existing work_schedules rows and their schedule values are not modified.
+-- Legacy rows are grouped by their original created_at transaction timestamp,
+-- creator, department, placement and position. No schedule values are changed.
 
 do $$
 begin
@@ -11,6 +9,7 @@ begin
   end if;
 end $$;
 
+-- Deterministic group key makes this migration safe to run more than once.
 with legacy_groups as (
   select
     ws.created_at,
@@ -22,54 +21,22 @@ with legacy_groups as (
     max(ws.work_date) as end_date,
     count(*)::integer as total_created,
     count(distinct ws.employee_id)::integer as total_employees,
-    (
-      substr(md5(concat_ws('|',
-        coalesce(ws.created_by::text, ''),
-        extract(epoch from ws.created_at)::text,
-        coalesce(e.department_id::text, ''),
-        coalesce(e.placement, ''),
-        coalesce(e.position_id::text, '')
-      )), 1, 8) || '-' ||
-      substr(md5(concat_ws('|',
-        coalesce(ws.created_by::text, ''),
-        extract(epoch from ws.created_at)::text,
-        coalesce(e.department_id::text, ''),
-        coalesce(e.placement, ''),
-        coalesce(e.position_id::text, '')
-      )), 9, 4) || '-' ||
-      substr(md5(concat_ws('|',
-        coalesce(ws.created_by::text, ''),
-        extract(epoch from ws.created_at)::text,
-        coalesce(e.department_id::text, ''),
-        coalesce(e.placement, ''),
-        coalesce(e.position_id::text, '')
-      )), 13, 4) || '-' ||
-      substr(md5(concat_ws('|',
-        coalesce(ws.created_by::text, ''),
-        extract(epoch from ws.created_at)::text,
-        coalesce(e.department_id::text, ''),
-        coalesce(e.placement, ''),
-        coalesce(e.position_id::text, '')
-      )), 17, 4) || '-' ||
-      substr(md5(concat_ws('|',
-        coalesce(ws.created_by::text, ''),
-        extract(epoch from ws.created_at)::text,
-        coalesce(e.department_id::text, ''),
-        coalesce(e.placement, ''),
-        coalesce(e.position_id::text, '')
-      )), 21, 12)
-    )::uuid as legacy_batch_id,
-    'LEGACY-' || upper(substr(md5(concat_ws('|',
+    md5(concat_ws('|',
       coalesce(ws.created_by::text, ''),
       extract(epoch from ws.created_at)::text,
       coalesce(e.department_id::text, ''),
       coalesce(e.placement, ''),
       coalesce(e.position_id::text, '')
-    )), 1, 12)) as legacy_batch_code
+    )) as group_hash
   from public.work_schedules ws
   join public.employees e on e.id = ws.employee_id
   where ws.batch_id is null
   group by ws.created_at, ws.created_by, e.department_id, e.placement, e.position_id
+),
+prepared as (
+  select *,
+    (substr(group_hash,1,8)||'-'||substr(group_hash,9,4)||'-'||substr(group_hash,13,4)||'-'||substr(group_hash,17,4)||'-'||substr(group_hash,21,12))::uuid as batch_id
+  from legacy_groups
 )
 insert into public.work_schedule_batches (
   id, batch_code, department_id, location_label, position_id,
@@ -78,24 +45,24 @@ insert into public.work_schedule_batches (
   status, created_by, created_at
 )
 select
-  g.legacy_batch_id,
-  g.legacy_batch_code,
-  g.department_id,
-  coalesce(nullif(trim(g.placement), ''), 'Lokasi tidak tercatat'),
-  g.position_id,
-  g.start_date,
-  g.end_date,
+  p.batch_id,
+  'LEGACY-' || upper(substr(p.group_hash,1,12)),
+  p.department_id,
+  coalesce(nullif(trim(p.placement), ''), 'Lokasi tidak tercatat'),
+  p.position_id,
+  p.start_date,
+  p.end_date,
   'LEGACY / RIWAYAT JADWAL LAMA',
-  g.total_employees,
-  g.total_created,
+  p.total_employees,
+  p.total_created,
   0,
   'ACTIVE',
-  g.created_by,
-  g.created_at
-from legacy_groups g
+  p.created_by,
+  p.created_at
+from prepared p
 on conflict (id) do nothing;
 
--- Attach each legacy schedule to its deterministic historical batch.
+-- Attach every previously unbatched schedule to its historical group.
 with legacy_groups as (
   select
     ws.created_at,
@@ -103,58 +70,32 @@ with legacy_groups as (
     e.department_id,
     e.placement,
     e.position_id,
-    (
-      substr(md5(concat_ws('|',
-        coalesce(ws.created_by::text, ''),
-        extract(epoch from ws.created_at)::text,
-        coalesce(e.department_id::text, ''),
-        coalesce(e.placement, ''),
-        coalesce(e.position_id::text, '')
-      )), 1, 8) || '-' ||
-      substr(md5(concat_ws('|',
-        coalesce(ws.created_by::text, ''),
-        extract(epoch from ws.created_at)::text,
-        coalesce(e.department_id::text, ''),
-        coalesce(e.placement, ''),
-        coalesce(e.position_id::text, '')
-      )), 9, 4) || '-' ||
-      substr(md5(concat_ws('|',
-        coalesce(ws.created_by::text, ''),
-        extract(epoch from ws.created_at)::text,
-        coalesce(e.department_id::text, ''),
-        coalesce(e.placement, ''),
-        coalesce(e.position_id::text, '')
-      )), 13, 4) || '-' ||
-      substr(md5(concat_ws('|',
-        coalesce(ws.created_by::text, ''),
-        extract(epoch from ws.created_at)::text,
-        coalesce(e.department_id::text, ''),
-        coalesce(e.placement, ''),
-        coalesce(e.position_id::text, '')
-      )), 17, 4) || '-' ||
-      substr(md5(concat_ws('|',
-        coalesce(ws.created_by::text, ''),
-        extract(epoch from ws.created_at)::text,
-        coalesce(e.department_id::text, ''),
-        coalesce(e.placement, ''),
-        coalesce(e.position_id::text, '')
-      )), 21, 12)
-    )::uuid as legacy_batch_id
+    md5(concat_ws('|',
+      coalesce(ws.created_by::text, ''),
+      extract(epoch from ws.created_at)::text,
+      coalesce(e.department_id::text, ''),
+      coalesce(e.placement, ''),
+      coalesce(e.position_id::text, '')
+    )) as group_hash
   from public.work_schedules ws
   join public.employees e on e.id = ws.employee_id
   where ws.batch_id is null
   group by ws.created_at, ws.created_by, e.department_id, e.placement, e.position_id
+),
+prepared as (
+  select *,
+    (substr(group_hash,1,8)||'-'||substr(group_hash,9,4)||'-'||substr(group_hash,13,4)||'-'||substr(group_hash,17,4)||'-'||substr(group_hash,21,12))::uuid as batch_id
+  from legacy_groups
 )
 update public.work_schedules ws
-set batch_id = g.legacy_batch_id
-from public.employees e
-join legacy_groups g
-  on g.created_at = ws.created_at
- and g.created_by is not distinct from ws.created_by
- and g.department_id is not distinct from e.department_id
- and g.placement is not distinct from e.placement
- and g.position_id is not distinct from e.position_id
+set batch_id = p.batch_id
+from public.employees e, prepared p
 where e.id = ws.employee_id
+  and p.created_at = ws.created_at
+  and p.created_by is not distinct from ws.created_by
+  and p.department_id is not distinct from e.department_id
+  and p.placement is not distinct from e.placement
+  and p.position_id is not distinct from e.position_id
   and ws.batch_id is null;
 
--- Historical batches are read-only through the existing HRD/SUPER_ADMIN RLS policy.
+-- Existing HRD/SUPER_ADMIN RLS on work_schedule_batches remains in force.
