@@ -21,7 +21,8 @@ test("Saturday NS6 and S1 attendance uses 300 effective minutes without break de
   assert.ok(attendance.includes("const breakMinutes=noSaturdayBreak?0:saturdayS2?50:"));
   assert.ok(attendance.includes("saturdayS2?250:noSaturdayBreak?300:"));
   assert.ok(attendance.includes('const manualSaturdayNoBreak=manualSaturday&&["NS6","S1"].includes(shift?.shift_code||"");'));
-  assert.ok(attendance.includes("manualSaturdayNoBreak?Math.min(300,elapsed):elapsed-breakMinutes"));
+  assert.ok(attendance.includes("const manualEffectiveCap=manualSaturdayNoBreak?300:manualSaturdayS2?250:Number.MAX_SAFE_INTEGER;"));
+  assert.ok(attendance.includes("Math.min(manualEffectiveCap,elapsed-breakMinutes)"));
 });
 
 test("Saturday S2 retains 50-minute break and 250 effective minutes", () => {
@@ -29,7 +30,7 @@ test("Saturday S2 retains 50-minute break and 250 effective minutes", () => {
   assert.ok(attendance.includes("saturdayS2?50:"));
   assert.ok(attendance.includes("saturdayS2?250:"));
   assert.ok(attendance.includes("manualSaturdayS2?50:"));
-  assert.ok(attendance.includes("manualSaturdayS2?250:"));
+  assert.ok(attendance.includes("manualEffectiveCap=manualSaturdayNoBreak?300:manualSaturdayS2?250:"));
 });
 
 test("Saturday shift configuration displays the correct NS6, S1 and S2 rules", () => {
