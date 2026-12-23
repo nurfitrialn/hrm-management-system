@@ -115,11 +115,11 @@ export function ShiftSchedule(){
   if(!cleanupTarget||!cleanupPreview)return;
   const safeRows=Array.isArray(cleanupPreview.safe_preview)?cleanupPreview.safe_preview.filter((x:any)=>x.batch_id===cleanupTarget.id):[];
   const retainedRows=Array.isArray(cleanupPreview.retained_preview)?cleanupPreview.retained_preview.filter((x:any)=>x.batch_id===cleanupTarget.id):[];
-  if(!safeRows.length||retainedRows.length){
-   setCleanupError("Cleanup diblokir. Batch ini masih memiliki jadwal yang harus dipertahankan atau tidak memiliki referensi yang aman dilepaskan. Periksa detail dan dependensinya.");
+  if(!safeRows.length){
+   setCleanupError("Tidak ada referensi jadwal yang aman untuk dibersihkan pada batch ini. Jadwal yang masih memiliki dependensi tetap dipertahankan.");
    return;
   }
-  if(!window.confirm("Lepaskan referensi batch CANCELLED "+cleanupTarget.batch_code+" pada "+safeRows.length+" jadwal yang telah lolos preview? Baris work_schedules, fingerprint mentah, absensi, lembur, dan payroll tidak akan dihapus."))return;
+  if(!window.confirm("Lepaskan referensi batch CANCELLED "+cleanupTarget.batch_code+" pada "+safeRows.length+" jadwal yang lolos validasi? "+retainedRows.length+" jadwal dengan dependensi akan tetap dipertahankan. Baris jadwal, fingerprint mentah, absensi, lembur, dan payroll tidak akan dihapus."))return;
   setCleanupLoading(true);setCleanupError("");
   try{
    const db=createClient();
@@ -127,6 +127,9 @@ export function ShiftSchedule(){
    if(error)throw error;
    if(!(data as any)?.success)throw new Error("Cleanup tidak dapat dikonfirmasi oleh database.");
    setCleanupResult(data);
+   const {data:refreshed,error:refreshError}=await db.rpc("preview_cancelled_schedule_cleanup");
+   if(refreshError)throw refreshError;
+   setCleanupPreview(refreshed);
    await loadScheduleBatches();
    setNotice("Cleanup batch "+cleanupTarget.batch_code+" selesai. "+Number((data as any).detached_batch_links||0)+" referensi batch dilepaskan; "+Number((data as any).retained_with_dependencies||0)+" jadwal dipertahankan.");
   }catch(e){setCleanupError(errorText(e));}
