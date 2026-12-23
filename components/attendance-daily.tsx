@@ -66,6 +66,15 @@ export function AttendanceDaily(){
   const [decisionRows,setDecisionRows]=useState<Array<{employee_id:string;work_date:string;decision:PlantDecision;note:string|null}>>([]);
   const [decisionChoice,setDecisionChoice]=useState<PlantDecision>("PENDING_HRD");
   const [decisionNote,setDecisionNote]=useState("");
+  const [lateExemptions,setLateExemptions]=useState<Array<any>>([]);
+  const [exemptionModal,setExemptionModal]=useState<Attendance|null>(null);
+  const [exemptionReason,setExemptionReason]=useState("FLAT_TIRE");
+  const [exemptionDetail,setExemptionDetail]=useState("");
+  const [exemptionDecisionNote,setExemptionDecisionNote]=useState("");
+  const [decisionTarget,setDecisionTarget]=useState<{id:string;decision:"APPROVED"|"REJECTED"}|null>(null);
+  const [lateFilter,setLateFilter]=useState("ALL");
+  const [lateSearch,setLateSearch]=useState("");
+
 
   async function load(){
     setLoading(true);setError("");setNotice("");
@@ -91,6 +100,13 @@ export function AttendanceDaily(){
       const {data:decisions,error:decisionError}=await supabase.from("plant1_absence_decisions").select("employee_id,work_date,decision,note").gte("work_date",dateFrom).lte("work_date",dateTo);
       if(decisionError)throw decisionError;
       setDecisionRows((decisions||[]) as any[]);
+      const {data:exemptions,error:exemptionError}=await supabase
+        .from("attendance_late_exemptions")
+        .select("id,attendance_record_id,employee_id,reason_code,reason_detail,status,submitted_by,submitted_at,decided_by,decided_at,decision_note");
+      if(exemptionError && exemptionError.code!=="42P01")throw exemptionError;
+      const rangeExemptions=(exemptions||[]).filter((x:any)=>{const record=(attendanceResult.data||[]).find((r:any)=>r.id===x.attendance_record_id);return record&&record.attendance_date>=dateFrom&&record.attendance_date<=dateTo;});
+      setLateExemptions(rangeExemptions as any[]);
+
       setEmployees((employeeResult.data||[]) as Employee[]);
       setDepartments(deptResult.data||[]);
       setPositions(posResult.data||[]);
@@ -124,6 +140,46 @@ export function AttendanceDaily(){
   const verified=visibleRows.filter(r=>r.verification_status==="VERIFIED"||r.verification_status==="LOCKED").length;
   const lateRows=useMemo(()=>visibleRows.filter(r=>r.late_minutes>0||r.status==="LATE").sort((a,b)=>b.late_minutes-a.late_minutes),[visibleRows]);
   const totalLateMinutes=lateRows.reduce((sum,r)=>sum+Math.max(0,r.late_minutes||0),0);
+  const exemptionsByAttendance=useMemo(()=>new Map(lateExemptions.map(x=>[x.attendance_record_id,x])),[lateExemptions]);
+  const selectedLateRows=useMemo(()=>lateRows.filter(r=>{
+    const e=employeeMap.get(r.employee_id);const q=lateSearch.trim().toLowerCase();
+    const item=exemptionsByAttendance.get(r.id);
+    const matchesSearch=!q||[e?.npk||"",e?.full_name||"",deptMap.get(e?.department_id||"")||"",posMap.get(e?.position_id||"")||""].some(v=>v.toLowerCase().includes(q));
+    const matchesStatus=lateFilter==="ALL"||(lateFilter==="NOT_SUBMITTED"?!item:item?.status===lateFilter);
+    return matchesSearch&&matchesStatus;
+  }),[lateRows,employeeMap,deptMap,posMap,lateSearch,lateFilter,exemptionsByAttendance]);
+  async function submitLateExemption(){
+    if(!exemptionModal)return;
+    setSaving(true);setError("");setNotice("");
+    try{
+      const db=createClient();
+      const {error:rpcError}=await db.rpc("submit_attendance_late_exemption",{
+        p_attendance_record_id:exemptionModal.id,
+        p_reason_code:exemptionReason,
+        p_reason_detail:exemptionDetail.trim()||null
+      });
+      if(rpcError)throw rpcError;
+      setExemptionModal(null);setExemptionDetail("");
+      setNotice("Pengajuan dispensasi berhasil dikirim dan menunggu keputusan HRD.");
+      await load();
+    }catch(e){setError(messageOf(e));}
+    finally{setSaving(false);}
+  }
+  async function decideLateExemption(id:string,decision:"APPROVED"|"REJECTED",note:string){
+    if(note.trim().length<3){setError("Catatan keputusan HRD minimal 3 karakter.");return;}
+    setSaving(true);setError("");setNotice("");
+    try{
+      const db=createClient();
+      const {error:rpcError}=await db.rpc("decide_attendance_late_exemption",{
+        p_exemption_id:id,p_decision:decision,p_decision_note:note.trim()
+      });
+      if(rpcError)throw rpcError;
+      setNotice("Keputusan dispensasi berhasil disimpan.");
+      await load();
+    }catch(e){setError(messageOf(e));}
+    finally{setSaving(false);}
+  }
+
   const plantDecisionMap=useMemo(()=>new Map(decisionRows.map(x=>[x.employee_id+"|"+x.work_date,x])),[decisionRows]);
   const plantOneEmployees=employees.filter(e=>String(e.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1"));
   const getPlacement=(e:Employee|undefined)=>String(e?.placement||"").trim();
@@ -698,22 +754,31 @@ export function AttendanceDaily(){
           <button type="button" onClick={()=>setDataSection("late")} className={dataSection==="late"?"rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white":"rounded-lg px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-amber-50"}>5. Keterlambatan ({lateRows.length})</button>
     </nav>
     {dataSection==="late"&&<section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div><h2 className="font-semibold text-slate-900">Manajemen Keterlambatan</h2><p className="mt-1 text-xs text-slate-500">Daftar keterlambatan aktual berdasarkan hasil absensi dan jadwal kerja. Toleransi hanya mengklasifikasikan keterlambatan dan tidak mengubah data absensi maupun payroll.</p></div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div><h2 className="font-semibold text-slate-900">Manajemen Keterlambatan & Dispensasi</h2><p className="mt-1 text-xs text-slate-500">Keterlambatan aktual tetap tercatat. Persetujuan dispensasi mencatat pembebasan potensi potongan sesuai kebijakan perusahaan; tidak mengubah fingerprint.</p></div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Total Keterlambatan" value={lateRows.length} detail="Rekaman terlambat" icon={<Clock3 size={17}/>}/>
         <Stat label="Total Menit Terlambat" value={totalLateMinutes} detail={minutesLabel(totalLateMinutes)} icon={<AlertCircle size={17}/>}/>
-        <Stat label="Menunggu Verifikasi Absensi" value={lateRows.filter(r=>r.verification_status==="UNVERIFIED").length} detail="Mengikuti status verifikasi absensi" icon={<Clock3 size={17}/>}/>
+        <Stat label="Menunggu Persetujuan" value={lateExemptions.filter(x=>x.status==="PENDING").length} detail="Pengajuan dispensasi" icon={<Clock3 size={17}/>}/>
+        <Stat label="Dispensasi Disetujui" value={lateExemptions.filter(x=>x.status==="APPROVED").length} detail="Keputusan HRD" icon={<CheckCircle2 size={17}/>}/>
+      </div>
+      <div className="flex flex-col gap-2 md:flex-row">
+        <input value={lateSearch} onChange={e=>setLateSearch(e.target.value)} placeholder="Cari NPK atau nama karyawan..." className="h-10 flex-1 rounded-xl border border-slate-200 px-3 text-sm"/>
+        <select value={lateFilter} onChange={e=>setLateFilter(e.target.value)} className="h-10 rounded-xl border border-slate-200 px-3 text-sm">
+          <option value="ALL">Semua status dispensasi</option><option value="NOT_SUBMITTED">Belum diajukan</option><option value="PENDING">Menunggu persetujuan</option><option value="APPROVED">Disetujui</option><option value="REJECTED">Ditolak</option>
+        </select>
       </div>
       <div className="rounded-xl border border-amber-100 bg-amber-50 p-3 text-sm text-amber-900">
-        <strong>Catatan konfigurasi:</strong> angka toleransi perusahaan belum dikonfigurasi. Untuk sementara sistem menampilkan menit terlambat aktual tanpa menetapkan status Dalam Toleransi atau Melebihi Toleransi secara otomatis.
+        Ambang potensi potongan: pukul 09.00. Angka potongan 1 jam belum dihubungkan otomatis ke payroll karena audit kode tidak menemukan formula potongan terlambat yang resmi. Persetujuan dispensasi dicatat, tetapi nominal payroll tidak berubah otomatis oleh PR ini.
       </div>
       <div className="overflow-x-auto">
-        {lateRows.length===0?<div className="px-4 py-12 text-center text-sm text-slate-500">Tidak ada keterlambatan pada periode dan lokasi ini.</div>:<table className="w-full min-w-[1100px] text-left text-sm">
-          <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-3 py-3">Tanggal</th><th className="px-3 py-3">NPK</th><th className="px-3 py-3">Nama Karyawan</th><th className="px-3 py-3">Departemen</th><th className="px-3 py-3">Jabatan</th><th className="px-3 py-3">Jam Masuk Aktual</th><th className="px-3 py-3">Menit Terlambat</th><th className="px-3 py-3">Verifikasi Absensi</th></tr></thead>
-          <tbody className="divide-y divide-slate-100">{lateRows.map(r=>{const e=employeeMap.get(r.employee_id);return <tr key={r.id}><td className="px-3 py-3 whitespace-nowrap">{r.attendance_date}</td><td className="px-3 py-3">{e?.npk||"—"}</td><td className="px-3 py-3 font-medium">{e?.full_name||"—"}</td><td className="px-3 py-3">{deptMap.get(e?.department_id||"")||"—"}</td><td className="px-3 py-3">{posMap.get(e?.position_id||"")||"—"}</td><td className="px-3 py-3 whitespace-nowrap">{r.check_in?new Date(r.check_in).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}):"—"}</td><td className="px-3 py-3 font-semibold text-amber-700">{minutesLabel(r.late_minutes)}</td><td className="px-3 py-3">{verificationLabels[r.verification_status]}</td></tr>})}</tbody>
+        {selectedLateRows.length===0?<div className="px-4 py-12 text-center text-sm text-slate-500">Tidak ada keterlambatan sesuai filter.</div>:<table className="w-full min-w-[1250px] text-left text-sm">
+          <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-3 py-3">Tanggal</th><th className="px-3 py-3">NPK</th><th className="px-3 py-3">Nama</th><th className="px-3 py-3">Departemen</th><th className="px-3 py-3">Jabatan</th><th className="px-3 py-3">Jam Masuk</th><th className="px-3 py-3">Menit Terlambat</th><th className="px-3 py-3">Verifikasi Absensi</th><th className="px-3 py-3">Status Dispensasi</th><th className="px-3 py-3">Aksi</th></tr></thead>
+          <tbody className="divide-y divide-slate-100">{selectedLateRows.map(r=>{const e=employeeMap.get(r.employee_id);const x=exemptionsByAttendance.get(r.id);return <tr key={r.id}><td className="px-3 py-3 whitespace-nowrap">{r.attendance_date}</td><td className="px-3 py-3">{e?.npk||"—"}</td><td className="px-3 py-3 font-medium">{e?.full_name||"—"}</td><td className="px-3 py-3">{deptMap.get(e?.department_id||"")||"—"}</td><td className="px-3 py-3">{posMap.get(e?.position_id||"")||"—"}</td><td className="px-3 py-3 whitespace-nowrap">{r.check_in?new Date(r.check_in).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}):"—"}</td><td className="px-3 py-3 font-semibold text-amber-700">{minutesLabel(r.late_minutes)}</td><td className="px-3 py-3">{verificationLabels[r.verification_status]}</td><td className="px-3 py-3">{x?.status==="PENDING"?"Menunggu":x?.status==="APPROVED"?"Disetujui":x?.status==="REJECTED"?"Ditolak":"Belum diajukan"}</td><td className="px-3 py-3"><div className="flex gap-1">{!x&&r.verification_status!=="UNVERIFIED"&&r.verification_status!=="LOCKED"&&<button type="button" onClick={()=>{setExemptionModal(r);setExemptionReason("FLAT_TIRE");setExemptionDetail("");}} className="rounded-lg border border-amber-200 px-2 py-1 text-xs text-amber-800">Ajukan</button>}{x?.status==="PENDING"&&<><button type="button" disabled={saving} onClick={()=>{setExemptionDecisionNote("");setDecisionTarget({id:x.id,decision:"APPROVED"});}} className="rounded-lg border border-emerald-200 px-2 py-1 text-xs text-emerald-700">Setujui</button><button type="button" disabled={saving} onClick={()=>{setExemptionDecisionNote("");setDecisionTarget({id:x.id,decision:"REJECTED"});}} className="rounded-lg border border-rose-200 px-2 py-1 text-xs text-rose-700">Tolak</button></>}</div></td></tr>})}</tbody>
         </table>}
       </div>
     </section>}
+    {decisionTarget&&<div className="fixed inset-0 z-[81] grid place-items-center bg-slate-950/50 p-3"><div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl"><h2 className="text-lg font-semibold">{decisionTarget.decision==="APPROVED"?"Setujui Dispensasi":"Tolak Dispensasi"}</h2><p className="mt-2 text-sm text-slate-600">Catatan keputusan HRD wajib diisi dan tersimpan dalam audit trail. Persetujuan dicatat sebagai dasar pembebasan sesuai kebijakan yang terintegrasi.</p><textarea value={exemptionDecisionNote} onChange={e=>setExemptionDecisionNote(e.target.value)} rows={3} className="mt-3 w-full rounded-lg border border-slate-200 p-3" placeholder="Catatan keputusan HRD..."/><div className="mt-4 flex justify-end gap-2"><button type="button" onClick={()=>setDecisionTarget(null)} className="rounded-lg border px-4 py-2 text-sm">Batal</button><button type="button" disabled={saving||exemptionDecisionNote.trim().length<3} onClick={async()=>{await decideLateExemption(decisionTarget.id,decisionTarget.decision,exemptionDecisionNote);if(!error)setDecisionTarget(null);}} className="rounded-lg bg-[#176044] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving?"Menyimpan...":"Simpan Keputusan"}</button></div></div></div>}
+    {exemptionModal&&<div className="fixed inset-0 z-[80] grid place-items-center bg-slate-950/50 p-3"><div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl"><div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Pengajuan Dispensasi Keterlambatan</h2><button type="button" onClick={()=>setExemptionModal(null)} className="text-sm text-slate-500">Tutup</button></div><p className="mt-2 text-sm text-slate-600">{employeeMap.get(exemptionModal.employee_id)?.npk} · {employeeMap.get(exemptionModal.employee_id)?.full_name} · {exemptionModal.attendance_date} · terlambat {minutesLabel(exemptionModal.late_minutes)}</p><label className="mt-4 block text-sm font-medium">Alasan keterlambatan<select value={exemptionReason} onChange={e=>setExemptionReason(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3"><option value="FLAT_TIRE">Ban kendaraan bocor</option><option value="VEHICLE_BREAKDOWN">Kendaraan rusak</option><option value="ROAD_EMERGENCY">Kecelakaan / darurat perjalanan</option><option value="TRANSPORT_DISRUPTION">Gangguan transportasi</option><option value="FAMILY_EMERGENCY">Keadaan darurat keluarga</option><option value="OTHER">Lainnya</option></select></label><label className="mt-3 block text-sm font-medium">Keterangan tambahan {exemptionReason==="OTHER"?"(wajib)":"(opsional)"}<textarea value={exemptionDetail} onChange={e=>setExemptionDetail(e.target.value)} rows={3} className="mt-1 w-full rounded-lg border border-slate-200 p-3" placeholder="Jelaskan kondisi yang dialami..."/></label><div className="mt-4 flex justify-end gap-2"><button type="button" onClick={()=>setExemptionModal(null)} className="rounded-lg border px-4 py-2 text-sm">Batal</button><button type="button" disabled={saving||(exemptionReason==="OTHER"&&!exemptionDetail.trim())} onClick={()=>void submitLateExemption()} className="rounded-lg bg-[#176044] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving?"Mengirim...":"Kirim Pengajuan"}</button></div></div></div>}
 
     {dataSection==="review"&&<section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Pemeriksaan Absensi {locationTab==="PLANT1"?"Plant 1":"Plant 2"}</h2><p className="mt-1 text-xs text-slate-500">Daftar absensi yang menunggu pemeriksaan HRD. Hanya catatan UNVERIFIED yang dapat diverifikasi.</p></div>
