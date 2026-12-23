@@ -234,12 +234,24 @@ begin
   select * into v_period from public.payroll_periods
     where id=new.payroll_period_id;
   if not found then return new; end if;
-  if exists (
-    select 1 from public.attendance_late_exemptions x
-    where x.payroll_period_id = new.payroll_period_id
-      and x.status = 'PENDING'
+  if new.run_type = 'NORMAL' and exists (
+    select 1
+    from public.attendance_records ar
+    join public.payroll_periods p on p.id = new.payroll_period_id
+    where ar.attendance_date between p.start_date and p.end_date
+      and ar.late_minutes > 0
+      and ar.status in ('LATE','PRESENT')
+      and ar.check_in is not null
+      and (ar.check_in at time zone 'Asia/Jakarta')::time >= time '09:00'
+      and (
+        ar.verification_status <> 'VERIFIED'
+        or not exists (
+          select 1 from public.attendance_late_exemptions x
+          where x.attendance_record_id = ar.id and x.status = 'APPROVED'
+        )
+      )
   ) then
-    raise exception 'Payroll ditahan: masih ada pengajuan dispensasi keterlambatan yang menunggu keputusan HRD.';
+    raise exception 'Payroll ditahan: terdapat keterlambatan mulai pukul 09.00 yang belum diverifikasi atau belum memperoleh dispensasi disetujui. Formula nominal potongan 1 jam belum tersedia; selesaikan kebijakan payroll sebelum proses.';
   end if;
   return new;
 end;
