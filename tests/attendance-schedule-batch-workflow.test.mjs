@@ -35,8 +35,8 @@ test("empty schedule generation does not create or cancel an empty operational b
 });
 
 test("atomic database function validates all candidates before any mutation", () => {
-  const validationStart = migration.indexOf("-- Validate every row");
-  const validationEnd = migration.indexOf("-- Validation completed");
+  const validationStart = migration.indexOf("-- validate every row");
+  const validationEnd = migration.indexOf("-- validation completed");
   const insertStart = migration.indexOf("insert into public.attendance_records");
   assert.ok(validationStart >= 0 && validationEnd > validationStart && insertStart > validationEnd);
   assert.match(migration, /for update/);
