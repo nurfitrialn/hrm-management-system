@@ -59,14 +59,14 @@ test("per-batch preview accepts an optional batch id and scopes all aggregates",
 });
 
 test("cleanup may detach dependency-free rows while retaining dependent rows in the same batch", () => {
-  assert.match(migration, /if v_attendance=0 and v_overtime=0 and v_payroll=0 and v_fingerprint=0 then/);
-  assert.match(migration, /'RETAINED_WITH_DEPENDENCIES'/);
+  assert.ok(migration.includes("if v_attendance=0 and v_overtime=0 and v_payroll=0 and v_fingerprint=0 then"));
+  assert.ok(migration.includes("'retained_with_dependencies'"));
   assert.doesNotMatch(migration, /if v_retained>0 then\s+raise exception/);
 });
 
 test("cleanup remains soft-detach only and records per-row audit data", () => {
-  assert.match(migration, /set batch_id=null/);
-  assert.match(migration, /'BATCH_LINK_DETACHED'/);
-  assert.match(migration, /'RETAINED_WITH_DEPENDENCIES'/);
+  assert.ok(migration.includes("set batch_id=null"));
+  assert.ok(migration.includes("'batch_link_detached'"));
+  assert.ok(migration.includes("'retained_with_dependencies'"));
   assert.doesNotMatch(migration, /delete from public\.work_schedules/);
 });
