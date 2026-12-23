@@ -98,6 +98,7 @@ declare
   v_retained integer:=0;
   v_attendance integer;
   v_overtime integer;
+  v_fingerprint integer;
   v_payroll integer;
 begin
   if v_actor is null or not public.is_hr_admin() then
