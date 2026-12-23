@@ -251,8 +251,10 @@ export function AttendanceDaily(){
       const elapsed=Math.max(0,Math.floor((end.getTime()-start.getTime())/60000));
       const manualSaturday=new Date(manualDate+"T00:00:00").getDay()===6;
       const manualSaturdayNoBreak=manualSaturday&&["NS6","S1"].includes(shift?.shift_code||"");
-      const breakMinutes=isPlantOne?60:(manualSaturdayNoBreak?0:Number(shift?.break_minutes??50));
-      const effective=Math.max(0,manualSaturdayNoBreak?Math.min(300,elapsed):elapsed-breakMinutes);
+      const manualSaturdayS2=manualSaturday&&shift?.shift_code==="S2";
+      const breakMinutes=isPlantOne?60:(manualSaturdayNoBreak?0:manualSaturdayS2?50:Number(shift?.break_minutes??50));
+      const manualEffectiveCap=manualSaturdayNoBreak?300:manualSaturdayS2?250:Number.MAX_SAFE_INTEGER;
+      const effective=Math.max(0,Math.min(manualEffectiveCap,elapsed-breakMinutes));
       const scheduledStart=String(shift?.start_time||"08:00").slice(0,5);
       const standardStart=isPlantOne?"08:00":scheduledStart;
       const late=Math.max(0,Math.floor((start.getTime()-new Date(manualDate+"T"+standardStart+":00").getTime())/60000));
