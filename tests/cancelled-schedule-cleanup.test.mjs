@@ -48,3 +48,25 @@ test("cleanup requires HRD/SUPER_ADMIN authorization for preview and execute", (
   assert.equal((migration.match(/not public\.is_hr_admin\(\)/g)||[]).length,2);
   assert.match(migration, /revoke all on function public\.execute_cancelled_schedule_cleanup/);
 });
+
+test("per-batch preview accepts an optional batch id and scopes all aggregates", () => {
+  assert.ok(migration.includes("preview_cancelled_schedule_cleanup(p_batch_id uuid)"));
+  assert.ok(migration.includes("ws.batch_id=p_batch_id"));
+  assert.ok(migration.includes("'scope_batch_id',p_batch_id"));
+  assert.ok(migration.includes("safe_counts as"));
+  assert.ok(migration.includes("retained_counts as"));
+  assert.ok(migration.includes("execute_cancelled_schedule_cleanup(p_batch_ids uuid[]"));
+});
+
+test("cleanup may detach dependency-free rows while retaining dependent rows in the same batch", () => {
+  assert.ok(migration.includes("if v_attendance=0 and v_overtime=0 and v_payroll=0 and v_fingerprint=0 then"));
+  assert.ok(migration.includes("'retained_with_dependencies'"));
+  assert.doesNotMatch(migration, /if v_retained>0 then\s+raise exception/);
+});
+
+test("cleanup remains soft-detach only and records per-row audit data", () => {
+  assert.ok(migration.includes("set batch_id=null"));
+  assert.ok(migration.includes("'batch_link_detached'"));
+  assert.ok(migration.includes("'retained_with_dependencies'"));
+  assert.doesNotMatch(migration, /delete from public\.work_schedules/);
+});
