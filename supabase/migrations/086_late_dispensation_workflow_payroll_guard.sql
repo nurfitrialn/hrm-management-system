@@ -266,3 +266,37 @@ revoke all on function public.submit_attendance_late_exemption(uuid,text,text) f
 revoke all on function public.decide_attendance_late_exemption(uuid,text,text) from public;
 grant execute on function public.submit_attendance_late_exemption(uuid,text,text) to authenticated;
 grant execute on function public.decide_attendance_late_exemption(uuid,text,text) to authenticated;
+
+-- Preserve the verified attendance facts after a dispensation request exists.
+-- Corrections must use a separately audited correction workflow.
+create or replace function public.protect_attendance_with_late_exemption()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if exists (
+    select 1 from public.attendance_late_exemptions x
+    where x.attendance_record_id = old.id
+  ) and (
+    new.employee_id is distinct from old.employee_id
+    or new.work_schedule_id is distinct from old.work_schedule_id
+    or new.attendance_date is distinct from old.attendance_date
+    or new.check_in is distinct from old.check_in
+    or new.check_out is distinct from old.check_out
+    or new.late_minutes is distinct from old.late_minutes
+    or new.effective_work_minutes is distinct from old.effective_work_minutes
+    or new.status is distinct from old.status
+    or new.verification_status is distinct from old.verification_status
+  ) then
+    raise exception 'Data absensi telah menjadi sumber pengajuan/keputusan dispensasi dan tidak dapat diubah langsung. Gunakan prosedur koreksi absensi yang diaudit.';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_protect_attendance_with_late_exemption on public.attendance_records;
+create trigger trg_protect_attendance_with_late_exemption
+before update on public.attendance_records
+for each row execute function public.protect_attendance_with_late_exemption();
