@@ -54,7 +54,11 @@ export function AttendanceDaily(){
   const [verificationFilter,setVerificationFilter]=useState("ALL");
   const [attendanceTab,setAttendanceTab]=useState<"all"|"single">("all");
   const [dataSection,setDataSection]=useState<"review"|"draft"|"complete"|"single"|"late">("draft");
-  const [locationTab,setLocationTab]=useState<"PLANT1"|"PLANT2">("PLANT1");
+  const [cleanupPreview,setCleanupPreview]=useState<any|null>(null);
+  const [cleanupAudit,setCleanupAudit]=useState<any[]>([]);
+  const [cleanupBusy,setCleanupBusy]=useState(false);
+  const [cleanupConfirm,setCleanupConfirm]=useState(false);
+const [locationTab,setLocationTab]=useState<"PLANT1"|"PLANT2">("PLANT1");
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
   const [selectedIds,setSelectedIds]=useState<string[]>([]);
