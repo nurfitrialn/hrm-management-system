@@ -16,7 +16,7 @@ test("cleanup provides a read-only preview with batch, schedule and dependency c
 });
 
 test("cleanup detaches only dependency-free schedule batch links", () => {
-  assert.match(migration, /attendance_count=0 and v_overtime=0 and v_payroll=0 and v_fingerprint=0/);
+  assert.match(migration, /v_attendance=0 and v_overtime=0 and v_payroll=0 and v_fingerprint=0/);
   assert.match(migration, /set batch_id=null/);
   assert.doesNotMatch(migration, /delete from public\.work_schedules/);
   assert.doesNotMatch(migration, /delete from public\.work_schedule_batches/);
