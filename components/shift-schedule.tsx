@@ -105,7 +105,7 @@ export function ShiftSchedule(){
   setCleanupTarget(batch);setCleanupPreview(null);setCleanupResult(null);setCleanupError("");setCleanupLoading(true);
   try{
    const db=createClient();
-   const {data,error}=await db.rpc("preview_cancelled_schedule_cleanup");
+   const {data,error}=await db.rpc("preview_cancelled_schedule_cleanup",{p_batch_id:batch.id});
    if(error)throw error;
    setCleanupPreview(data);
   }catch(e){setCleanupError(errorText(e));}
