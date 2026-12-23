@@ -352,7 +352,7 @@ export function AttendanceDaily(){
       const mappings=(mappingData||[]) as Array<{source_device:string;device_user_id:string;employee_id:string;effective_from:string;effective_to:string|null;is_active:boolean}>;
       const [{data:scheduleData,error:scheduleError},{data:sicknessData,error:sicknessError}]=await Promise.all([
         db.from("work_schedules")
-          .select("id,employee_id,shift_id,work_date,schedule_status,shifts:shifts(id,shift_code,shift_name,start_time,end_time,break_minutes,is_overnight)")
+          .select("id,employee_id,shift_id,work_date,schedule_status,batch_id,work_schedule_batches:work_schedule_batches(id,status,batch_code),shifts:shifts(id,shift_code,shift_name,start_time,end_time,break_minutes,is_overnight)")
           .gte("work_date",dateFrom).lte("work_date",dateTo),
         db.from("sickness_records")
           .select("employee_id,sick_date,sick_category,is_approved")
@@ -427,7 +427,10 @@ export function AttendanceDaily(){
           const emp=empMap.get(employeeId);
           if(!emp)continue;
           const placement=String(emp.placement||"").trim().toLowerCase().replace(/\s+/g," ");
-          if(!placement.includes("plant 2"))continue;
+          const isPlantOne=placement.includes("plant 1");
+          const isPlantTwo=placement.includes("plant 2");
+          const expectedPlacement=locationTab==="PLANT1"?isPlantOne:isPlantTwo;
+          if(!expectedPlacement)continue;
           if(draftDepartmentFilter!=="ALL"&&emp.department_id!==draftDepartmentFilter)continue;
           if(draftPositionFilter!=="ALL"&&emp.position_id!==draftPositionFilter)continue;
           const approvedSickness=sicknessMap.get(employeeId+"|"+workDate);
@@ -438,6 +441,11 @@ export function AttendanceDaily(){
           const rule=emp.rule;
           if(!rule){issues.push(emp.full_name+" ("+workDate+"): jabatan belum dipilih atau aturan kerja belum disetel.");continue;}
           const scheduled=scheduleMap.get(employeeId+"|"+workDate);
+          const linkedBatch=Array.isArray(scheduled?.work_schedule_batches)?scheduled.work_schedule_batches[0]:scheduled?.work_schedule_batches;
+          if(scheduled?.batch_id&&linkedBatch?.status==="CANCELLED"){
+            issues.push(emp.full_name+" ("+workDate+"): jadwal berasal dari batch "+(linkedBatch.batch_code||scheduled.batch_id)+" yang berstatus CANCELLED; kandidat tidak disimpan. HRD perlu merevisi/membentuk jadwal aktif terlebih dahulu.");
+            continue;
+          }
           const isRestDayWork=scheduled?.schedule_status==="DAY_OFF"||scheduled?.schedule_status==="HOLIDAY";
           if(!scheduled){
             issues.push(emp.full_name+" ("+workDate+"): jadwal kerja belum ditetapkan; draft ditahan agar absensi tidak terhubung ke jadwal yang salah.");
@@ -582,44 +590,39 @@ export function AttendanceDaily(){
       setMappingAlertIssues(Array.from(mappingIssues));
       setDraftLogs(preview);
       setDraftRange({from:dateFrom,to:dateTo});
-      setGenerationSummary("Draft "+preview.length+" karyawan-hari disiapkan untuk "+dateFrom+" s.d. "+dateTo+". "+empMap.size+" karyawan Plant 2 terpilih sesuai filter departemen/jabatan. "+preview.filter(p=>p.review).length+" perlu pemeriksaan HRD; "+issues.length+" catatan scan perlu ditinjau.");
+      setGenerationSummary("Draft "+preview.length+" karyawan-hari disiapkan untuk "+dateFrom+" s.d. "+dateTo+". "+preview.length+" kandidat di penempatan "+(locationTab==="PLANT1"?"Plant 1":"Plant 2")+" yang dipilih; "+preview.filter(p=>p.review).length+" perlu pemeriksaan HRD; "+issues.length+" catatan scan perlu ditinjau.");
       if(issues.length)setError(issues.slice(0,10).join(" | "));
     }catch(e){setError(messageOf(e));}
     finally{setGenerating(false);}
   }
   async function saveAttendanceDraft(){
     if(!draftLogs.length||!draftRange)return;
-    setSaving(true);setError("");
+    setSaving(true);setError("");setNotice("");
     try{
       const db=createClient();
-      const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
-      const {data:existing,error:existingError}=await db.from("attendance_records")
-        .select("id,employee_id,attendance_date,work_schedule_id,verification_status")
-        .gte("attendance_date",draftRange.from).lte("attendance_date",draftRange.to);
-      if(existingError)throw existingError;
-      const existingMap=new Map((existing||[]).map((r:{id:string;employee_id:string;attendance_date:string;work_schedule_id:string;verification_status:string})=>[r.employee_id+"|"+r.attendance_date,r]));
-      const inserts=draftLogs.filter(d=>!existingMap.has(d.employee_id+"|"+d.attendance_date)).map(d=>({
-        employee_id:d.employee_id,work_schedule_id:d.work_schedule_id,attendance_date:d.attendance_date,
-        check_in:d.check_in,check_out:d.check_out,late_minutes:d.late_minutes,
-        effective_work_minutes:d.effective_work_minutes,status:d.status,
-        verification_status:"UNVERIFIED",notes:d.notes
+      const {data:{user},error:authError}=await db.auth.getUser();
+      if(authError)throw authError;
+      if(!user)throw new Error("Sesi login berakhir.");
+      const payload=draftLogs.map(d=>({
+        employee_id:d.employee_id,
+        work_schedule_id:d.work_schedule_id,
+        attendance_date:d.attendance_date,
+        check_in:d.check_in,
+        check_out:d.check_out,
+        late_minutes:d.late_minutes,
+        effective_work_minutes:d.effective_work_minutes,
+        status:d.status,
+        notes:d.notes
       }));
-      const updates=draftLogs.filter(d=>existingMap.has(d.employee_id+"|"+d.attendance_date)&&existingMap.get(d.employee_id+"|"+d.attendance_date)?.verification_status==="UNVERIFIED");
-      const protectedCount=draftLogs.filter(d=>existingMap.has(d.employee_id+"|"+d.attendance_date)&&existingMap.get(d.employee_id+"|"+d.attendance_date)?.verification_status!=="UNVERIFIED").length;
-      if(inserts.length){const {error:e}=await db.from("attendance_records").insert(inserts);if(e)throw e;}
-      for(const d of updates){
-        const old=existingMap.get(d.employee_id+"|"+d.attendance_date)!;
-        const {data:updated,error:e}=await db.from("attendance_records").update({
-          work_schedule_id:d.work_schedule_id,
-          check_in:d.check_in,check_out:d.check_out,status:d.status,
-          late_minutes:d.late_minutes,effective_work_minutes:d.effective_work_minutes,
-          notes:d.notes,updated_at:new Date().toISOString()
-        }).eq("id",old.id).eq("verification_status","UNVERIFIED").select("id");
-        if(e)throw e;
-        if(!updated?.length)throw new Error("Draft absensi "+d.npk+" tanggal "+d.attendance_date+" tidak diperbarui karena statusnya berubah atau sudah diverifikasi. Muat ulang data sebelum mencoba lagi.");
-      }
-      setGenerationSummary("Draft absensi rentang tanggal disimpan. "+inserts.length+" baru, "+updates.length+" diperbarui, "+protectedCount+" terverifikasi/dikunci tidak diubah.");
-      setDraftLogs([]);setDraftRange(null);await load();
+      const {data:result,error:saveError}=await db.rpc("save_attendance_draft_batch",{p_rows:payload});
+      if(saveError)throw saveError;
+      const outcome=result as {success:boolean;inserted:number;updated:number;protected:number};
+      if(!outcome?.success)throw new Error("Penyimpanan draft tidak dapat dikonfirmasi.");
+      setGenerationSummary("Draft berhasil disimpan secara atomik. "+outcome.inserted+" baru, "+outcome.updated+" diperbarui, "+outcome.protected+" terverifikasi/dikunci tetap dilindungi.");
+      setSelectedDraftKeys([]);
+      setDraftLogs([]);setDraftRange(null);
+      setNotice("Draft fingerprint tersimpan. Semua perubahan dilakukan dalam satu transaksi database.");
+      await load();
     }catch(e){setError(messageOf(e));}
     finally{setSaving(false);}
   }
