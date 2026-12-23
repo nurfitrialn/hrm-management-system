@@ -233,12 +233,14 @@ export function AttendanceDaily(){
       const db=createClient();
       const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
       const [{data:schedule,error:scheduleError},{data:existing,error:existingError}]=await Promise.all([
-        db.from("work_schedules").select("id,schedule_status,shifts:shifts(shift_code,break_minutes,is_overnight,start_time,end_time)").eq("employee_id",manualEmployeeId).eq("work_date",manualDate).maybeSingle(),
+        db.from("work_schedules").select("id,schedule_status,work_schedule_batches:work_schedule_batches(status,batch_code),shifts:shifts(shift_code,break_minutes,is_overnight,start_time,end_time)").eq("employee_id",manualEmployeeId).eq("work_date",manualDate).maybeSingle(),
         db.from("attendance_records").select("id,verification_status").eq("employee_id",manualEmployeeId).eq("attendance_date",manualDate).maybeSingle()
       ]);
       if(scheduleError)throw scheduleError;if(existingError)throw existingError;
       const shift=Array.isArray((schedule as any)?.shifts)?(schedule as any).shifts[0]:(schedule as any)?.shifts;
+      const linkedBatch=Array.isArray((schedule as any)?.work_schedule_batches)?(schedule as any).work_schedule_batches[0]:(schedule as any)?.work_schedule_batches;
       if(!schedule?.id||schedule.schedule_status!=="SCHEDULED")throw new Error("Jadwal kerja karyawan untuk tanggal ini belum dibentuk. Terapkan jadwal terlebih dahulu.");
+      if(linkedBatch?.status==="CANCELLED")throw new Error("Jadwal berasal dari batch "+(linkedBatch.batch_code||"CANCELLED")+" yang dibatalkan. Revisi atau bentuk jadwal aktif terlebih dahulu.");
       if(existing)throw new Error("Absensi pada tanggal ini sudah tercatat. Gunakan koreksi absensi untuk memperbaruinya.");
       if(isPlantOne&&shift?.shift_code!=="PLANT1")throw new Error("Jadwal Plant 1 belum sesuai. Terapkan jadwal Plant 1 terlebih dahulu.");
       if(!isPlantOne&&!shift?.shift_code)throw new Error("Jadwal/shift karyawan belum memiliki kode shift yang valid.");
@@ -711,7 +713,7 @@ export function AttendanceDaily(){
         if(!["PENDING","PRESENT","LATE"].includes(String(row.status).toUpperCase()))blockers.push("Status absensi tidak termasuk status hadir normal yang dapat diverifikasi.");
         if(blockers.length){throw new Error("Verifikasi diblokir: "+blockers.join(" "));}
         const {data:schedule,error:scheduleError}=await supabase.from("work_schedules")
-          .select("id,employee_id,work_date,schedule_status")
+          .select("id,employee_id,work_date,schedule_status,work_schedule_batches:work_schedule_batches(status,batch_code)")
           .eq("id",row.work_schedule_id).maybeSingle();
         if(scheduleError)throw scheduleError;
         if(!schedule)blockers.push("Jadwal kerja yang dirujuk tidak ditemukan.");
@@ -719,6 +721,8 @@ export function AttendanceDaily(){
           if(schedule.employee_id!==row.employee_id)blockers.push("Jadwal kerja bukan milik karyawan pada absensi ini.");
           if(schedule.work_date!==row.attendance_date)blockers.push("Tanggal jadwal tidak sama dengan tanggal absensi.");
           if(schedule.schedule_status!=="SCHEDULED")blockers.push("Jadwal bukan SCHEDULED; hari OFF/HOLIDAY tidak dapat diverifikasi sebagai hadir normal.");
+          const linkedBatch=Array.isArray((schedule as any).work_schedule_batches)?(schedule as any).work_schedule_batches[0]:(schedule as any).work_schedule_batches;
+          if(linkedBatch?.status==="CANCELLED")blockers.push("Batch jadwal "+(linkedBatch.batch_code||"yang dipakai")+" sudah CANCELLED; gunakan jadwal aktif sebelum verifikasi.");
         }
         if(blockers.length)throw new Error("Verifikasi diblokir: "+blockers.join(" "));
         const status:AttendanceStatus=Number(row.late_minutes||0)>0||row.status==="LATE"?"LATE":"PRESENT";
