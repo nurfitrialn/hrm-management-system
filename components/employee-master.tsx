@@ -139,6 +139,9 @@ export function EmployeeMaster() {
       const deleted=results.filter(r=>!r.error);
       const blocked=results.filter(r=>!!r.error);
       const deletedIds=new Set(deleted.map(r=>r.id));
+
+      // Refresh first: load() clears previous notices, so show the deletion result afterward.
+      await load();
       setSelectedIds(ids.filter(id=>!deletedIds.has(id)));
       if(deleted.length&&blocked.length){
         setNotice(deleted.length+" karyawan berhasil dihapus. "+blocked.length+" tidak dapat dihapus karena masih memiliki relasi atau riwayat; pilihan yang gagal tetap ditandai.");
@@ -149,7 +152,6 @@ export function EmployeeMaster() {
         setNotice(deleted.length+" data karyawan percobaan berhasil dihapus.");
         setSelectedIds([]);
       }
-      await load();
     }catch(e){setError(e instanceof Error?e.message:"Data karyawan gagal dihapus.");}
     finally{setSaving(false);}
   }
