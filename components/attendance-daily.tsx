@@ -164,7 +164,7 @@ export function AttendanceDaily(){
     const e=employeeMap.get(r.employee_id);const q=lateSearch.trim().toLowerCase();
     const item=exemptionsByAttendance.get(r.id);
     const matchesSearch=!q||[e?.npk||"",e?.full_name||"",deptMap.get(e?.department_id||"")||"",posMap.get(e?.position_id||"")||""].some(v=>v.toLowerCase().includes(q));
-    const matchesStatus=lateFilter==="ALL"||(lateFilter==="NOT_SUBMITTED"?!item:item?.status===lateFilter);
+    const matchesStatus=lateFilter==="ALL"||(lateFilter==="NOT_SUBMITTED"?!item&&isLateDeductionEligible(r):item?.status===lateFilter);
     return matchesSearch&&matchesStatus;
   }),[lateRows,employeeMap,deptMap,posMap,lateSearch,lateFilter,exemptionsByAttendance]);
   async function submitLateExemption(){
@@ -184,8 +184,8 @@ export function AttendanceDaily(){
     }catch(e){setError(messageOf(e));}
     finally{setSaving(false);}
   }
-  async function decideLateExemption(id:string,decision:"APPROVED"|"REJECTED",note:string){
-    if(note.trim().length<3){setError("Catatan keputusan HRD minimal 3 karakter.");return;}
+  async function decideLateExemption(id:string,decision:"APPROVED"|"REJECTED",note:string):Promise<boolean>{
+    if(note.trim().length<3){setError("Catatan keputusan HRD minimal 3 karakter.");return false;}
     setSaving(true);setError("");setNotice("");
     try{
       const db=createClient();
@@ -195,7 +195,8 @@ export function AttendanceDaily(){
       if(rpcError)throw rpcError;
       setNotice("Keputusan dispensasi berhasil disimpan.");
       await load();
-    }catch(e){setError(messageOf(e));}
+      return true;
+    }catch(e){setError(messageOf(e));return false;}
     finally{setSaving(false);}
   }
 
@@ -827,7 +828,7 @@ export function AttendanceDaily(){
       </div>
     </section>}
     {historyTarget&&<div className="fixed inset-0 z-[82] grid place-items-center bg-slate-950/50 p-3"><div className="w-full max-w-xl rounded-2xl bg-white p-5 shadow-2xl"><div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Riwayat Dispensasi</h2><button type="button" onClick={()=>setHistoryTarget(null)} className="text-sm text-slate-500">Tutup</button></div><div className="mt-4 max-h-[60vh] space-y-3 overflow-auto">{lateExemptionAudits.filter(x=>x.exemption_id===historyTarget).map(x=><div key={x.id} className="rounded-lg border border-slate-200 p-3"><div className="flex justify-between gap-2 text-sm font-medium"><span>{x.action}</span><span className="text-xs text-slate-500">{new Date(x.created_at).toLocaleString("id-ID",{timeZone:"Asia/Jakarta"})}</span></div><p className="mt-1 text-xs text-slate-600">{x.actor_role} · {x.previous_status||"—"} → {x.new_status||"—"}</p>{x.note&&<p className="mt-1 text-sm">{x.note}</p>}</div>)}{lateExemptionAudits.filter(x=>x.exemption_id===historyTarget).length===0&&<p className="text-sm text-slate-500">Belum ada riwayat yang tersedia.</p>}</div></div></div>}
-    {decisionTarget&&<div className="fixed inset-0 z-[81] grid place-items-center bg-slate-950/50 p-3"><div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl"><h2 className="text-lg font-semibold">{decisionTarget.decision==="APPROVED"?"Setujui Dispensasi":"Tolak Dispensasi"}</h2><p className="mt-2 text-sm text-slate-600">Catatan keputusan HRD wajib diisi dan tersimpan dalam audit trail. Persetujuan dicatat sebagai dasar pembebasan sesuai kebijakan yang terintegrasi.</p><textarea value={exemptionDecisionNote} onChange={e=>setExemptionDecisionNote(e.target.value)} rows={3} className="mt-3 w-full rounded-lg border border-slate-200 p-3" placeholder="Catatan keputusan HRD..."/><div className="mt-4 flex justify-end gap-2"><button type="button" onClick={()=>setDecisionTarget(null)} className="rounded-lg border px-4 py-2 text-sm">Batal</button><button type="button" disabled={saving||exemptionDecisionNote.trim().length<3} onClick={async()=>{await decideLateExemption(decisionTarget.id,decisionTarget.decision,exemptionDecisionNote);setDecisionTarget(null);setExemptionDecisionNote("");}} className="rounded-lg bg-[#176044] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving?"Menyimpan...":"Simpan Keputusan"}</button></div></div></div>}
+    {decisionTarget&&<div className="fixed inset-0 z-[81] grid place-items-center bg-slate-950/50 p-3"><div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl"><h2 className="text-lg font-semibold">{decisionTarget.decision==="APPROVED"?"Setujui Dispensasi":"Tolak Dispensasi"}</h2><p className="mt-2 text-sm text-slate-600">Catatan keputusan HRD wajib diisi dan tersimpan dalam audit trail. Persetujuan membebaskan potongan 1 jam sepenuhnya. HRD yang mencatat pengajuan tidak dapat menyetujui pengajuannya sendiri; keputusan harus diberikan HRD lain.</p><textarea value={exemptionDecisionNote} onChange={e=>setExemptionDecisionNote(e.target.value)} rows={3} className="mt-3 w-full rounded-lg border border-slate-200 p-3" placeholder="Catatan keputusan HRD..."/><div className="mt-4 flex justify-end gap-2"><button type="button" onClick={()=>setDecisionTarget(null)} className="rounded-lg border px-4 py-2 text-sm">Batal</button><button type="button" disabled={saving||exemptionDecisionNote.trim().length<3} onClick={async()=>{const saved=await decideLateExemption(decisionTarget.id,decisionTarget.decision,exemptionDecisionNote);if(saved){setDecisionTarget(null);setExemptionDecisionNote("");}}} className="rounded-lg bg-[#176044] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving?"Menyimpan...":"Simpan Keputusan"}</button></div></div></div>}
     {exemptionModal&&<div className="fixed inset-0 z-[80] grid place-items-center bg-slate-950/50 p-3"><div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl"><div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Pengajuan Dispensasi Keterlambatan</h2><button type="button" onClick={()=>setExemptionModal(null)} className="text-sm text-slate-500">Tutup</button></div><p className="mt-2 text-sm text-slate-600">{employeeMap.get(exemptionModal.employee_id)?.npk} · {employeeMap.get(exemptionModal.employee_id)?.full_name} · {exemptionModal.attendance_date} · terlambat {minutesLabel(exemptionModal.late_minutes)}</p><label className="mt-4 block text-sm font-medium">Alasan keterlambatan<select value={exemptionReason} onChange={e=>setExemptionReason(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3"><option value="FLAT_TIRE">Ban kendaraan bocor</option><option value="VEHICLE_BREAKDOWN">Kendaraan rusak</option><option value="ROAD_EMERGENCY">Kecelakaan / darurat perjalanan</option><option value="TRANSPORT_DISRUPTION">Gangguan transportasi</option><option value="FAMILY_EMERGENCY">Keadaan darurat keluarga</option><option value="OTHER">Lainnya</option></select></label><label className="mt-3 block text-sm font-medium">Keterangan tambahan {exemptionReason==="OTHER"?"(wajib)":"(opsional)"}<textarea value={exemptionDetail} onChange={e=>setExemptionDetail(e.target.value)} rows={3} className="mt-1 w-full rounded-lg border border-slate-200 p-3" placeholder="Jelaskan kondisi yang dialami..."/></label><div className="mt-4 flex justify-end gap-2"><button type="button" onClick={()=>setExemptionModal(null)} className="rounded-lg border px-4 py-2 text-sm">Batal</button><button type="button" disabled={saving||(exemptionReason==="OTHER"&&!exemptionDetail.trim())} onClick={()=>void submitLateExemption()} className="rounded-lg bg-[#176044] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving?"Mengirim...":"Kirim Pengajuan"}</button></div></div></div>}
 
     {dataSection==="review"&&<section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
