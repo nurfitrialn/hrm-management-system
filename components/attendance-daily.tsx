@@ -180,6 +180,79 @@ export function AttendanceDaily(){
     finally{setSaving(false);}
   }
 
+  const plantDecisionMap=useMemo(()=>new Map(decisionRows.map(x=>[x.employee_id+"|"+x.work_date,x])),[decisionRows]);
+  const plantOneEmployees=employees.filter(e=>String(e.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1"));
+  const getPlacement=(e:Employee|undefined)=>String(e?.placement||"").trim();
+  const normalizePlacement=(value:string)=>value.toLowerCase().replace(/\s+/g," ");
+  const manualEmployees=employees.filter(e=>Boolean(getPlacement(e)));
+  const manualFilteredEmployees=manualEmployees.filter(e=>(manualDepartmentFilter==="ALL"||e.department_id===manualDepartmentFilter)&&(manualPositionFilter==="ALL"||e.position_id===manualPositionFilter));
+  const manualPlacementOptions=Array.from(new Set(manualEmployees.map(e=>getPlacement(e)))).sort((a,b)=>a.localeCompare(b));
+
+  const isPlantOneEmployee=(e:Employee|undefined)=>Boolean(e&&String(e.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1"));
+  const plantOneMissing=useMemo(()=>{
+    const days:string[]=[];const d=new Date(dateFrom+"T00:00:00");const end=new Date(dateTo+"T00:00:00");
+    while(d<=end&&days.length<63){if(d.getDay()!==0)days.push(dateKey(d));d.setDate(d.getDate()+1);}
+    const existing=new Set(visibleRows.map(r=>r.employee_id+"|"+r.attendance_date));
+    return locationTab==="PLANT1"?plantOneEmployees.flatMap(e=>days.filter(day=>!existing.has(e.id+"|"+day)).map(day=>({employee:e,date:day}))):[];
+  },[plantOneEmployees,visibleRows,dateFrom,dateTo,locationTab]);
+
+  async function saveManualAttendance(event:React.FormEvent<HTMLFormElement>){
+    event.preventDefault();setError("");setNotice("");
+    const employee=employees.find(e=>e.id===manualEmployeeId);
+    const placement=getPlacement(employee);
+    if(!employee||!placement){setError("Pilih karyawan dengan penempatan yang valid.");return;}
+    if(manualPlacementFilter!=="ALL"&&normalizePlacement(placement)!==normalizePlacement(manualPlacementFilter)){setError("Penempatan karyawan tidak sesuai filter yang dipilih.");return;}
+    if(manualDepartmentFilter!=="ALL"&&employee.department_id!==manualDepartmentFilter){setError("Departemen karyawan tidak sesuai filter yang dipilih.");return;}
+    if(manualPositionFilter!=="ALL"&&employee.position_id!==manualPositionFilter){setError("Jabatan karyawan tidak sesuai filter yang dipilih.");return;}
+    const isPlantOne=normalizePlacement(placement).includes("plant 1");
+    if(!manualDate){setError("Tanggal absensi wajib diisi.");return;}
+    if(isPlantOne&&new Date(manualDate+"T00:00:00").getDay()===0){setError("Absensi manual Plant 1 hanya dapat diinput Senin–Sabtu.");return;}
+    if(manualOut<=manualIn){setError("Jam pulang harus setelah jam masuk.");return;}
+    setSaving(true);
+    try{
+      const db=createClient();
+      const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
+      const [{data:schedule,error:scheduleError},{data:existing,error:existingError}]=await Promise.all([
+        db.from("work_schedules").select("id,schedule_status,shifts:shifts(shift_code,break_minutes,is_overnight,start_time,end_time)").eq("employee_id",manualEmployeeId).eq("work_date",manualDate).maybeSingle(),
+        db.from("attendance_records").select("id,verification_status").eq("employee_id",manualEmployeeId).eq("attendance_date",manualDate).maybeSingle()
+      ]);
+      if(scheduleError)throw scheduleError;if(existingError)throw existingError;
+      const shift=Array.isArray((schedule as any)?.shifts)?(schedule as any).shifts[0]:(schedule as any)?.shifts;
+      if(!schedule?.id||schedule.schedule_status!=="SCHEDULED")throw new Error("Jadwal kerja karyawan untuk tanggal ini belum dibentuk. Terapkan jadwal terlebih dahulu.");
+      if(existing)throw new Error("Absensi pada tanggal ini sudah tercatat. Gunakan koreksi absensi untuk memperbaruinya.");
+      if(isPlantOne&&shift?.shift_code!=="PLANT1")throw new Error("Jadwal Plant 1 belum sesuai. Terapkan jadwal Plant 1 terlebih dahulu.");
+      if(!isPlantOne&&!shift?.shift_code)throw new Error("Jadwal/shift karyawan belum memiliki kode shift yang valid.");
+      const start=new Date(manualDate+"T"+manualIn+":00");
+      const endDay=manualOut<=manualIn?dateKey(new Date(new Date(manualDate+"T00:00:00").getTime()+86400000)):manualDate;
+      const end=new Date(endDay+"T"+manualOut+":00");
+      if(end<=start)throw new Error("Jam pulang harus setelah jam masuk.");
+      const elapsed=Math.max(0,Math.floor((end.getTime()-start.getTime())/60000));
+      const breakMinutes=isPlantOne?60:Number(shift?.break_minutes??50);
+      const effective=Math.max(0,elapsed-breakMinutes);
+      const scheduledStart=String(shift?.start_time||"08:00").slice(0,5);
+      const standardStart=isPlantOne?"08:00":scheduledStart;
+      const late=Math.max(0,Math.floor((start.getTime()-new Date(manualDate+"T"+standardStart+":00").getTime())/60000));
+      const status:AttendanceStatus=late>0?"LATE":"PRESENT";
+      const {error:insertError}=await db.from("attendance_records").insert({
+        employee_id:manualEmployeeId,work_schedule_id:schedule.id,attendance_date:manualDate,
+        check_in:start.toISOString(),check_out:end.toISOString(),late_minutes:late,
+        effective_work_minutes:effective,status,verification_status:"UNVERIFIED",
+        notes:["Input manual "+placement+" oleh HRD",manualNotes.trim()].filter(Boolean).join(" — ")
+      });
+      if(insertError)throw insertError;
+      setManualOpen(false);setManualEmployeeId("");setManualIn("08:00");setManualOut("17:00");setManualNotes("");
+      setNotice("Absensi manual "+placement+" tersimpan dan menunggu verifikasi HRD.");await load();
+    }catch(e){setError(messageOf(e));}finally{setSaving(false);}
+  }
+  async function savePlantDecision(employee:Employee,workDate:string){
+    setSaving(true);setError("");setNotice("");
+    try{
+      const db=createClient();const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
+      const {error}=await db.from("plant1_absence_decisions").upsert({employee_id:employee.id,work_date:workDate,decision:decisionChoice,note:decisionNote.trim()||null,decided_by:user.id,decided_at:new Date().toISOString()},{onConflict:"employee_id,work_date"});
+      if(error)throw error;
+      setNotice("Keputusan HRD untuk "+employee.full_name+" tanggal "+workDate+" berhasil disimpan.");setDecisionNote("");await load();
+    }catch(e){setError(messageOf(e));}finally{setSaving(false);}
+  }
   type RawLog={id:string;npk:string|null;device_user_id:string|null;scan_at:string;raw_payload:Record<string,unknown>};
   type DraftLog={employee_id:string;work_schedule_id:string;npk:string;name:string;attendance_date:string;check_in:string|null;check_out:string|null;status:string;notes:string;logs:number;late_minutes:number;effective_work_minutes:number;shift:string;review:boolean};
   const [draftLogs,setDraftLogs]=useState<DraftLog[]>([]);
