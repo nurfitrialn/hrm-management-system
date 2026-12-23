@@ -13,6 +13,7 @@ test("cleanup provides a read-only preview with batch, schedule and dependency c
   assert.match(migration, /overtime_dependency_count/);
   assert.match(migration, /payroll_dependency_count/);
   assert.match(migration, /fingerprint_overtime_source_count/);
+  assert.equal(migration.includes("\\\\n    'fingerprint_overtime_source_count'"), false);
 });
 
 test("cleanup detaches only dependency-free schedule batch links", () => {

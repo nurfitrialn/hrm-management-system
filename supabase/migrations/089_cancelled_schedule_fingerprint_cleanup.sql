@@ -71,7 +71,8 @@ begin
     'retained_with_dependencies_count',(select count(*) from dependencies where attendance_count>0 or overtime_count>0 or payroll_count>0),
     'attendance_dependency_count',(select coalesce(sum(attendance_count),0) from dependencies),
     'overtime_dependency_count',(select coalesce(sum(overtime_count),0) from dependencies),
-    'payroll_dependency_count',(select coalesce(sum(payroll_count),0) from dependencies),\n    'fingerprint_overtime_source_count',(select coalesce(sum(fingerprint_overtime_source_count),0) from dependencies),
+    'payroll_dependency_count',(select coalesce(sum(payroll_count),0) from dependencies),
+    'fingerprint_overtime_source_count',(select coalesce(sum(fingerprint_overtime_source_count),0) from dependencies),
     'safe_preview',(select coalesce(jsonb_agg(jsonb_build_object(
       'work_schedule_id',id,'batch_id',batch_id,'batch_code',batch_code,
       'employee_id',employee_id,'work_date',work_date
