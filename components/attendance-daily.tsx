@@ -802,7 +802,7 @@ export function AttendanceDaily(){
             const shift=Array.isArray(schedule?.shifts)?schedule?.shifts[0]:schedule?.shifts;
             const eligible=isLateDeductionEligible(r);
             const dispStatus=x?.status==="PENDING"?"Menunggu Persetujuan":x?.status==="APPROVED"?"Disetujui":x?.status==="REJECTED"?"Ditolak":"Belum Diajukan";
-            const payrollStatus=x?.status==="APPROVED"?"Bebas Potongan 1 Jam":!eligible?"Tidak Memenuhi Ambang 09.00":x?.status==="PENDING"?"Menunggu Keputusan HRD":"Potongan 1 Jam Berlaku";
+            const payrollStatus=!eligible?"Tidak Memenuhi Ambang 09.00":r.verification_status!=="VERIFIED"?"Menunggu Verifikasi Absensi":x?.status==="APPROVED"?"Bebas Potongan 1 Jam":x?.status==="PENDING"?"Menunggu Keputusan HRD":"Potongan 1 Jam Berlaku";
             return <tr key={r.id}>
               <td className="px-3 py-3 whitespace-nowrap">{r.attendance_date}</td>
               <td className="px-3 py-3">{e?.npk||"—"}</td>
