@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { getEmployeeImportAction, normalizeEmployeeNpk } from "@/lib/employee-import-plan.mjs";
 import {
   Search, Plus, RefreshCw, Pencil, X, Save, Users, UserCheck, Trash2,
   UserX, FileSpreadsheet, Download, AlertCircle, CheckCircle2, Upload
@@ -308,7 +309,7 @@ export function EmployeeMaster() {
         if(!validStatus)issues.push("Status tidak valid");
         if(!validType)issues.push("Jenis penggajian harus DAILY/MONTHLY");
         if(row.npk)seen.add(row.npk);
-        const normalizedNpk=String(row.npk||"").trim().toUpperCase();
+        const normalizedNpk=normalizeEmployeeNpk(row.npk);
         const existingEmployee=normalizedNpk?existingByNpk.get(normalizedNpk)||null:null;
         return {...row,npk:normalizedNpk,join_date:normalizedJoinDate,phone:row.phone.replace(/\.0$/,""),employment_type:resolvedEmploymentType,employment_status:validStatus?status:"ACTIVE",department_id,position_id,issue:issues.join("; "),existingId:existingEmployee?.id||null,existingEmployee};
       });
@@ -358,16 +359,7 @@ export function EmployeeMaster() {
   }
 
   function getImportAction(row:ImportRow):"UPDATE"|"INSERT"|"UNCHANGED"|"SKIP"|"ERROR"{
-    if(row.issue)return "ERROR";
-    if(row.existingId){
-      if(importMode==="INSERT_ONLY")return "SKIP";
-      const current=row.existingEmployee;
-      if(!current)return "ERROR";
-      const values:Record<ImportUpdateField,string>={full_name:row.full_name.trim(),department_id:row.department_id||"",position_id:row.position_id||"",placement:row.placement||"",employment_type:row.employment_type||"",employment_status:row.employment_status||"",join_date:row.join_date||""};
-      const original:Record<ImportUpdateField,string>={full_name:current.full_name||"",department_id:current.department_id||"",position_id:current.position_id||"",placement:current.placement||"",employment_type:current.employment_type||"",employment_status:current.employment_status||"",join_date:current.join_date||""};
-      return importUpdateFields.some(field=>values[field]!==original[field])?"UPDATE":"UNCHANGED";
-    }
-    return importMode==="UPDATE_ONLY"?"SKIP":"INSERT";
+    return getEmployeeImportAction(row,importMode,importUpdateFields);
   }
   const visibleImportRows=importRows.filter(r=>importTab==="preview"||getImportAction(r)==="ERROR"||getImportAction(r)==="SKIP");
   const selectableImportLines=visibleImportRows.filter(r=>!r.issue&&getImportAction(r)!=="SKIP").map(r=>r.line);
