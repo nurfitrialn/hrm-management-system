@@ -43,7 +43,7 @@ begin
     raise exception 'Mode import tidak valid.';
   end if;
 
-  if jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) = 0 then
+  if p_rows is null or jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) = 0 then
     raise exception 'Daftar import kosong atau format tidak valid.';
   end if;
 
