@@ -11,11 +11,11 @@ test("cleanup provides a read-only preview with batch, schedule and dependency c
   assert.match(migration, /retained_with_dependencies_count/);
   assert.match(migration, /attendance_dependency_count/);
   assert.match(migration, /overtime_dependency_count/);
-  assert.match(migration, /payroll_dependency_count/);
+  assert.match(migration, /payroll_dependency_count/);\n  assert.match(migration, /fingerprint_overtime_source_count/);
 });
 
 test("cleanup detaches only dependency-free schedule batch links", () => {
-  assert.match(migration, /attendance_count=0 and v_overtime=0 and v_payroll=0/);
+  assert.match(migration, /attendance_count=0 and v_overtime=0 and v_payroll=0 and v_fingerprint=0/);
   assert.match(migration, /set batch_id=null/);
   assert.doesNotMatch(migration, /delete from public\.work_schedules/);
   assert.doesNotMatch(migration, /delete from public\.work_schedule_batches/);
