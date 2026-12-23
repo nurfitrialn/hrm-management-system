@@ -166,15 +166,6 @@ export function ShiftSchedule(){
   try{
    const db=createClient();
    const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
-   const {data:batch,error:batchError}=await db.from("work_schedule_batches").insert({
-    batch_code:"WS-"+new Date().toISOString().replace(/[-:TZ.]/g,"").slice(0,14)+"-"+Math.random().toString(36).slice(2,6).toUpperCase(),
-    department_id:scheduleDepartment==="ALL"?null:scheduleDepartment,
-    location_label:schedulePlacement==="ALL"?(visibleEmployees.every(isPlantOne)?"Plant 1":visibleEmployees.every((e:any)=>String(e.placement||"").toLowerCase().includes("plant 2"))?"Plant 2":"Semua Lokasi"):schedulePlacement,
-    position_id:schedulePosition==="ALL"?null:schedulePosition,
-    start_date:scheduleFrom,end_date:scheduleTo,schedule_pattern:scheduleMode==="PLANT1"?"PLANT1":scheduleMode+" / "+(shifts.find(x=>x.id===scheduleShift)?.shift_code||"SHIFT"),
-    total_employees:visibleEmployees.length,total_created:0,total_skipped:0,status:"ACTIVE",created_by:user.id
-   }).select("*").single();
-   if(batchError)throw batchError;
    const payload:any[]=[];
    for(const e of visibleEmployees)for(const date of scheduleDayKeys){
     if(getScheduleCell(e.id,date))continue;
@@ -182,18 +173,36 @@ export function ShiftSchedule(){
     const holidayStatus=holidayScheduleStatus(date);
     const status=holidayStatus||defaultDayStatus(e,date);
     const hasHoliday=holidayStatus!==null;
-    payload.push({batch_id:batch.id,employee_id:e.id,work_date:date,schedule_status:status,shift_id:status==="SCHEDULED"?scheduleShift:null,notes:hasHoliday?"Kalender Indonesia: "+holiday!.name+" ("+(holiday!.kind==="NATIONAL"?"Libur Nasional":"Cuti Bersama")+"). Status HOLIDAY dipilih otomatis; HRD dapat mengubahnya bila operasional tetap berjalan.":"Dibentuk dari aturan kerja kelompok/jabatan."});
+    payload.push({employee_id:e.id,work_date:date,schedule_status:status,shift_id:status==="SCHEDULED"?scheduleShift:null,notes:hasHoliday?"Kalender Indonesia: "+holiday!.name+" ("+(holiday!.kind==="NATIONAL"?"Libur Nasional":"Cuti Bersama")+"). Status HOLIDAY dipilih otomatis; HRD dapat mengubahnya bila operasional tetap berjalan.":"Dibentuk dari aturan kerja kelompok/jabatan."});
    }
    const {data:existingRows,error:existingError}=await db.from("work_schedules").select("employee_id,work_date").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",visibleEmployees.map((e:any)=>e.id));
    if(existingError)throw existingError;
    const existingKeys=new Set((existingRows||[]).map((r:any)=>r.employee_id+"|"+r.work_date));
    const insertRows=payload.filter(row=>!existingKeys.has(row.employee_id+"|"+row.work_date));
    const skipped=payload.length-insertRows.length;
-   for(let i=0;i<insertRows.length;i+=500){const {error}=await db.from("work_schedules").insert(insertRows.slice(i,i+500));if(error)throw error;}
-   const {error:updateBatchError}=await db.from("work_schedule_batches").update({total_created:insertRows.length,total_skipped:skipped}).eq("id",batch.id);
-   if(updateBatchError)throw updateBatchError;
-   if(!insertRows.length){await db.from("work_schedule_batches").update({status:"CANCELLED",cancelled_by:user.id,cancelled_at:new Date().toISOString(),cancellation_reason:"Tidak ada baris baru; semua tanggal sudah memiliki jadwal.",updated_at:new Date().toISOString()}).eq("id",batch.id);}
-   setScheduleNotice(insertRows.length+" jadwal baru dibuat, "+skipped+" jadwal dilewati. Batch "+batch.batch_code+" tercatat di Riwayat Pembuatan Jadwal.");await loadScheduleData();
+   if(!insertRows.length){
+    setScheduleNotice("Tidak ada batch baru dibuat: seluruh "+skipped+" kandidat jadwal sudah tersedia pada periode ini. Batch kosong tidak dibuat dan tidak ditandai CANCELLED.");
+    await loadScheduleData();
+    return;
+   }
+   const locationLabel=schedulePlacement!=="ALL"?schedulePlacement:
+     (visibleEmployees.every(isPlantOne)?"Plant 1":visibleEmployees.every((e:any)=>String(e.placement||"").toLowerCase().includes("plant 2"))?"Plant 2":"Semua Lokasi");
+   const {data:batch,error:batchError}=await db.from("work_schedule_batches").insert({
+    batch_code:"WS-"+new Date().toISOString().replace(/[-:TZ.]/g,"").slice(0,14)+"-"+Math.random().toString(36).slice(2,6).toUpperCase(),
+    department_id:scheduleDepartment==="ALL"?null:scheduleDepartment,
+    location_label:locationLabel,
+    position_id:schedulePosition==="ALL"?null:schedulePosition,
+    start_date:scheduleFrom,end_date:scheduleTo,schedule_pattern:scheduleMode==="PLANT1"?"PLANT1":scheduleMode+" / "+(shifts.find(x=>x.id===scheduleShift)?.shift_code||"SHIFT"),
+    total_employees:visibleEmployees.length,total_created:insertRows.length,total_skipped:skipped,status:"ACTIVE",created_by:user.id
+   }).select("*").single();
+   if(batchError)throw batchError;
+   const rowsWithBatch=insertRows.map(row=>({...row,batch_id:batch.id}));
+   for(let i=0;i<rowsWithBatch.length;i+=500){
+    const {error}=await db.from("work_schedules").insert(rowsWithBatch.slice(i,i+500));
+    if(error)throw error;
+   }
+   setScheduleNotice(insertRows.length+" jadwal baru dibuat, "+skipped+" jadwal dilewati. Batch "+batch.batch_code+" berstatus ACTIVE.");
+   await loadScheduleData();
   }catch(e){setScheduleError(errorText(e));}finally{setScheduleSaving(false);}
  }
  async function applyNonShiftSchedule(){
