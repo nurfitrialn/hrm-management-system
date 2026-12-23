@@ -50,6 +50,11 @@ begin
       (select count(*)::integer from public.overtime_records ot
         where ot.source_work_schedule_id=cs.id
           or (ot.employee_id=cs.employee_id and ot.work_date=cs.work_date)) overtime_count,
+      (select count(*)::integer from public.overtime_records ot
+        join public.attendance_raw_logs r
+          on r.id=ot.source_fingerprint_in_log_id
+          or r.id=ot.source_fingerprint_out_log_id
+        where ot.employee_id=cs.employee_id and ot.work_date=cs.work_date) fingerprint_overtime_source_count,
       (select count(distinct pd.id)::integer
        from public.payroll_details pd
        join public.payroll_runs pr on pr.id=pd.payroll_run_id
@@ -66,7 +71,7 @@ begin
     'retained_with_dependencies_count',(select count(*) from dependencies where attendance_count>0 or overtime_count>0 or payroll_count>0),
     'attendance_dependency_count',(select coalesce(sum(attendance_count),0) from dependencies),
     'overtime_dependency_count',(select coalesce(sum(overtime_count),0) from dependencies),
-    'payroll_dependency_count',(select coalesce(sum(payroll_count),0) from dependencies),
+    'payroll_dependency_count',(select coalesce(sum(payroll_count),0) from dependencies),\n    'fingerprint_overtime_source_count',(select coalesce(sum(fingerprint_overtime_source_count),0) from dependencies),
     'safe_preview',(select coalesce(jsonb_agg(jsonb_build_object(
       'work_schedule_id',id,'batch_id',batch_id,'batch_code',batch_code,
       'employee_id',employee_id,'work_date',work_date
@@ -123,6 +128,14 @@ begin
     where ot.source_work_schedule_id=v_schedule.id
        or (ot.employee_id=v_schedule.employee_id and ot.work_date=v_schedule.work_date);
 
+    select count(*)::integer into v_fingerprint
+    from public.overtime_records ot
+    join public.attendance_raw_logs r
+      on r.id=ot.source_fingerprint_in_log_id
+      or r.id=ot.source_fingerprint_out_log_id
+    where ot.employee_id=v_schedule.employee_id
+      and ot.work_date=v_schedule.work_date;
+
     select count(distinct pd.id)::integer into v_payroll
     from public.payroll_details pd
     join public.payroll_runs pr on pr.id=pd.payroll_run_id
@@ -131,7 +144,7 @@ begin
       and pp.start_date<=v_schedule.work_date and pp.end_date>=v_schedule.work_date
       and pd.employee_id=v_schedule.employee_id;
 
-    if v_attendance=0 and v_overtime=0 and v_payroll=0 then
+    if v_attendance=0 and v_overtime=0 and v_payroll=0 and v_fingerprint=0 then
       insert into public.cancelled_schedule_cleanup_audit(
         batch_id,work_schedule_id,employee_id,work_date,action,
         previous_batch_id,batch_code_snapshot,actor_id,details
@@ -155,7 +168,7 @@ begin
         v_schedule.batch_id,v_schedule.id,v_schedule.employee_id,v_schedule.work_date,
         'RETAINED_WITH_DEPENDENCIES',v_schedule.batch_id,v_schedule.batch_code,
         v_attendance,v_overtime,v_payroll,v_actor,
-        jsonb_build_object('reason','Relasi dipertahankan karena masih terkait transaksi operasional.')
+        jsonb_build_object('reason','Relasi dipertahankan karena masih terkait transaksi operasional atau fingerprint sumber lembur.','fingerprint_overtime_source_count',v_fingerprint)
       );
       v_retained:=v_retained+1;
     end if;
