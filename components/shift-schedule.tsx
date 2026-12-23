@@ -14,7 +14,8 @@ const initial:Rule[]=[
 ];
 const label:Record<Rule["employee_group"],string>={OPERATOR:"Operator",LEADER:"Leader",MANAGEMENT:"Manajemen"};
 const hm=(n:number)=>Math.floor(n/60)+" jam "+n%60+" menit";
-const short=(v:string)=>v.slice(0,5);\nconst scheduleTimeLabel=(row:any)=>{const saturday=new Date(row.work_date+"T00:00:00").getDay()===6;const code=row.shifts?.shift_code;if(saturday&&["NS6","S1"].includes(code||""))return "08:00–13:00";if(saturday&&code==="S2")return "16:00–21:00";return row.shifts?short(row.shifts.start_time)+"–"+short(row.shifts.end_time):"—";};
+const short=(v:string)=>v.slice(0,5);
+const scheduleTimeLabel=(row:any)=>{const saturday=new Date(row.work_date+"T00:00:00").getDay()===6;const code=row.shifts?.shift_code;if(saturday&&["NS6","S1"].includes(code||""))return "08:00–13:00";if(saturday&&code==="S2")return "16:00–21:00";return row.shifts?short(row.shifts.start_time)+"–"+short(row.shifts.end_time):"—";};
 
 type Holiday={date:string;name:string;kind:"NATIONAL"|"JOINT_LEAVE"};
 // SKB 3 Menteri 2027: No. 1205/2026, No. 3/2026, No. 2/2026.
