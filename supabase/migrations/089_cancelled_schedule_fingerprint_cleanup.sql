@@ -31,7 +31,7 @@ create policy cancelled_schedule_cleanup_audit_hr_read
   for select to authenticated using (public.is_hr_admin());
 grant select on public.cancelled_schedule_cleanup_audit to authenticated;
 
-create or replace function public.preview_cancelled_schedule_cleanup(p_batch_id uuid default null)
+create or replace function public.preview_cancelled_schedule_cleanup(p_batch_id uuid)
 returns jsonb language plpgsql security definer set search_path=public
 as $$
 declare v_result jsonb;
