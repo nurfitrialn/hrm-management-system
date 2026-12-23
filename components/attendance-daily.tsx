@@ -71,6 +71,7 @@ export function AttendanceDaily(){
   const [exemptionReason,setExemptionReason]=useState("FLAT_TIRE");
   const [exemptionDetail,setExemptionDetail]=useState("");
   const [exemptionDecisionNote,setExemptionDecisionNote]=useState("");
+  const [decisionTarget,setDecisionTarget]=useState<{id:string;decision:"APPROVED"|"REJECTED"}|null>(null);
   const [lateFilter,setLateFilter]=useState("ALL");
   const [lateSearch,setLateSearch]=useState("");
 
@@ -165,98 +166,24 @@ export function AttendanceDaily(){
     }catch(e){setError(messageOf(e));}
     finally{setSaving(false);}
   }
-  async function decideLateExemption(id:string,decision:"APPROVED"|"REJECTED"){
-    if(decision==="APPROVED"&&!window.confirm("Setujui dispensasi ini? Potongan 1 jam akan dibebaskan jika kebijakan potongan resmi telah diterapkan di Payroll."))return;
-    if(decision==="REJECTED"&&!window.confirm("Tolak pengajuan dispensasi ini? Kebijakan potongan yang berlaku tetap diterapkan."))return;
-    const note=exemptionDecisionNote.trim();
-    if(note.length<3){setError("Catatan keputusan HRD minimal 3 karakter.");return;}
+  async function decideLateExemption(){
+    if(!decisionTarget)return;
+    const {id,decision}=decisionTarget;
+    if(exemptionDecisionNote.trim().length<3){setError("Catatan keputusan HRD minimal 3 karakter.");return;}
     setSaving(true);setError("");setNotice("");
     try{
       const db=createClient();
       const {error:rpcError}=await db.rpc("decide_attendance_late_exemption",{
-        p_exemption_id:id,p_decision:decision,p_decision_note:note
+        p_exemption_id:id,p_decision:decision,p_decision_note:exemptionDecisionNote.trim()
       });
       if(rpcError)throw rpcError;
-      setExemptionDecisionNote("");
+      setDecisionTarget(null);setExemptionDecisionNote("");
       setNotice("Keputusan dispensasi berhasil disimpan.");
       await load();
     }catch(e){setError(messageOf(e));}
     finally{setSaving(false);}
   }
 
-  const plantDecisionMap=useMemo(()=>new Map(decisionRows.map(x=>[x.employee_id+"|"+x.work_date,x])),[decisionRows]);
-  const plantOneEmployees=employees.filter(e=>String(e.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1"));
-  const getPlacement=(e:Employee|undefined)=>String(e?.placement||"").trim();
-  const normalizePlacement=(value:string)=>value.toLowerCase().replace(/\s+/g," ");
-  const manualEmployees=employees.filter(e=>Boolean(getPlacement(e)));
-  const manualFilteredEmployees=manualEmployees.filter(e=>(manualDepartmentFilter==="ALL"||e.department_id===manualDepartmentFilter)&&(manualPositionFilter==="ALL"||e.position_id===manualPositionFilter));
-  const manualPlacementOptions=Array.from(new Set(manualEmployees.map(e=>getPlacement(e)))).sort((a,b)=>a.localeCompare(b));
-
-  const isPlantOneEmployee=(e:Employee|undefined)=>Boolean(e&&String(e.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1"));
-  const plantOneMissing=useMemo(()=>{
-    const days:string[]=[];const d=new Date(dateFrom+"T00:00:00");const end=new Date(dateTo+"T00:00:00");
-    while(d<=end&&days.length<63){if(d.getDay()!==0)days.push(dateKey(d));d.setDate(d.getDate()+1);}
-    const existing=new Set(visibleRows.map(r=>r.employee_id+"|"+r.attendance_date));
-    return locationTab==="PLANT1"?plantOneEmployees.flatMap(e=>days.filter(day=>!existing.has(e.id+"|"+day)).map(day=>({employee:e,date:day}))):[];
-  },[plantOneEmployees,visibleRows,dateFrom,dateTo,locationTab]);
-
-  async function saveManualAttendance(event:React.FormEvent<HTMLFormElement>){
-    event.preventDefault();setError("");setNotice("");
-    const employee=employees.find(e=>e.id===manualEmployeeId);
-    const placement=getPlacement(employee);
-    if(!employee||!placement){setError("Pilih karyawan dengan penempatan yang valid.");return;}
-    if(manualPlacementFilter!=="ALL"&&normalizePlacement(placement)!==normalizePlacement(manualPlacementFilter)){setError("Penempatan karyawan tidak sesuai filter yang dipilih.");return;}
-    if(manualDepartmentFilter!=="ALL"&&employee.department_id!==manualDepartmentFilter){setError("Departemen karyawan tidak sesuai filter yang dipilih.");return;}
-    if(manualPositionFilter!=="ALL"&&employee.position_id!==manualPositionFilter){setError("Jabatan karyawan tidak sesuai filter yang dipilih.");return;}
-    const isPlantOne=normalizePlacement(placement).includes("plant 1");
-    if(!manualDate){setError("Tanggal absensi wajib diisi.");return;}
-    if(isPlantOne&&new Date(manualDate+"T00:00:00").getDay()===0){setError("Absensi manual Plant 1 hanya dapat diinput Senin–Sabtu.");return;}
-    if(manualOut<=manualIn){setError("Jam pulang harus setelah jam masuk.");return;}
-    setSaving(true);
-    try{
-      const db=createClient();
-      const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
-      const [{data:schedule,error:scheduleError},{data:existing,error:existingError}]=await Promise.all([
-        db.from("work_schedules").select("id,schedule_status,shifts:shifts(shift_code,break_minutes,is_overnight,start_time,end_time)").eq("employee_id",manualEmployeeId).eq("work_date",manualDate).maybeSingle(),
-        db.from("attendance_records").select("id,verification_status").eq("employee_id",manualEmployeeId).eq("attendance_date",manualDate).maybeSingle()
-      ]);
-      if(scheduleError)throw scheduleError;if(existingError)throw existingError;
-      const shift=Array.isArray((schedule as any)?.shifts)?(schedule as any).shifts[0]:(schedule as any)?.shifts;
-      if(!schedule?.id||schedule.schedule_status!=="SCHEDULED")throw new Error("Jadwal kerja karyawan untuk tanggal ini belum dibentuk. Terapkan jadwal terlebih dahulu.");
-      if(existing)throw new Error("Absensi pada tanggal ini sudah tercatat. Gunakan koreksi absensi untuk memperbaruinya.");
-      if(isPlantOne&&shift?.shift_code!=="PLANT1")throw new Error("Jadwal Plant 1 belum sesuai. Terapkan jadwal Plant 1 terlebih dahulu.");
-      if(!isPlantOne&&!shift?.shift_code)throw new Error("Jadwal/shift karyawan belum memiliki kode shift yang valid.");
-      const start=new Date(manualDate+"T"+manualIn+":00");
-      const endDay=manualOut<=manualIn?dateKey(new Date(new Date(manualDate+"T00:00:00").getTime()+86400000)):manualDate;
-      const end=new Date(endDay+"T"+manualOut+":00");
-      if(end<=start)throw new Error("Jam pulang harus setelah jam masuk.");
-      const elapsed=Math.max(0,Math.floor((end.getTime()-start.getTime())/60000));
-      const breakMinutes=isPlantOne?60:Number(shift?.break_minutes??50);
-      const effective=Math.max(0,elapsed-breakMinutes);
-      const scheduledStart=String(shift?.start_time||"08:00").slice(0,5);
-      const standardStart=isPlantOne?"08:00":scheduledStart;
-      const late=Math.max(0,Math.floor((start.getTime()-new Date(manualDate+"T"+standardStart+":00").getTime())/60000));
-      const status:AttendanceStatus=late>0?"LATE":"PRESENT";
-      const {error:insertError}=await db.from("attendance_records").insert({
-        employee_id:manualEmployeeId,work_schedule_id:schedule.id,attendance_date:manualDate,
-        check_in:start.toISOString(),check_out:end.toISOString(),late_minutes:late,
-        effective_work_minutes:effective,status,verification_status:"UNVERIFIED",
-        notes:["Input manual "+placement+" oleh HRD",manualNotes.trim()].filter(Boolean).join(" — ")
-      });
-      if(insertError)throw insertError;
-      setManualOpen(false);setManualEmployeeId("");setManualIn("08:00");setManualOut("17:00");setManualNotes("");
-      setNotice("Absensi manual "+placement+" tersimpan dan menunggu verifikasi HRD.");await load();
-    }catch(e){setError(messageOf(e));}finally{setSaving(false);}
-  }
-  async function savePlantDecision(employee:Employee,workDate:string){
-    setSaving(true);setError("");setNotice("");
-    try{
-      const db=createClient();const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
-      const {error}=await db.from("plant1_absence_decisions").upsert({employee_id:employee.id,work_date:workDate,decision:decisionChoice,note:decisionNote.trim()||null,decided_by:user.id,decided_at:new Date().toISOString()},{onConflict:"employee_id,work_date"});
-      if(error)throw error;
-      setNotice("Keputusan HRD untuk "+employee.full_name+" tanggal "+workDate+" berhasil disimpan.");setDecisionNote("");await load();
-    }catch(e){setError(messageOf(e));}finally{setSaving(false);}
-  }
   type RawLog={id:string;npk:string|null;device_user_id:string|null;scan_at:string;raw_payload:Record<string,unknown>};
   type DraftLog={employee_id:string;work_schedule_id:string;npk:string;name:string;attendance_date:string;check_in:string|null;check_out:string|null;status:string;notes:string;logs:number;late_minutes:number;effective_work_minutes:number;shift:string;review:boolean};
   const [draftLogs,setDraftLogs]=useState<DraftLog[]>([]);
@@ -777,10 +704,11 @@ export function AttendanceDaily(){
       <div className="overflow-x-auto">
         {selectedLateRows.length===0?<div className="px-4 py-12 text-center text-sm text-slate-500">Tidak ada keterlambatan sesuai filter.</div>:<table className="w-full min-w-[1250px] text-left text-sm">
           <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-3 py-3">Tanggal</th><th className="px-3 py-3">NPK</th><th className="px-3 py-3">Nama</th><th className="px-3 py-3">Departemen</th><th className="px-3 py-3">Jabatan</th><th className="px-3 py-3">Jam Masuk</th><th className="px-3 py-3">Menit Terlambat</th><th className="px-3 py-3">Verifikasi Absensi</th><th className="px-3 py-3">Status Dispensasi</th><th className="px-3 py-3">Aksi</th></tr></thead>
-          <tbody className="divide-y divide-slate-100">{selectedLateRows.map(r=>{const e=employeeMap.get(r.employee_id);const x=exemptionsByAttendance.get(r.id);return <tr key={r.id}><td className="px-3 py-3 whitespace-nowrap">{r.attendance_date}</td><td className="px-3 py-3">{e?.npk||"—"}</td><td className="px-3 py-3 font-medium">{e?.full_name||"—"}</td><td className="px-3 py-3">{deptMap.get(e?.department_id||"")||"—"}</td><td className="px-3 py-3">{posMap.get(e?.position_id||"")||"—"}</td><td className="px-3 py-3 whitespace-nowrap">{r.check_in?new Date(r.check_in).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}):"—"}</td><td className="px-3 py-3 font-semibold text-amber-700">{minutesLabel(r.late_minutes)}</td><td className="px-3 py-3">{verificationLabels[r.verification_status]}</td><td className="px-3 py-3">{x?.status==="PENDING"?"Menunggu":x?.status==="APPROVED"?"Disetujui":x?.status==="REJECTED"?"Ditolak":"Belum diajukan"}</td><td className="px-3 py-3"><div className="flex gap-1">{!x&&r.verification_status!=="UNVERIFIED"&&r.verification_status!=="LOCKED"&&<button type="button" onClick={()=>{setExemptionModal(r);setExemptionReason("FLAT_TIRE");setExemptionDetail("");}} className="rounded-lg border border-amber-200 px-2 py-1 text-xs text-amber-800">Ajukan</button>}{x?.status==="PENDING"&&<><button type="button" disabled={saving} onClick={()=>{setExemptionDecisionNote("");void decideLateExemption(x.id,"APPROVED");}} className="rounded-lg border border-emerald-200 px-2 py-1 text-xs text-emerald-700">Setujui</button><button type="button" disabled={saving} onClick={()=>{setExemptionDecisionNote("");void decideLateExemption(x.id,"REJECTED");}} className="rounded-lg border border-rose-200 px-2 py-1 text-xs text-rose-700">Tolak</button></>}</div></td></tr>})}</tbody>
+          <tbody className="divide-y divide-slate-100">{selectedLateRows.map(r=>{const e=employeeMap.get(r.employee_id);const x=exemptionsByAttendance.get(r.id);return <tr key={r.id}><td className="px-3 py-3 whitespace-nowrap">{r.attendance_date}</td><td className="px-3 py-3">{e?.npk||"—"}</td><td className="px-3 py-3 font-medium">{e?.full_name||"—"}</td><td className="px-3 py-3">{deptMap.get(e?.department_id||"")||"—"}</td><td className="px-3 py-3">{posMap.get(e?.position_id||"")||"—"}</td><td className="px-3 py-3 whitespace-nowrap">{r.check_in?new Date(r.check_in).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}):"—"}</td><td className="px-3 py-3 font-semibold text-amber-700">{minutesLabel(r.late_minutes)}</td><td className="px-3 py-3">{verificationLabels[r.verification_status]}</td><td className="px-3 py-3">{x?.status==="PENDING"?"Menunggu":x?.status==="APPROVED"?"Disetujui":x?.status==="REJECTED"?"Ditolak":"Belum diajukan"}</td><td className="px-3 py-3"><div className="flex gap-1">{!x&&r.verification_status!=="UNVERIFIED"&&r.verification_status!=="LOCKED"&&<button type="button" onClick={()=>{setExemptionModal(r);setExemptionReason("FLAT_TIRE");setExemptionDetail("");}} className="rounded-lg border border-amber-200 px-2 py-1 text-xs text-amber-800">Ajukan</button>}{x?.status==="PENDING"&&<><button type="button" disabled={saving} onClick={()=>{setExemptionDecisionNote("");setDecisionTarget({id:x.id,decision:"APPROVED"});}} className="rounded-lg border border-emerald-200 px-2 py-1 text-xs text-emerald-700">Setujui</button><button type="button" disabled={saving} onClick={()=>{setExemptionDecisionNote("");setDecisionTarget({id:x.id,decision:"REJECTED"});}} className="rounded-lg border border-rose-200 px-2 py-1 text-xs text-rose-700">Tolak</button></>}</div></td></tr>})}</tbody>
         </table>}
       </div>
     </section>
+    {decisionTarget&&<div className="fixed inset-0 z-[81] grid place-items-center bg-slate-950/50 p-3"><div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl"><h2 className="text-lg font-semibold">{decisionTarget.decision==="APPROVED"?"Setujui Dispensasi":"Tolak Dispensasi"}</h2><p className="mt-2 text-sm text-slate-600">Catatan keputusan HRD wajib diisi dan akan masuk audit trail. Untuk persetujuan, pembebasan potongan berlaku pada kebijakan payroll yang telah terintegrasi.</p><textarea value={exemptionDecisionNote} onChange={e=>setExemptionDecisionNote(e.target.value)} rows={3} className="mt-3 w-full rounded-lg border border-slate-200 p-3" placeholder="Catatan keputusan HRD..."/><div className="mt-4 flex justify-end gap-2"><button type="button" onClick={()=>setDecisionTarget(null)} className="rounded-lg border px-4 py-2 text-sm">Batal</button><button type="button" disabled={saving||exemptionDecisionNote.trim().length<3} onClick={()=>void decideLateExemption()} className="rounded-lg bg-[#176044] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving?"Menyimpan...":"Simpan Keputusan"}</button></div></div></div>}
     {exemptionModal&&<div className="fixed inset-0 z-[80] grid place-items-center bg-slate-950/50 p-3"><div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl"><div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Pengajuan Dispensasi Keterlambatan</h2><button type="button" onClick={()=>setExemptionModal(null)} className="text-sm text-slate-500">Tutup</button></div><p className="mt-2 text-sm text-slate-600">{employeeMap.get(exemptionModal.employee_id)?.npk} · {employeeMap.get(exemptionModal.employee_id)?.full_name} · {exemptionModal.attendance_date} · terlambat {minutesLabel(exemptionModal.late_minutes)}</p><label className="mt-4 block text-sm font-medium">Alasan keterlambatan<select value={exemptionReason} onChange={e=>setExemptionReason(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3"><option value="FLAT_TIRE">Ban kendaraan bocor</option><option value="VEHICLE_BREAKDOWN">Kendaraan rusak</option><option value="ROAD_EMERGENCY">Kecelakaan / darurat perjalanan</option><option value="TRANSPORT_DISRUPTION">Gangguan transportasi</option><option value="FAMILY_EMERGENCY">Keadaan darurat keluarga</option><option value="OTHER">Lainnya</option></select></label><label className="mt-3 block text-sm font-medium">Keterangan tambahan {exemptionReason==="OTHER"?"(wajib)":"(opsional)"}<textarea value={exemptionDetail} onChange={e=>setExemptionDetail(e.target.value)} rows={3} className="mt-1 w-full rounded-lg border border-slate-200 p-3" placeholder="Jelaskan kondisi yang dialami..."/></label><div className="mt-4 flex justify-end gap-2"><button type="button" onClick={()=>setExemptionModal(null)} className="rounded-lg border px-4 py-2 text-sm">Batal</button><button type="button" disabled={saving||(exemptionReason==="OTHER"&&!exemptionDetail.trim())} onClick={()=>void submitLateExemption()} className="rounded-lg bg-[#176044] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving?"Mengirim...":"Kirim Pengajuan"}</button></div></div></div>}
 
     {dataSection==="review"&&<section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
