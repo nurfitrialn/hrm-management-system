@@ -675,12 +675,12 @@ export function PayrollManagement() {
         const employeeLateExemptions=(lateExemptionResult.data||[]).filter(x=>x.employee_id===employee.id);
         const lateExemptionsByAttendance=new Map(employeeLateExemptions.map((x:any)=>[x.attendance_record_id,x]));
         const eligibleLateAttendance=attendanceRows.filter((x:any)=>{
-          if(Number(x.late_minutes||0)<=0||!x.check_in)return false;
+          if(Number(x.late_minutes||0)<=0||!x.check_in||!["LATE","PRESENT"].includes(String(x.status||"").toUpperCase()))return false;
           const clock=new Date(x.check_in).toLocaleTimeString("en-GB",{timeZone:"Asia/Jakarta",hour:"2-digit",minute:"2-digit",hour12:false});
           return clock>="09:00";
         });
         const unverifiedLateRows=eligibleLateAttendance.filter((x:any)=>x.verification_status==="UNVERIFIED");
-        const verifiedLateRows=eligibleLateAttendance.filter((x:any)=>x.verification_status==="VERIFIED");
+        const verifiedLateRows=eligibleLateAttendance.filter((x:any)=>["VERIFIED","LOCKED"].includes(String(x.verification_status||"").toUpperCase()));
         const pendingLateRows=verifiedLateRows.filter((x:any)=>lateExemptionsByAttendance.get(x.id)?.status==="PENDING");
         const approvedLateRows=verifiedLateRows.filter((x:any)=>lateExemptionsByAttendance.get(x.id)?.status==="APPROVED");
         const rejectedLateRows=verifiedLateRows.filter((x:any)=>lateExemptionsByAttendance.get(x.id)?.status==="REJECTED");
