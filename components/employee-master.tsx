@@ -385,7 +385,7 @@ export function EmployeeMaster() {
     setImportUpdateFields(current=>checked?Array.from(new Set([...current,field])):current.filter(value=>value!==field));
   }
   async function saveImport(){
-    const ready=importRows.filter(r=>selectedImportLines.includes(r.line)&&["UPDATE","INSERT"].includes(getImportAction(r)));
+    const ready=importRows.filter(r=>selectedImportLines.includes(r.line)&&["UPDATE","INSERT","UNCHANGED"].includes(getImportAction(r)));
     if(!ready.length)return;
     if(ready.some(r=>r.existingId)&&importUpdateFields.length===0){setImportMessage("Pilih minimal satu kolom yang akan diperbarui.");return;}
     setImporting(true);setImportMessage("");
