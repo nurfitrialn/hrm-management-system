@@ -50,12 +50,12 @@ test("cleanup requires HRD/SUPER_ADMIN authorization for preview and execute", (
 });
 
 test("per-batch preview accepts an optional batch id and scopes all aggregates", () => {
-  assert.match(migration, /preview_cancelled_schedule_cleanup\(p_batch_id uuid default null\)/);
-  assert.match(migration, /ws\.batch_id=p_batch_id/);
+  assert.ok(migration.includes("preview_cancelled_schedule_cleanup(p_batch_id uuid default null)"));
+  assert.match(migration, /ws\\.batch_id=p_batch_id/);
   assert.match(migration, /'scope_batch_id',p_batch_id/);
   assert.match(migration, /safe_counts as/);
   assert.match(migration, /retained_counts as/);
-  assert.match(migration, /execute_cancelled_schedule_cleanup\(p_batch_ids uuid\[\] default null\)/);
+  assert.match(migration, /execute_cancelled_schedule_cleanup\\(p_batch_ids uuid\\[\\] default null\\)/);
 });
 
 test("cleanup may detach dependency-free rows while retaining dependent rows in the same batch", () => {
