@@ -75,6 +75,9 @@ begin
   if v_attendance.verification_status not in ('VERIFIED','LOCKED') then
     raise exception 'Absensi harus diverifikasi HRD sebelum dispensasi diajukan.';
   end if;
+  if (v_attendance.check_in at time zone 'Asia/Jakarta')::time < time '09:00' then
+    raise exception 'Dispensasi ini hanya untuk potensi potongan mulai pukul 09.00.';
+  end if;
 
   if v_profile.role = 'EMPLOYEE' then
     if v_profile.employee_id is null or v_profile.employee_id <> v_attendance.employee_id then
@@ -166,7 +169,7 @@ using (
   exists(select 1 from public.user_profiles p where p.id=auth.uid()
     and p.is_active=true and p.role in ('HRD','SUPER_ADMIN'))
   or exists(select 1 from public.user_profiles p where p.id=auth.uid()
-    and p.is_active=true and p.role='EMPLOYEE' and p.employee_id=employee_id)
+    and p.is_active=true and p.role='EMPLOYEE' and p.employee_id=attendance_late_exemptions.employee_id)
 );
 
 drop policy if exists attendance_late_exemption_audit_read_policy on public.attendance_late_exemption_audit;
@@ -178,7 +181,8 @@ using (
   or exists(
     select 1 from public.attendance_late_exemptions x
     join public.user_profiles p on p.employee_id=x.employee_id
-    where x.id=exemption_id and p.id=auth.uid() and p.is_active=true
+    where x.id=attendance_late_exemption_audit.exemption_id
+      and p.id=auth.uid() and p.is_active=true
   )
 );
 
