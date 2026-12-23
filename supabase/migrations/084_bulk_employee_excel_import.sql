@@ -154,7 +154,7 @@ begin
         raise exception 'NPK %: status karyawan tidak valid.', v_npk;
       end if;
 
-      insert into public.employees(
+      insert into public.employees as inserted_employee(
         npk,full_name,email,phone,address,kelurahan,kecamatan,kabupaten_kota,provinsi,
         birth_place,birth_date,nik,placement,department_id,position_id,
         employment_type,employment_status,join_date,updated_at
@@ -169,7 +169,7 @@ begin
         coalesce(v_item->>'employment_type','DAILY'),coalesce(v_item->>'employment_status','ACTIVE'),
         (v_item->>'join_date')::date,now()
       )
-      returning to_jsonb(public.employees) into v_new;
+      returning to_jsonb(inserted_employee) into v_new;
 
       insert into public.audit_logs(actor_id,action,entity_table,before_data,after_data)
       values (
