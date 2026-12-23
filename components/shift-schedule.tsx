@@ -61,6 +61,11 @@ export function ShiftSchedule(){
  const [batchActionLoading,setBatchActionLoading]=useState(false);
  const [batchEditRows,setBatchEditRows]=useState<Record<string,{status:"SCHEDULED"|"DAY_OFF"|"HOLIDAY";shift_id:string|null}>>({});
  const [showBatchEditor,setShowBatchEditor]=useState(false);
+ const [cleanupTarget,setCleanupTarget]=useState<any|null>(null);
+ const [cleanupPreview,setCleanupPreview]=useState<any|null>(null);
+ const [cleanupLoading,setCleanupLoading]=useState(false);
+ const [cleanupError,setCleanupError]=useState("");
+ const [cleanupResult,setCleanupResult]=useState<any|null>(null);
 
 
  async function loadScheduleBatches(){
@@ -94,6 +99,38 @@ export function ShiftSchedule(){
    setNotice("Batch berhasil dibatalkan. Data absensi, lembur, dan payroll tidak dihapus.");
   }catch(e){setBatchError(errorText(e));}
   finally{setBatchActionLoading(false);}
+ }
+
+ async function previewCancelledBatchCleanup(batch:any){
+  setCleanupTarget(batch);setCleanupPreview(null);setCleanupResult(null);setCleanupError("");setCleanupLoading(true);
+  try{
+   const db=createClient();
+   const {data,error}=await db.rpc("preview_cancelled_schedule_cleanup");
+   if(error)throw error;
+   setCleanupPreview(data);
+  }catch(e){setCleanupError(errorText(e));}
+  finally{setCleanupLoading(false);}
+ }
+ async function executeCancelledBatchCleanup(){
+  if(!cleanupTarget||!cleanupPreview)return;
+  const safeRows=Array.isArray(cleanupPreview.safe_preview)?cleanupPreview.safe_preview.filter((x:any)=>x.batch_id===cleanupTarget.id):[];
+  const retainedRows=Array.isArray(cleanupPreview.retained_preview)?cleanupPreview.retained_preview.filter((x:any)=>x.batch_id===cleanupTarget.id):[];
+  if(!safeRows.length||retainedRows.length){
+   setCleanupError("Cleanup diblokir. Batch ini masih memiliki jadwal yang harus dipertahankan atau tidak memiliki referensi yang aman dilepaskan. Periksa detail dan dependensinya.");
+   return;
+  }
+  if(!window.confirm("Lepaskan referensi batch CANCELLED "+cleanupTarget.batch_code+" pada "+safeRows.length+" jadwal yang telah lolos preview? Baris work_schedules, fingerprint mentah, absensi, lembur, dan payroll tidak akan dihapus."))return;
+  setCleanupLoading(true);setCleanupError("");
+  try{
+   const db=createClient();
+   const {data,error}=await db.rpc("execute_cancelled_schedule_cleanup",{p_batch_ids:[cleanupTarget.id]});
+   if(error)throw error;
+   if(!(data as any)?.success)throw new Error("Cleanup tidak dapat dikonfirmasi oleh database.");
+   setCleanupResult(data);
+   await loadScheduleBatches();
+   setNotice("Cleanup batch "+cleanupTarget.batch_code+" selesai. "+Number((data as any).detached_batch_links||0)+" referensi batch dilepaskan; "+Number((data as any).retained_with_dependencies||0)+" jadwal dipertahankan.");
+  }catch(e){setCleanupError(errorText(e));}
+  finally{setCleanupLoading(false);}
  }
  async function saveBatchRevision(){
   if(!selectedBatch||!batchReason.trim()){setBatchError("Alasan revisi wajib diisi.");return;}
@@ -350,8 +387,20 @@ export function ShiftSchedule(){
     <div className="mt-4 grid gap-3 sm:grid-cols-3"><div className="rounded-xl bg-emerald-50 p-3"><p className="text-xs text-emerald-700">Batch aktif</p><b className="text-2xl">{scheduleBatches.filter(x=>x.status==="ACTIVE").length}</b></div><div className="rounded-xl bg-amber-50 p-3"><p className="text-xs text-amber-700">Batch direvisi</p><b className="text-2xl">{scheduleBatches.filter(x=>x.status==="REVISED").length}</b></div><div className="rounded-xl bg-slate-100 p-3"><p className="text-xs text-slate-600">Batch dibatalkan</p><b className="text-2xl">{scheduleBatches.filter(x=>x.status==="CANCELLED").length}</b></div></div>
     <div className="mt-4 grid gap-3 md:grid-cols-4"><select value={batchDepartment} onChange={e=>setBatchDepartment(e.target.value)} className={field}><option value="ALL">Semua Departemen</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select><select value={batchLocation} onChange={e=>setBatchLocation(e.target.value)} className={field}><option value="ALL">Semua Lokasi</option><option>Plant 1</option><option>Plant 2</option></select><select value={batchStatus} onChange={e=>setBatchStatus(e.target.value)} className={field}><option value="ALL">Semua Status</option><option value="ACTIVE">AKTIF</option><option value="REVISED">DIREVISI</option><option value="CANCELLED">DIBATALKAN</option></select><div className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={batchSearch} onChange={e=>setBatchSearch(e.target.value)} placeholder="Cari batch / departemen" className={field+" pl-9"}/></div></div>
     {batchError&&<p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{batchError}</p>}
-    <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[900px] text-left text-xs"><thead className="bg-slate-50 text-slate-600"><tr><th className="p-3">Dibuat</th><th className="p-3">Kode Batch</th><th className="p-3">Departemen / Lokasi</th><th className="p-3">Periode</th><th className="p-3">Pola / Shift</th><th className="p-3">Karyawan</th><th className="p-3">Dibuat / Dilewati</th><th className="p-3">Status</th><th className="p-3">Aksi</th></tr></thead><tbody>{filteredScheduleBatches.map(batch=><tr key={batch.id} className="border-t"><td className="p-3">{new Date(batch.created_at).toLocaleString("id-ID")}</td><td className="p-3 font-semibold">{batch.batch_code}</td><td className="p-3">{batch.departments?.name||"Semua"} / {batch.location_label||"—"}</td><td className="p-3">{batch.start_date} – {batch.end_date}</td><td className="p-3">{batch.schedule_pattern||"—"}</td><td className="p-3">{batch.total_employees}</td><td className="p-3">{batch.total_created} / {batch.total_skipped}</td><td className="p-3"><span className={"rounded-full px-2 py-1 "+(batch.status==="CANCELLED"?"bg-slate-100":batch.status==="REVISED"?"bg-amber-100 text-amber-800":"bg-emerald-100 text-emerald-800")}>{batch.status==="CANCELLED"?"DIBATALKAN":batch.status==="REVISED"?"DIREVISI":"AKTIF"}</span></td><td className="p-3"><button onClick={()=>void openBatchDetail(batch)} className="rounded-lg border px-3 py-1.5">Detail</button></td></tr>)}{!filteredScheduleBatches.length&&<tr><td colSpan={9} className="p-8 text-center text-slate-500">{batchLoading?"Memuat riwayat...":"Belum ada batch pada filter ini. Batch lama mungkin belum memiliki identitas batch."}</td></tr>}</tbody></table></div>
+    <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[900px] text-left text-xs"><thead className="bg-slate-50 text-slate-600"><tr><th className="p-3">Dibuat</th><th className="p-3">Kode Batch</th><th className="p-3">Departemen / Lokasi</th><th className="p-3">Periode</th><th className="p-3">Pola / Shift</th><th className="p-3">Karyawan</th><th className="p-3">Dibuat / Dilewati</th><th className="p-3">Status</th><th className="p-3">Aksi</th></tr></thead><tbody>{filteredScheduleBatches.map(batch=><tr key={batch.id} className="border-t"><td className="p-3">{new Date(batch.created_at).toLocaleString("id-ID")}</td><td className="p-3 font-semibold">{batch.batch_code}</td><td className="p-3">{batch.departments?.name||"Semua"} / {batch.location_label||"—"}</td><td className="p-3">{batch.start_date} – {batch.end_date}</td><td className="p-3">{batch.schedule_pattern||"—"}</td><td className="p-3">{batch.total_employees}</td><td className="p-3">{batch.total_created} / {batch.total_skipped}</td><td className="p-3"><span className={"rounded-full px-2 py-1 "+(batch.status==="CANCELLED"?"bg-slate-100":batch.status==="REVISED"?"bg-amber-100 text-amber-800":"bg-emerald-100 text-emerald-800")}>{batch.status==="CANCELLED"?"DIBATALKAN":batch.status==="REVISED"?"DIREVISI":"AKTIF"}</span></td><td className="p-3"><div className="flex flex-wrap gap-1.5"><button onClick={()=>void openBatchDetail(batch)} className="rounded-lg border px-3 py-1.5">Detail</button>{batch.status==="CANCELLED"&&<button onClick={()=>void previewCancelledBatchCleanup(batch)} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 font-medium text-amber-800">Bersihkan</button>}</div></td></tr>)}{!filteredScheduleBatches.length&&<tr><td colSpan={9} className="p-8 text-center text-slate-500">{batchLoading?"Memuat riwayat...":"Belum ada batch pada filter ini. Batch lama mungkin belum memiliki identitas batch."}</td></tr>}</tbody></table></div>
    </div>
+
+   {cleanupTarget&&<div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/50 p-3 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="cleanup-title"><div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
+    <div className="flex items-start justify-between gap-3"><div><h3 id="cleanup-title" className="font-semibold text-slate-900">Bersihkan Referensi Batch CANCELLED</h3><p className="mt-1 text-xs text-slate-500">{cleanupTarget.batch_code} · {cleanupTarget.start_date} – {cleanupTarget.end_date}</p></div><button onClick={()=>setCleanupTarget(null)} className="rounded-lg border px-3 py-2 text-xs"><X size={13} className="mr-1 inline"/> Tutup</button></div>
+    <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">Fungsi ini bukan hard delete. Sistem hanya melepaskan batch_id dari jadwal yang tidak memiliki dependensi. Jadwal, fingerprint mentah, histori absensi, lembur, dan payroll tetap dipertahankan. Preview harus berhasil sebelum tombol eksekusi tersedia.</p>
+    {cleanupLoading&&!cleanupPreview&&!cleanupResult?<p className="py-8 text-center text-sm text-slate-500">Memeriksa dependensi jadwal...</p>:null}
+    {cleanupPreview&&<><div className="mt-4 grid gap-3 sm:grid-cols-3"><div className="rounded-xl bg-slate-100 p-3"><p className="text-xs text-slate-500">Total jadwal CANCELLED</p><b className="text-2xl">{Number(cleanupPreview.cancelled_schedule_count||0)}</b></div><div className="rounded-xl bg-emerald-50 p-3"><p className="text-xs text-emerald-700">Aman dilepaskan (semua batch)</p><b className="text-2xl">{Number(cleanupPreview.safe_to_detach_count||0)}</b></div><div className="rounded-xl bg-amber-50 p-3"><p className="text-xs text-amber-800">Dipertahankan (semua batch)</p><b className="text-2xl">{Number(cleanupPreview.retained_with_dependencies_count||0)}</b></div></div>
+    <div className="mt-3 rounded-xl border p-3"><h4 className="text-sm font-semibold">Hasil untuk batch ini</h4><p className="mt-1 text-xs text-slate-600">Aman: {cleanupPreview.safe_preview?.filter((x:any)=>x.batch_id===cleanupTarget.id).length||0} jadwal · Dipertahankan: {cleanupPreview.retained_preview?.filter((x:any)=>x.batch_id===cleanupTarget.id).length||0} jadwal.</p></div>
+    <details className="mt-3 rounded-xl border p-3"><summary className="cursor-pointer text-xs font-semibold">Lihat jadwal yang dipertahankan untuk batch ini</summary><div className="mt-2 max-h-48 overflow-auto text-xs">{(cleanupPreview.retained_preview||[]).filter((x:any)=>x.batch_id===cleanupTarget.id).map((x:any)=><p key={x.work_schedule_id} className="border-t py-2">{x.work_date} · {x.employee_id} — Absensi: {x.attendance_count}, lembur: {x.overtime_count}, payroll: {x.payroll_count}, sumber fingerprint lembur: {x.fingerprint_overtime_source_count}</p>)}</div></details></>}
+    {cleanupResult&&<div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">Cleanup selesai: {cleanupResult.detached_batch_links} referensi dilepaskan, {cleanupResult.retained_with_dependencies} jadwal dipertahankan. Tidak ada data histori yang dihapus.</div>}
+    {cleanupError&&<p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{cleanupError}</p>}
+    <div className="mt-4 flex flex-wrap justify-end gap-2"><button onClick={()=>void previewCancelledBatchCleanup(cleanupTarget)} disabled={cleanupLoading} className="rounded-lg border px-3 py-2 text-xs">Preview Ulang</button><button onClick={()=>void executeCancelledBatchCleanup()} disabled={cleanupLoading||!cleanupPreview||Boolean(cleanupPreview.retained_preview?.some((x:any)=>x.batch_id===cleanupTarget.id))||!(cleanupPreview.safe_preview||[]).some((x:any)=>x.batch_id===cleanupTarget.id)||Boolean(cleanupResult)} className="rounded-lg bg-rose-700 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">{cleanupLoading?"Memproses...":"Konfirmasi Bersihkan Referensi"}</button></div>
+   </div></div>}
    {selectedBatch&&<div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-3 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="batch-detail-title"><div className="max-h-[90vh] w-full max-w-6xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:p-5">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 id="batch-detail-title" className="font-semibold text-slate-900">Detail {selectedBatch.batch_code}</h3><p className="mt-1 text-xs text-slate-500">{selectedBatch.start_date} – {selectedBatch.end_date} · {selectedBatch.departments?.name||"Semua departemen"} · {selectedBatch.location_label||"Semua lokasi"} · {selectedBatch.total_employees} karyawan</p></div><button onClick={()=>setSelectedBatch(null)} className="rounded-lg border px-3 py-2 text-xs"><X size={13} className="mr-1 inline"/> Tutup</button></div>
     <div className="mt-3 flex flex-wrap items-center gap-2"><input value={batchDetailSearch} onChange={e=>setBatchDetailSearch(e.target.value)} placeholder="Cari nama / NPK" className={field+" max-w-sm"}/>{selectedBatch.status!=="CANCELLED"&&<button onClick={()=>setShowBatchEditor(x=>!x)} className="rounded-lg bg-[#176044] px-3 py-2 text-xs text-white"><Pencil size={13} className="mr-1 inline"/> Revisi Jadwal</button>}</div>

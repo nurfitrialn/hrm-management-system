@@ -36,6 +36,9 @@ returns jsonb language plpgsql security definer set search_path=public
 as $$
 declare v_result jsonb;
 begin
+  -- SECURITY: browser calls must carry a real Supabase user session.
+  -- SQL Editor runs without auth.uid(); use the separate read-only audit SQL
+  -- documented in the repository instead of bypassing this check.
   if auth.uid() is null or not public.is_hr_admin() then
     raise exception 'Akses hanya untuk HRD atau SUPER_ADMIN.';
   end if;
@@ -67,8 +70,8 @@ begin
   select jsonb_build_object(
     'cancelled_batch_count',(select count(distinct batch_id) from dependencies),
     'cancelled_schedule_count',(select count(*) from dependencies),
-    'safe_to_detach_count',(select count(*) from dependencies where attendance_count=0 and overtime_count=0 and payroll_count=0),
-    'retained_with_dependencies_count',(select count(*) from dependencies where attendance_count>0 or overtime_count>0 or payroll_count>0),
+    'safe_to_detach_count',(select count(*) from dependencies where attendance_count=0 and overtime_count=0 and payroll_count=0 and fingerprint_overtime_source_count=0),
+    'retained_with_dependencies_count',(select count(*) from dependencies where attendance_count>0 or overtime_count>0 or payroll_count>0 or fingerprint_overtime_source_count>0),
     'attendance_dependency_count',(select coalesce(sum(attendance_count),0) from dependencies),
     'overtime_dependency_count',(select coalesce(sum(overtime_count),0) from dependencies),
     'payroll_dependency_count',(select coalesce(sum(payroll_count),0) from dependencies),
@@ -77,13 +80,14 @@ begin
       'work_schedule_id',id,'batch_id',batch_id,'batch_code',batch_code,
       'employee_id',employee_id,'work_date',work_date
     ) order by work_date,employee_id),'[]'::jsonb) from dependencies
-      where attendance_count=0 and overtime_count=0 and payroll_count=0),
+      where attendance_count=0 and overtime_count=0 and payroll_count=0 and fingerprint_overtime_source_count=0),
     'retained_preview',(select coalesce(jsonb_agg(jsonb_build_object(
       'work_schedule_id',id,'batch_id',batch_id,'batch_code',batch_code,
       'employee_id',employee_id,'work_date',work_date,
-      'attendance_count',attendance_count,'overtime_count',overtime_count,'payroll_count',payroll_count
+      'attendance_count',attendance_count,'overtime_count',overtime_count,'payroll_count',payroll_count,
+      'fingerprint_overtime_source_count',fingerprint_overtime_source_count
     ) order by work_date,employee_id),'[]'::jsonb) from dependencies
-      where attendance_count>0 or overtime_count>0 or payroll_count>0)
+      where attendance_count>0 or overtime_count>0 or payroll_count>0 or fingerprint_overtime_source_count>0)
   ) into v_result;
   return v_result;
 end;
