@@ -1,6 +1,6 @@
 -- Controlled cleanup for schedules attached to CANCELLED batches.
--- This migration creates preview/execute RPCs only; it does not run cleanup.
--- Fingerprint raw logs, attendance history, overtime and payroll are never deleted.
+-- Migration adds preview and execute procedures only; cleanup is not run here.
+-- Fingerprint raw logs, attendance, overtime and payroll are never deleted.
 
 create table if not exists public.cancelled_schedule_cleanup_audit (
   id uuid primary key default gen_random_uuid(),
@@ -29,53 +29,41 @@ drop policy if exists cancelled_schedule_cleanup_audit_hr_read on public.cancell
 create policy cancelled_schedule_cleanup_audit_hr_read
   on public.cancelled_schedule_cleanup_audit
   for select to authenticated using (public.is_hr_admin());
-
 grant select on public.cancelled_schedule_cleanup_audit to authenticated;
 
 create or replace function public.preview_cancelled_schedule_cleanup()
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
+returns jsonb language plpgsql security definer set search_path=public
 as $$
-declare
-  v_actor uuid := auth.uid();
-  v_result jsonb;
+declare v_result jsonb;
 begin
-  if v_actor is null or not public.is_hr_admin() then
+  if auth.uid() is null or not public.is_hr_admin() then
     raise exception 'Akses hanya untuk HRD atau SUPER_ADMIN.';
   end if;
-
   with cancelled_schedules as (
-    select ws.id, ws.batch_id, ws.employee_id, ws.work_date, b.batch_code
+    select ws.id,ws.batch_id,ws.employee_id,ws.work_date,b.batch_code
     from public.work_schedules ws
     join public.work_schedule_batches b on b.id=ws.batch_id
     where b.status='CANCELLED'
-  ),
-  dependencies as (
-    select
-      cs.*,
-      (select count(*)::integer from public.attendance_records ar
-        where ar.work_schedule_id=cs.id) as attendance_count,
+  ), dependencies as (
+    select cs.*,
+      (select count(*)::integer from public.attendance_records ar where ar.work_schedule_id=cs.id) attendance_count,
       (select count(*)::integer from public.overtime_records ot
         where ot.source_work_schedule_id=cs.id
-           or (ot.employee_id=cs.employee_id and ot.work_date=cs.work_date)) as overtime_count,
+          or (ot.employee_id=cs.employee_id and ot.work_date=cs.work_date)) overtime_count,
       (select count(distinct pd.id)::integer
        from public.payroll_details pd
        join public.payroll_runs pr on pr.id=pd.payroll_run_id
        join public.payroll_periods pp on pp.id=pr.payroll_period_id
        where pr.status<>'REJECTED'
          and pp.start_date<=cs.work_date and pp.end_date>=cs.work_date
-         and pd.employee_id=cs.employee_id) as payroll_count
+         and pd.employee_id=cs.employee_id) payroll_count
     from cancelled_schedules cs
   )
   select jsonb_build_object(
     'cancelled_batch_count',(select count(distinct batch_id) from dependencies),
     'cancelled_schedule_count',(select count(*) from dependencies),
-    'safe_to_detach_count',(select count(*) from dependencies
-      where attendance_count=0 and overtime_count=0 and payroll_count=0),
-    'retained_with_dependencies_count',(select count(*) from dependencies
-      where attendance_count>0 or overtime_count>0 or payroll_count>0),
+    'safe_to_detach_count',(select count(*) from dependencies where attendance_count=0 and overtime_count=0 and payroll_count=0),
+    'retained_with_dependencies_count',(select count(*) from dependencies where attendance_count>0 or overtime_count>0 or payroll_count>0),
     'attendance_dependency_count',(select coalesce(sum(attendance_count),0) from dependencies),
     'overtime_dependency_count',(select coalesce(sum(overtime_count),0) from dependencies),
     'payroll_dependency_count',(select coalesce(sum(payroll_count),0) from dependencies),
@@ -87,27 +75,22 @@ begin
     'retained_preview',(select coalesce(jsonb_agg(jsonb_build_object(
       'work_schedule_id',id,'batch_id',batch_id,'batch_code',batch_code,
       'employee_id',employee_id,'work_date',work_date,
-      'attendance_count',attendance_count,'overtime_count',overtime_count,
-      'payroll_count',payroll_count
+      'attendance_count',attendance_count,'overtime_count',overtime_count,'payroll_count',payroll_count
     ) order by work_date,employee_id),'[]'::jsonb) from dependencies
       where attendance_count>0 or overtime_count>0 or payroll_count>0)
   ) into v_result;
-
   return v_result;
 end;
 $$;
 
 create or replace function public.execute_cancelled_schedule_cleanup(p_batch_ids uuid[] default null)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
+returns jsonb language plpgsql security definer set search_path=public
 as $$
 declare
-  v_actor uuid := auth.uid();
+  v_actor uuid:=auth.uid();
   v_schedule record;
-  v_detached integer := 0;
-  v_retained integer := 0;
+  v_detached integer:=0;
+  v_retained integer:=0;
   v_attendance integer;
   v_overtime integer;
   v_payroll integer;
@@ -116,8 +99,13 @@ begin
     raise exception 'Akses hanya untuk HRD atau SUPER_ADMIN.';
   end if;
 
-  -- Execute only the rows that remain dependency-free at execution time.
-  -- Batch and schedule locks prevent a concurrent transaction from racing cleanup.
+  -- Serialize cleanup against cancellation/revision on the same batch.
+  perform b.id
+  from public.work_schedule_batches b
+  where b.status='CANCELLED' and (p_batch_ids is null or b.id=any(p_batch_ids))
+  order by b.id
+  for update;
+
   for v_schedule in
     select ws.id,ws.batch_id,ws.employee_id,ws.work_date,b.batch_code
     from public.work_schedules ws
@@ -125,7 +113,7 @@ begin
     where b.status='CANCELLED'
       and (p_batch_ids is null or ws.batch_id=any(p_batch_ids))
     order by ws.batch_id,ws.work_date,ws.employee_id
-    for update of ws,b
+    for update of ws
   loop
     select count(*)::integer into v_attendance
     from public.attendance_records ar where ar.work_schedule_id=v_schedule.id;
@@ -157,7 +145,6 @@ begin
       set batch_id=null,
           notes=concat_ws(E'\\n',nullif(notes,''),'Referensi batch CANCELLED dilepas melalui cleanup terkontrol; jadwal dan fingerprint historis dipertahankan.')
       where id=v_schedule.id and batch_id=v_schedule.batch_id;
-
       v_detached:=v_detached+1;
     else
       insert into public.cancelled_schedule_cleanup_audit(
@@ -175,21 +162,13 @@ begin
   end loop;
 
   insert into public.audit_logs(actor_id,action,entity_table,before_data,after_data)
-  values(
-    v_actor,'CANCELLED_SCHEDULE_BATCH_CLEANUP','work_schedules',
+  values(v_actor,'CANCELLED_SCHEDULE_BATCH_CLEANUP','work_schedules',
     jsonb_build_object('batch_ids',p_batch_ids),
-    jsonb_build_object('detached_batch_links',v_detached,'retained_with_dependencies',v_retained,'executed_at',now())
-  );
+    jsonb_build_object('detached_batch_links',v_detached,'retained_with_dependencies',v_retained,'executed_at',now()));
 
-  return jsonb_build_object(
-    'success',true,
-    'detached_batch_links',v_detached,
-    'retained_with_dependencies',v_retained,
-    'fingerprint_raw_logs_deleted',0,
-    'attendance_records_deleted',0,
-    'overtime_records_deleted',0,
-    'payroll_records_deleted',0
-  );
+  return jsonb_build_object('success',true,'detached_batch_links',v_detached,
+    'retained_with_dependencies',v_retained,'fingerprint_raw_logs_deleted',0,
+    'attendance_records_deleted',0,'overtime_records_deleted',0,'payroll_records_deleted',0);
 end;
 $$;
 
@@ -199,6 +178,6 @@ grant execute on function public.preview_cancelled_schedule_cleanup() to authent
 grant execute on function public.execute_cancelled_schedule_cleanup(uuid[]) to authenticated;
 
 comment on function public.preview_cancelled_schedule_cleanup() is
-  'Read-only preview of schedules linked to CANCELLED batches with attendance/overtime/payroll dependencies.';
+  'Read-only preview of schedules linked to CANCELLED batches and their attendance/overtime/payroll dependencies.';
 comment on function public.execute_cancelled_schedule_cleanup(uuid[]) is
-  'Detaches only batch_id references on dependency-free schedules from CANCELLED batches. Never deletes schedule, raw fingerprint, attendance, overtime or payroll rows.';
+  'Detaches only dependency-free batch_id references from cancelled schedules. Does not delete schedule, raw fingerprint, attendance, overtime or payroll rows.';
