@@ -102,11 +102,10 @@ export function AttendanceDaily(){
       setDecisionRows((decisions||[]) as any[]);
       const {data:exemptions,error:exemptionError}=await supabase
         .from("attendance_late_exemptions")
-        .select("id,attendance_record_id,employee_id,reason_code,reason_detail,status,submitted_by,submitted_at,decided_by,decided_at,decision_note")
-        .gte("submitted_at",dateFrom+"T00:00:00")
-        .lte("submitted_at",dateTo+"T23:59:59");
+        .select("id,attendance_record_id,employee_id,reason_code,reason_detail,status,submitted_by,submitted_at,decided_by,decided_at,decision_note");
       if(exemptionError && exemptionError.code!=="42P01")throw exemptionError;
-      setLateExemptions((exemptions||[]) as any[]);
+      const rangeExemptions=(exemptions||[]).filter((x:any)=>{const record=(attendanceResult.data||[]).find((r:any)=>r.id===x.attendance_record_id);return record&&record.attendance_date>=dateFrom&&record.attendance_date<=dateTo;});
+      setLateExemptions(rangeExemptions as any[]);
 
       setEmployees((employeeResult.data||[]) as Employee[]);
       setDepartments(deptResult.data||[]);
