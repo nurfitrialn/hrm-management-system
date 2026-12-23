@@ -31,22 +31,21 @@ create policy cancelled_schedule_cleanup_audit_hr_read
   for select to authenticated using (public.is_hr_admin());
 grant select on public.cancelled_schedule_cleanup_audit to authenticated;
 
-create or replace function public.preview_cancelled_schedule_cleanup()
+create or replace function public.preview_cancelled_schedule_cleanup(p_batch_id uuid default null)
 returns jsonb language plpgsql security definer set search_path=public
 as $$
 declare v_result jsonb;
 begin
-  -- SECURITY: browser calls must carry a real Supabase user session.
-  -- SQL Editor runs without auth.uid(); use the separate read-only audit SQL
-  -- documented in the repository instead of bypassing this check.
   if auth.uid() is null or not public.is_hr_admin() then
     raise exception 'Akses hanya untuk HRD atau SUPER_ADMIN.';
   end if;
+
   with cancelled_schedules as (
     select ws.id,ws.batch_id,ws.employee_id,ws.work_date,b.batch_code
     from public.work_schedules ws
     join public.work_schedule_batches b on b.id=ws.batch_id
     where b.status='CANCELLED'
+      and (p_batch_id is null or ws.batch_id=p_batch_id)
   ), dependencies as (
     select cs.*,
       (select count(*)::integer from public.attendance_records ar where ar.work_schedule_id=cs.id) attendance_count,
@@ -66,12 +65,19 @@ begin
          and pp.start_date<=cs.work_date and pp.end_date>=cs.work_date
          and pd.employee_id=cs.employee_id) payroll_count
     from cancelled_schedules cs
+  ), safe_counts as (
+    select * from dependencies
+    where attendance_count=0 and overtime_count=0 and payroll_count=0 and fingerprint_overtime_source_count=0
+  ), retained_counts as (
+    select * from dependencies
+    where attendance_count>0 or overtime_count>0 or payroll_count>0 or fingerprint_overtime_source_count>0
   )
   select jsonb_build_object(
+    'scope_batch_id',p_batch_id,
     'cancelled_batch_count',(select count(distinct batch_id) from dependencies),
     'cancelled_schedule_count',(select count(*) from dependencies),
-    'safe_to_detach_count',(select count(*) from dependencies where attendance_count=0 and overtime_count=0 and payroll_count=0 and fingerprint_overtime_source_count=0),
-    'retained_with_dependencies_count',(select count(*) from dependencies where attendance_count>0 or overtime_count>0 or payroll_count>0 or fingerprint_overtime_source_count>0),
+    'safe_to_detach_count',(select count(*) from safe_counts),
+    'retained_with_dependencies_count',(select count(*) from retained_counts),
     'attendance_dependency_count',(select coalesce(sum(attendance_count),0) from dependencies),
     'overtime_dependency_count',(select coalesce(sum(overtime_count),0) from dependencies),
     'payroll_dependency_count',(select coalesce(sum(payroll_count),0) from dependencies),
@@ -79,19 +85,25 @@ begin
     'safe_preview',(select coalesce(jsonb_agg(jsonb_build_object(
       'work_schedule_id',id,'batch_id',batch_id,'batch_code',batch_code,
       'employee_id',employee_id,'work_date',work_date
-    ) order by work_date,employee_id),'[]'::jsonb) from dependencies
-      where attendance_count=0 and overtime_count=0 and payroll_count=0 and fingerprint_overtime_source_count=0),
+    ) order by work_date,employee_id),'[]'::jsonb) from safe_counts),
     'retained_preview',(select coalesce(jsonb_agg(jsonb_build_object(
       'work_schedule_id',id,'batch_id',batch_id,'batch_code',batch_code,
       'employee_id',employee_id,'work_date',work_date,
       'attendance_count',attendance_count,'overtime_count',overtime_count,'payroll_count',payroll_count,
       'fingerprint_overtime_source_count',fingerprint_overtime_source_count
-    ) order by work_date,employee_id),'[]'::jsonb) from dependencies
-      where attendance_count>0 or overtime_count>0 or payroll_count>0 or fingerprint_overtime_source_count>0)
+    ) order by work_date,employee_id),'[]'::jsonb) from retained_counts)
   ) into v_result;
   return v_result;
 end;
 $$;
+
+-- Preserve the existing no-argument RPC signature for any current callers.
+drop function if exists public.preview_cancelled_schedule_cleanup();
+create function public.preview_cancelled_schedule_cleanup()
+returns jsonb language sql security definer set search_path=public
+as $function$
+  select public.preview_cancelled_schedule_cleanup(null::uuid);
+$function$;
 
 create or replace function public.execute_cancelled_schedule_cleanup(p_batch_ids uuid[] default null)
 returns jsonb language plpgsql security definer set search_path=public
@@ -110,7 +122,6 @@ begin
     raise exception 'Akses hanya untuk HRD atau SUPER_ADMIN.';
   end if;
 
-  -- Serialize cleanup against cancellation/revision on the same batch.
   perform b.id
   from public.work_schedule_batches b
   where b.status='CANCELLED' and (p_batch_ids is null or b.id=any(p_batch_ids))
