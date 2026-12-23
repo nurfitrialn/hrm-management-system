@@ -227,7 +227,7 @@ export function PayrollManagement() {
   const [previewVariancePosition,setPreviewVariancePosition]=useState("ALL");
   const [previewVarianceSearch,setPreviewVarianceSearch]=useState("");
   const [previewOpen,setPreviewOpen]=useState(false);
-  const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{code:string;name:string;type:string;method:string;amount:number;note:string}>;offDays:number;scheduledDays:number;unpaidAbsenceDays:number;presentDays:number;lateMinutes:number;payableDays:number;unresolvedDays:number;paidSkdDays:number;workAccidentDays:number;unpaidSkdDays:number;basePay:number|null;fixedEarnings:number;fixedDeductions:number;transportAmount:number|null;transportStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE";transportDetail:string;overtimeMinutes:number;overtimeAmount:number|null;overtimeStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE";bpjsAmount:number;bpjsHealthAmount:number;bpjsEmploymentAmount:number;bpjsHealthAssigned:boolean;bpjsEmploymentAssigned:boolean;bpjsStatus:"KNOWN"|"PENDING";previousNet:number|null;netDelta:number|null;grossKnown:number|null;deductionKnown:number;netKnown:number|null;issues:string[];blockers:string[]}>>([]);
+  const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{code:string;name:string;type:string;method:string;amount:number;note:string}>;offDays:number;scheduledDays:number;unpaidAbsenceDays:number;presentDays:number;lateMinutes:number;payableDays:number;unresolvedDays:number;paidSkdDays:number;workAccidentDays:number;unpaidSkdDays:number;basePay:number|null;fixedEarnings:number;fixedDeductions:number;transportAmount:number|null;transportStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE";transportDetail:string;overtimeMinutes:number;overtimeAmount:number|null;overtimeStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE";bpjsAmount:number;bpjsHealthAmount:number;bpjsEmploymentAmount:number;bpjsHealthAssigned:boolean;bpjsEmploymentAssigned:boolean;bpjsStatus:"KNOWN"|"PENDING";previousNet:number|null;netDelta:number|null;grossKnown:number|null;deductionKnown:number;netKnown:number|null;lateDispensation:{eligibleCount:number;unverifiedCount:number;pendingCount:number;approvedCount:number;rejectedCount:number;notSubmittedCount:number;deductionRequiredCount:number};issues:string[];blockers:string[]}>>([]);
   const [previewPolicySet,setPreviewPolicySet]=useState<EffectivePolicySet|null>(null);
   const [previewAudit,setPreviewAudit]=useState<Array<{employee:Employee;category:string;component:string;amount:number|null;status:"KNOWN"|"PENDING"|"EXCLUDED";detail:string}>>([]);
   const [previewLoading,setPreviewLoading]=useState(false);
@@ -447,7 +447,7 @@ export function PayrollManagement() {
           transport_amount:row.transportStatus==="KNOWN"?row.transportAmount:null,overtime_amount:row.overtimeStatus==="KNOWN"?row.overtimeAmount:null,total_earnings:row.grossKnown,total_deductions:row.deductionKnown,net_pay:row.netKnown,
           calculation_snapshot:{
             period:{id:currentPeriod.id,code:currentPeriod.period_code,start:currentPeriod.start_date,end:currentPeriod.end_date,payment_date:currentPeriod.payment_date},
-            compensation:row.compensation,attendance:{scheduled_days:row.scheduledDays,payable_days:row.payableDays,present_days:row.presentDays,unpaid_absence_days:row.unpaidAbsenceDays,unresolved_days:row.unresolvedDays,late_minutes:row.lateMinutes},
+            compensation:row.compensation,attendance:{scheduled_days:row.scheduledDays,payable_days:row.payableDays,present_days:row.presentDays,unpaid_absence_days:row.unpaidAbsenceDays,unresolved_days:row.unresolvedDays,late_minutes:row.lateMinutes},late_dispensation:row.lateDispensation,
             items:row.items,transport:{amount:row.transportAmount,status:row.transportStatus,detail:row.transportDetail},overtime:{minutes:row.overtimeMinutes,amount:row.overtimeAmount,status:row.overtimeStatus},
             bpjs:{amount:row.bpjsAmount,status:row.bpjsStatus},previous_net:row.previousNet,
             policy_versions:previewPolicySet?.sourceVersions||[],calculated_at:new Date().toISOString()
@@ -459,7 +459,7 @@ export function PayrollManagement() {
         period:{id:currentPeriod.id,code:currentPeriod.period_code,start_date:currentPeriod.start_date,end_date:currentPeriod.end_date,payment_date:currentPeriod.payment_date},
         policy_versions:previewPolicySet?.sourceVersions||[],
         pph21_mode:"EXCLUDED",
-        preview_audit:previewAudit.map(item=>({employee_id:item.employee.id,category:item.category,component:item.component,amount:item.amount,status:item.status,detail:item.detail})),
+        preview_audit:previewAudit.map(item=>({employee_id:item.employee.id,category:item.category,component:item.component,amount:item.amount,status:item.status,detail:item.detail})),late_dispensation:previewEmployees.map(row=>({employee_id:row.employee.id,employee_npk:row.employee.npk,...row.lateDispensation})),
         calculated_at:new Date().toISOString()
       };
       const hashInput=JSON.stringify({sourceSnapshot,details});
@@ -566,13 +566,14 @@ export function PayrollManagement() {
       if(missingSections.length)throw new Error("Kebijakan belum lengkap dan berlaku sejak awal periode "+dateLabel(currentPeriod.start_date)+": "+missingSections.join(", ")+". Setujui versi setiap kategori yang tanggal efektifnya tidak melewati awal periode.");
       if(!effectivePolicy)throw new Error("Belum ada kebijakan payroll yang disetujui dan efektif untuk periode ini.");
       // PPh 21 is intentionally excluded by company decision and does not block payroll readiness.
-      const [attendanceResult,overtimeResult,leaveResult,dayOffResult,sicknessResult,scheduledResult]=await Promise.all([
-        db.from("attendance_records").select("employee_id,attendance_date,status,verification_status,check_in,check_out,effective_work_minutes,late_minutes,work_schedule_id").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",previewCutoffDate).limit(30000),
+      const [attendanceResult,overtimeResult,leaveResult,dayOffResult,sicknessResult,scheduledResult,lateExemptionResult]=await Promise.all([
+        db.from("attendance_records").select("id,employee_id,attendance_date,status,verification_status,check_in,check_out,effective_work_minutes,late_minutes,work_schedule_id").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",previewCutoffDate).limit(30000),
         db.from("overtime_records").select("id,employee_id,work_date,approved_minutes,status").gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).eq("status","APPROVED").limit(20000),
         db.from("leave_requests").select("employee_id,start_date,end_date,requested_days,status,is_paid").lte("start_date",previewCutoffDate).gte("end_date",currentPeriod.start_date).eq("status","APPROVED").limit(10000),
         db.from("work_schedules").select("employee_id,work_date").eq("schedule_status","DAY_OFF").gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).limit(30000),
         db.from("sickness_records").select("employee_id,sick_date,sick_category,days,payment_status,is_approved,payroll_treatment").gte("sick_date",currentPeriod.start_date).lte("sick_date",previewCutoffDate).eq("is_approved",true).limit(20000),
-        db.from("work_schedules").select("employee_id,work_date").eq("schedule_status","SCHEDULED").gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).limit(30000)
+        db.from("work_schedules").select("employee_id,work_date").eq("schedule_status","SCHEDULED").gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).limit(30000),
+        db.from("attendance_late_exemptions").select("id,employee_id,attendance_record_id,attendance_date,status,payroll_resolution_status,reason_code,reason_detail,submitted_at,decided_at,decision_note").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",previewCutoffDate).limit(20000)
       ]);
       if(attendanceResult.error)throw new Error("Data absensi: "+attendanceResult.error.message);
       if(overtimeResult.error)throw new Error("Data lembur: "+overtimeResult.error.message);
@@ -580,6 +581,7 @@ export function PayrollManagement() {
       if(dayOffResult.error)throw new Error("Data jadwal OFF: "+dayOffResult.error.message);
       if(sicknessResult.error)throw new Error("Data sakit: "+sicknessResult.error.message);
       if(scheduledResult.error)throw new Error("Data jadwal kerja: "+scheduledResult.error.message);
+      if(lateExemptionResult.error)throw new Error("Data dispensasi keterlambatan: "+lateExemptionResult.error.message);
       const previousPayrollByEmployee=new Map<string,{net:number;gross:number;deductions:number;lineItems:Array<{description:string;item_type:string;amount:number}>}>();
       let previousPayrollLabel:string|null=null;
       let previousWarning="";
@@ -670,6 +672,21 @@ export function PayrollManagement() {
         const manualDeductionRows=otherDeductions.filter(x=>x.employee_id===employee.id&&x.effective_from<=previewCutoffDate&&(!x.effective_to||x.effective_to>=currentPeriod.start_date));
         const fixedDeductions=items.filter(x=>x.type==="DEDUCTION"&&x.method==="FIXED").reduce((sum,x)=>sum+x.amount,0);
         const attendanceRows=(attendanceResult.data||[]).filter(x=>x.employee_id===employee.id);
+        const employeeLateExemptions=(lateExemptionResult.data||[]).filter(x=>x.employee_id===employee.id);
+        const lateExemptionsByAttendance=new Map(employeeLateExemptions.map((x:any)=>[x.attendance_record_id,x]));
+        const eligibleLateAttendance=attendanceRows.filter((x:any)=>{
+          if(Number(x.late_minutes||0)<=0||!x.check_in||!["LATE","PRESENT"].includes(String(x.status||"").toUpperCase()))return false;
+          const clock=new Date(x.check_in).toLocaleTimeString("en-GB",{timeZone:"Asia/Jakarta",hour:"2-digit",minute:"2-digit",hour12:false});
+          return clock>="09:00";
+        });
+        const unverifiedLateRows=eligibleLateAttendance.filter((x:any)=>x.verification_status==="UNVERIFIED");
+        const verifiedLateRows=eligibleLateAttendance.filter((x:any)=>["VERIFIED","LOCKED"].includes(String(x.verification_status||"").toUpperCase()));
+        const pendingLateRows=verifiedLateRows.filter((x:any)=>lateExemptionsByAttendance.get(x.id)?.status==="PENDING");
+        const approvedLateRows=verifiedLateRows.filter((x:any)=>lateExemptionsByAttendance.get(x.id)?.status==="APPROVED");
+        const rejectedLateRows=verifiedLateRows.filter((x:any)=>lateExemptionsByAttendance.get(x.id)?.status==="REJECTED");
+        const noRequestLateRows=verifiedLateRows.filter((x:any)=>!lateExemptionsByAttendance.has(x.id));
+        const deductionRequiredLateRows=[...rejectedLateRows,...noRequestLateRows];
+        const lateDispensation={eligibleCount:eligibleLateAttendance.length,unverifiedCount:unverifiedLateRows.length,pendingCount:pendingLateRows.length,approvedCount:approvedLateRows.length,rejectedCount:rejectedLateRows.length,notSubmittedCount:noRequestLateRows.length,deductionRequiredCount:deductionRequiredLateRows.length};
         const verifiedAttendanceRows=attendanceRows.filter(x=>["VERIFIED","LOCKED"].includes(String(x.verification_status||"").toUpperCase()));
         const verifiedAttendanceByDate=new Map<string,any>();
         verifiedAttendanceRows.forEach(row=>{
@@ -944,6 +961,9 @@ export function PayrollManagement() {
         const previousPayroll=previousPayrollByEmployee.get(employee.id);
         const currentNet=netKnown;
         const blockers:string[]=[];
+        if(lateDispensation.unverifiedCount>0)blockers.push(lateDispensation.unverifiedCount+" keterlambatan setelah pukul 09.00 belum diverifikasi HRD.");
+        if(lateDispensation.pendingCount>0)blockers.push(lateDispensation.pendingCount+" pengajuan dispensasi keterlambatan masih menunggu keputusan HRD.");
+        if(lateDispensation.deductionRequiredCount>0)blockers.push(lateDispensation.deductionRequiredCount+" keterlambatan setelah pukul 09.00 memerlukan potongan 1 jam, tetapi formula nominal resmi belum tersedia. Payroll ditahan sampai kebijakan nominal potongan ditetapkan dan dicatat.");
         if(roleAllowanceAmbiguous)blockers.push("Record Tunjangan Jabatan pada tanggal efektif terbaru tidak unik; periksa ID record sumber.");
         if(matchingCompensations.length!==1)blockers.push(matchingCompensations.length===0?"Kompensasi tidak ditemukan pada periode.":"Riwayat kompensasi bertumpang tindih.");
 
@@ -962,7 +982,7 @@ export function PayrollManagement() {
         if(monthlyPartial&&prorataDays<=0)blockers.push("Dasar prorata periode parsial tidak tersedia.");
         if(monthlyPartial&&activeCalendarDays>prorataDays)blockers.push("Hari kalender efektif melebihi dasar prorata 22/25.");
         if(grossKnown===null||currentNet===null)blockers.push("Bruto atau netto belum dapat dihitung.");
-        return {employee,compensation:comp,items,offDays,scheduledDays,unpaidAbsenceDays,presentDays,lateMinutes,payableDays,unresolvedDays:unresolvedScheduleDates.length,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay:resolvedBasePay,fixedEarnings,fixedDeductions,transportAmount,transportStatus,transportDetail,overtimeMinutes,overtimeAmount,overtimeStatus,bpjsHealthAmount,bpjsEmploymentAmount,bpjsHealthAssigned,bpjsEmploymentAssigned,bpjsAmount,bpjsStatus,previousNet:previousPayroll?previousPayroll.net:null,netDelta:previousPayroll&&currentNet!==null?currentNet-previousPayroll.net:null,grossKnown,deductionKnown:fixedDeductions+(bpjsAmount-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0)),netKnown:currentNet,issues,blockers};
+        return {employee,compensation:comp,items,offDays,scheduledDays,unpaidAbsenceDays,presentDays,lateMinutes,payableDays,unresolvedDays:unresolvedScheduleDates.length,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay:resolvedBasePay,fixedEarnings,fixedDeductions,transportAmount,transportStatus,transportDetail,overtimeMinutes,overtimeAmount,overtimeStatus,bpjsHealthAmount,bpjsEmploymentAmount,bpjsHealthAssigned,bpjsEmploymentAssigned,bpjsAmount,bpjsStatus,previousNet:previousPayroll?previousPayroll.net:null,netDelta:previousPayroll&&currentNet!==null?currentNet-previousPayroll.net:null,grossKnown,deductionKnown:fixedDeductions+(bpjsAmount-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0)),netKnown:currentNet,lateDispensation,issues,blockers};
       }));
       setPreviewEmployees(rows);setPreviewOpen(true);setPreviewPolicySet(effectivePolicySet);
       const auditRows=rows.flatMap(row=>[
@@ -975,7 +995,8 @@ export function PayrollManagement() {
          ...(row.bpjsHealthAssigned?[{employee:row.employee,category:"BPJS",component:"Potongan BPJS Kesehatan",amount:row.bpjsStatus==="KNOWN"?row.bpjsHealthAmount:null,status:row.bpjsStatus,detail:row.bpjsStatus==="KNOWN"?"Bagian iuran karyawan sesuai penetapan BPJS Kesehatan.":"Penetapan BPJS Kesehatan perlu validasi."}]:[]),
          ...(row.bpjsEmploymentAssigned?[{employee:row.employee,category:"BPJS",component:"Potongan BPJS Ketenagakerjaan",amount:row.bpjsStatus==="KNOWN"?row.bpjsEmploymentAmount:null,status:row.bpjsStatus,detail:row.bpjsStatus==="KNOWN"?"Bagian iuran karyawan sesuai penetapan BPJS Ketenagakerjaan.":"Penetapan BPJS Ketenagakerjaan perlu validasi."}]:[]),
         {employee:row.employee,category:"Pajak",component:"PPh 21",amount:0,status:"EXCLUDED" as const,detail:"Dikecualikan sesuai kebijakan perusahaan."},
-        {employee:row.employee,category:"Potongan",component:"Potongan selain BPJS",amount:row.fixedDeductions,status:"KNOWN" as const,detail:"Nominal tetap yang tersimpan; perlu pemeriksaan periode efektif."}
+        {employee:row.employee,category:"Potongan",component:"Potongan selain BPJS",amount:row.fixedDeductions,status:"KNOWN" as const,detail:"Nominal tetap yang tersimpan; perlu pemeriksaan periode efektif."},
+        {employee:row.employee,category:"Dispensasi keterlambatan",component:row.lateDispensation.approvedCount+" disetujui · "+row.lateDispensation.pendingCount+" menunggu · "+row.lateDispensation.deductionRequiredCount+" potongan perlu rekonsiliasi",amount:null,status:row.lateDispensation.pendingCount>0||row.lateDispensation.unverifiedCount>0||row.lateDispensation.deductionRequiredCount>0?"PENDING" as const:"KNOWN" as const,detail:"Disetujui: bebas potongan 1 jam. Ditolak/tidak diajukan: potongan 1 jam berlaku. Nominal tidak dihitung otomatis karena formula resmi belum tersedia; payroll ditahan jika masih ada yang perlu direkonsiliasi."}
       ]);
       setPreviewAudit(auditRows);
       setPreviewReady(rows.length>0&&rows.length===employees.length&&rows.every(row=>row.blockers.length===0&&row.grossKnown!==null&&row.netKnown!==null)&&payrollReadiness);
@@ -2150,9 +2171,9 @@ export function PayrollManagement() {
      <span className="text-xs text-slate-500">{summaryFilteredEmployees.length} karyawan</span>
    </div>
    <div className="max-h-[70vh] overflow-auto">
-     <table className="min-w-[1250px] w-full text-left text-xs">
+     <table className="min-w-[1450px] w-full text-left text-xs">
        <thead className="sticky top-0 z-10 bg-slate-100 text-slate-600"><tr>
-         <th className="whitespace-nowrap px-3 py-3 font-semibold">NPK</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Nama Karyawan</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Departemen</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Jenis Gaji</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Gaji Pokok</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Transport</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Lembur</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Total Penghasilan</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Total Potongan</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">THP</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Status</th>
+         <th className="whitespace-nowrap px-3 py-3 font-semibold">NPK</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Nama Karyawan</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Departemen</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Jenis Gaji</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Gaji Pokok</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Transport</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Lembur</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Dispensasi Keterlambatan</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Total Penghasilan</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Total Potongan</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">THP</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Status</th>
        </tr></thead>
        <tbody className="divide-y divide-slate-100">
          {summaryFilteredEmployees.map(row=>{
@@ -2167,15 +2188,16 @@ export function PayrollManagement() {
              <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{payrollMoney(row.basePay)}</td>
              <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{row.transportStatus==="KNOWN"?payrollMoney(row.transportAmount):row.transportStatus==="PENDING"?"Perlu validasi":"—"}</td>
              <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{row.overtimeStatus==="KNOWN"?payrollMoney(row.overtimeAmount):row.overtimeStatus==="PENDING"?"Perlu validasi":"—"}</td>
+             <td className="min-w-44 px-3 py-3"><div className="font-medium">{row.lateDispensation.approvedCount>0?row.lateDispensation.approvedCount+" bebas potongan":row.lateDispensation.pendingCount>0?row.lateDispensation.pendingCount+" menunggu HRD":row.lateDispensation.deductionRequiredCount>0?row.lateDispensation.deductionRequiredCount+" potongan perlu validasi":"—"}</div>{row.lateDispensation.deductionRequiredCount>0&&<p className="mt-1 text-[10px] text-amber-700">Formula nominal belum tersedia</p>}</td>
              <td className="whitespace-nowrap px-3 py-3 text-right font-medium tabular-nums">{payrollMoney(row.grossKnown)}</td>
              <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{payrollMoney(row.deductionKnown)}</td>
              <td className="whitespace-nowrap px-3 py-3 text-right font-bold text-emerald-800 tabular-nums">{payrollMoney(row.netKnown)}</td>
              <td className="whitespace-nowrap px-3 py-3"><span className={"rounded-full px-2 py-1 text-[10px] font-semibold "+(row.blockers.length?"bg-amber-100 text-amber-800":"bg-emerald-100 text-emerald-800")}>{row.blockers.length?"Perlu validasi":"Siap diperiksa"}</span>{row.issues.length>0&&<p className="mt-1 max-w-48 whitespace-normal text-[10px] text-amber-700">{row.issues.length} catatan</p>}</td>
            </tr>;
          })}
-         {summaryFilteredEmployees.length===0&&<tr><td colSpan={11} className="px-4 py-10 text-center text-slate-500">Tidak ada karyawan yang sesuai filter.</td></tr>}
+         {summaryFilteredEmployees.length===0&&<tr><td colSpan={12} className="px-4 py-10 text-center text-slate-500">Tidak ada karyawan yang sesuai filter.</td></tr>}
        </tbody>
-       <tfoot className="sticky bottom-0 bg-slate-50 font-semibold text-slate-700"><tr><td colSpan={7} className="px-3 py-3">Jumlah karyawan: {summaryFilteredEmployees.length}</td><td className="whitespace-nowrap px-3 py-3 text-right">{payrollMoney(summaryFilteredEmployees.every(row=>row.grossKnown!==null)?summaryFilteredEmployees.reduce((sum,row)=>sum+Number(row.grossKnown||0),0):null)}</td><td className="whitespace-nowrap px-3 py-3 text-right">{payrollMoney(summaryFilteredEmployees.reduce((sum,row)=>sum+Number(row.deductionKnown||0),0))}</td><td className="whitespace-nowrap px-3 py-3 text-right text-emerald-800">{payrollMoney(summaryFilteredEmployees.every(row=>row.netKnown!==null)?summaryFilteredEmployees.reduce((sum,row)=>sum+Number(row.netKnown||0),0):null)}</td><td className="px-3 py-3">—</td></tr></tfoot>
+       <tfoot className="sticky bottom-0 bg-slate-50 font-semibold text-slate-700"><tr><td colSpan={8} className="px-3 py-3">Jumlah karyawan: {summaryFilteredEmployees.length}</td><td className="whitespace-nowrap px-3 py-3 text-right">{payrollMoney(summaryFilteredEmployees.every(row=>row.grossKnown!==null)?summaryFilteredEmployees.reduce((sum,row)=>sum+Number(row.grossKnown||0),0):null)}</td><td className="whitespace-nowrap px-3 py-3 text-right">{payrollMoney(summaryFilteredEmployees.reduce((sum,row)=>sum+Number(row.deductionKnown||0),0))}</td><td className="whitespace-nowrap px-3 py-3 text-right text-emerald-800">{payrollMoney(summaryFilteredEmployees.every(row=>row.netKnown!==null)?summaryFilteredEmployees.reduce((sum,row)=>sum+Number(row.netKnown||0),0):null)}</td><td className="px-3 py-3">—</td></tr></tfoot>
      </table>
    </div>
  </div></section>}
