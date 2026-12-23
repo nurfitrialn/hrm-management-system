@@ -249,8 +249,10 @@ export function AttendanceDaily(){
       const end=new Date(endDay+"T"+manualOut+":00");
       if(end<=start)throw new Error("Jam pulang harus setelah jam masuk.");
       const elapsed=Math.max(0,Math.floor((end.getTime()-start.getTime())/60000));
-      const manualSaturday=new Date(manualDate+"T00:00:00").getDay()===6;\n      const breakMinutes=isPlantOne?60:(manualSaturday&&["NS6","S1"].includes(shift?.shift_code||"")?0:Number(shift?.break_minutes??50));
-      const effective=Math.max(0,Math.min(manualSaturday&&["NS6","S1"].includes(shift?.shift_code||"")?300:Number.MAX_SAFE_INTEGER,elapsed-breakMinutes));
+      const manualSaturday=new Date(manualDate+"T00:00:00").getDay()===6;
+      const manualSaturdayNoBreak=manualSaturday&&["NS6","S1"].includes(shift?.shift_code||"");
+      const breakMinutes=isPlantOne?60:(manualSaturdayNoBreak?0:Number(shift?.break_minutes??50));
+      const effective=Math.max(0,manualSaturdayNoBreak?Math.min(300,elapsed):elapsed-breakMinutes);
       const scheduledStart=String(shift?.start_time||"08:00").slice(0,5);
       const standardStart=isPlantOne?"08:00":scheduledStart;
       const late=Math.max(0,Math.floor((start.getTime()-new Date(manualDate+"T"+standardStart+":00").getTime())/60000));
@@ -562,8 +564,10 @@ export function AttendanceDaily(){
             continue;
           }
           const late=Math.max(0,Math.round((entry.getTime()-expectedStart.getTime())/60000));
-          const noSaturdayBreak=dow===6&&["NS6","S1"].includes(shift);\n          const breakMinutes=noSaturdayBreak?0:(scheduleShift.break_minutes??rule.breakMinutes)+(rule.shortBreakMinutes??10);
-          const cap=dow===6?(saturdayShiftCode?Math.max(0,300-breakMinutes):rule.saturday):rule.weekday;
+          const noSaturdayBreak=dow===6&&["NS6","S1"].includes(shift);
+          const saturdayS2=dow===6&&shift==="S2";
+          const breakMinutes=noSaturdayBreak?0:saturdayS2?50:(scheduleShift.break_minutes??rule.breakMinutes)+(rule.shortBreakMinutes??10);
+          const cap=dow===6?(saturdayS2?250:noSaturdayBreak?300:(saturdayShiftCode?Math.max(0,300-breakMinutes):rule.saturday)):rule.weekday;
           const elapsed=exit?Math.max(0,Math.round((exit.getTime()-entry.getTime())/60000)):0;
           const effective=exit?Math.max(0,Math.min(cap,elapsed-breakMinutes)):0;
           const exitBeyondOperationalWindow=!!exit&&exit>operationalEnd;
@@ -577,7 +581,7 @@ export function AttendanceDaily(){
             unknownScans.some(scan=>scan.stamp>=entry&&scan.stamp<=windowEnd)?"Terdapat scan dengan keterangan tidak dikenali dalam jendela kerja.":null,
             !exit?"Scan pulang belum dapat ditentukan otomatis.":null,
             exitBeyondOperationalWindow?"Scan pulang tercatat setelah batas operasional shift ("+operationalEnd.toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"})+"); waktu scan tetap ditampilkan, tetapi wajib diperiksa HRD. Jam efektif tetap dibatasi aturan kerja dan tidak otomatis menjadi lembur.":null,
-            noSaturdayBreak?"Aturan Sabtu NS6/S1: tanpa istirahat; target jam efektif 300 menit.":"Istirahat utama dan break tambahan total "+breakMinutes+" menit dikurangkan dari jam efektif.",
+            noSaturdayBreak?"Aturan Sabtu NS6/S1: tanpa istirahat; target jam efektif 300 menit.":saturdayS2?"Aturan Sabtu S2: istirahat 50 menit; target jam efektif 250 menit.":"Istirahat utama dan break tambahan total "+breakMinutes+" menit dikurangkan dari jam efektif.",
             saturdayShiftCode?"Aturan Sabtu: "+(shift==="S2"?"Shift 2 16.00–21.00":"Shift 08.00–13.00")+"; batas akhir tersebut menjadi awal penghitungan lembur.":null,
             "Wajib diverifikasi HRD."
           ].filter(Boolean).join(" ");
