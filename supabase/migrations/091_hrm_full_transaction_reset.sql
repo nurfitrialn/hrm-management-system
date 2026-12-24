@@ -30,7 +30,6 @@ begin
   from (
     select 'work_schedules'::text table_name,count(*)::bigint row_count from public.work_schedules
     union all select 'work_schedule_batches',count(*) from public.work_schedule_batches
-    union all select 'work_schedule_audit_logs',count(*) from public.work_schedule_audit_logs
     union all select 'attendance_records',count(*) from public.attendance_records
     union all select 'attendance_raw_logs',count(*) from public.attendance_raw_logs
     union all select 'attendance_imports',count(*) from public.attendance_imports
@@ -48,14 +47,12 @@ begin
     union all select 'employee_salary_components',count(*) from public.employee_salary_components
     union all select 'employee_salary_history',count(*) from public.employee_salary_history
     union all select 'payroll_run_approvals',count(*) from public.payroll_run_approvals
-    union all select 'payroll_adjustments',count(*) from public.payroll_adjustments
     union all select 'payroll_runs',count(*) from public.payroll_runs
     union all select 'payroll_periods',count(*) from public.payroll_periods
     union all select 'payroll_details',count(*) from public.payroll_details
     union all select 'payroll_line_items',count(*) from public.payroll_line_items
     union all select 'payslips',count(*) from public.payslips
     union all select 'payroll_other_deductions',count(*) from public.payroll_other_deductions
-    union all select 'fingerprint_employee_mappings',count(*) from public.fingerprint_employee_mappings
   ) inventory;
 
   select jsonb_build_object(
@@ -70,14 +67,17 @@ begin
     'payroll_policies',(select count(*) from public.company_payroll_policies),
     'salary_component_definitions',(select count(*) from public.salary_components),
     'fingerprint_employee_mappings',(select count(*) from public.fingerprint_employee_mappings),
-    'work_rule_settings',(select count(*) from public.work_rule_settings)
+    'work_rule_settings',(select count(*) from public.work_rule_settings),
+    'fingerprint_employee_mappings',(select count(*) from public.fingerprint_employee_mappings),
+    'work_schedule_audit_logs',(select count(*) from public.work_schedule_audit_logs),
+    'cancelled_schedule_cleanup_audit',(select count(*) from public.cancelled_schedule_cleanup_audit),
+    'audit_logs',(select count(*) from public.audit_logs),
+    'payroll_calculation_policy_versions',(select count(*) from public.payroll_calculation_policy_versions),
+    'payroll_policy_effective_date_corrections',(select count(*) from public.payroll_policy_effective_date_corrections)
   ) into v_preserved;
 
   if exists(select 1 from public.payroll_adjustments) then
     v_blockers := v_blockers || jsonb_build_array('Payroll adjustments masih memiliki relasi antar-run; lakukan rekonsiliasi khusus sebelum reset.');
-  end if;
-  if exists(select 1 from public.payroll_policy_effective_date_corrections) then
-    v_blockers := v_blockers || jsonb_build_array('Riwayat koreksi tanggal efektif kebijakan payroll dipertahankan; periksa referensinya sebelum reset.');
   end if;
   -- Never destroy immutable payroll/payment evidence or finalized runs.
   if exists(select 1 from public.payroll_runs where status in ('APPROVED','PAID','CLOSED')
@@ -157,8 +157,6 @@ begin
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('payroll_details',v_count);
   delete from public.payroll_run_approvals where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('payroll_run_approvals',v_count);
-  delete from public.payroll_adjustments where id is not null;
-  get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('payroll_adjustments',v_count);
   delete from public.payroll_other_deductions where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('payroll_other_deductions',v_count);
   delete from public.payroll_runs where id is not null;
@@ -193,8 +191,6 @@ begin
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('leave_requests',v_count);
   delete from public.leave_balances where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('leave_balances',v_count);
-  delete from public.sickness_records where id is not null;
-  get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('sickness_records',v_count);
 
   delete from public.employee_salary_history where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('employee_salary_history',v_count);
@@ -206,10 +202,11 @@ begin
 
   -- Work schedules may be referenced by attendance/overtime; those children are already removed.
   delete from public.work_schedules where id is not null;
-  get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('work_schedules',v_count);
-  get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('work_schedule_audit_logs',v_count);
+  get diagnostics v_count = row_count;
+  v_deleted := v_deleted || jsonb_build_object('work_schedules', v_count);
   delete from public.work_schedule_batches where id is not null;
-  get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('work_schedule_batches',v_count);
+  get diagnostics v_count = row_count;
+  v_deleted := v_deleted || jsonb_build_object('work_schedule_batches', v_count);
 
   insert into public.audit_logs(actor_id,action,entity_table,before_data,after_data)
   values(v_actor,'RESET_FULL_HRM_TRANSACTION_DATA','hrm_full_transaction_reset',v_preview,

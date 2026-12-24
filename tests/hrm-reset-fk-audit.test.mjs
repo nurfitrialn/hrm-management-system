@@ -4,13 +4,13 @@ import { readFileSync } from "node:fs";
 
 const sql = readFileSync("supabase/migrations/091_hrm_full_transaction_reset.sql", "utf8");
 
-test("reset includes payroll approval children before payroll parents", () => {
+test("reset deletes payroll approval children before payroll parents and blocks adjustments for reconciliation", () => {
   const approvals = sql.indexOf("delete from public.payroll_run_approvals");
-  const adjustments = sql.indexOf("delete from public.payroll_adjustments");
   const runs = sql.indexOf("delete from public.payroll_runs");
-  assert.ok(approvals > -1 && adjustments > -1 && runs > -1);
+  assert.ok(approvals > -1 && runs > -1);
   assert.ok(approvals < runs);
-  assert.ok(adjustments < runs);
+  assert.match(sql, /Payroll adjustments masih memiliki relasi antar-run/);
+  assert.doesNotMatch(sql, /delete\\s+from\\s+public\\.payroll_adjustments\\b/i);
 });
 
 test("sickness rows are removed before attendance parents", () => {
