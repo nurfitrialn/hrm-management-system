@@ -12,7 +12,9 @@ test("Plant 1 schedule generation selects the active PLANT1 shift instead of the
   assert.match(fn, /const plantOneMode=scheduleMode==="PLANT1"/);
   assert.match(fn, /shifts\.find\(s=>s\.shift_code==="PLANT1"&&s\.is_active\)/);
   assert.match(fn, /effectiveShiftId/);
-  assert.match(fn, /shift_id:status==="SCHEDULED"\?effectiveShiftId:null/);
+  assert.match(fn, /const employeeShift=plantOneMode\?effectiveShift/);
+  assert.match(fn, /const expectedShiftId=expectedStatus==="SCHEDULED"\?\(employeeShift\?\.id\|\|null\):null/);
+  assert.match(fn, /shift_id:status==="SCHEDULED"\?row\.expectedShiftId:null/);
 });
 
 test("Plant 1 schedule generation refuses an invalid or missing PLANT1 master shift", () => {
