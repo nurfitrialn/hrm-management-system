@@ -392,13 +392,13 @@ export function ShiftSchedule(){
     const [{data:existingRows,error:existingError},{data:attendanceRows,error:attendanceError},{data:approvedOvertimeRows,error:overtimeError}]=await Promise.all([
      db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shift_id,batch_id,notes").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",employeeIds),
      db.from("attendance_records").select("employee_id,attendance_date").gte("attendance_date",scheduleFrom).lte("attendance_date",scheduleTo).in("employee_id",employeeIds),
-     db.from("overtime_records").select("employee_id,overtime_date,status").gte("overtime_date",scheduleFrom).lte("overtime_date",scheduleTo).in("employee_id",employeeIds).in("status",["APPROVED","PAID"])
+     db.from("overtime_records").select("employee_id,work_date,status").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",employeeIds).in("status",["APPROVED","PAID"])
     ]);
     if(existingError)throw existingError;
     if(attendanceError)throw attendanceError;
     if(overtimeError&&overtimeError.code!=="42P01")throw overtimeError;
     const attendanceSet=new Set((attendanceRows||[]).map((x:any)=>x.employee_id+"|"+x.attendance_date));
-    const approvedOvertimeSet=new Set((approvedOvertimeRows||[]).map((x:any)=>x.employee_id+"|"+x.overtime_date));
+    const approvedOvertimeSet=new Set((approvedOvertimeRows||[]).map((x:any)=>x.employee_id+"|"+x.work_date));
     const existingByKey=new Map((existingRows||[]).map((x:any)=>[x.employee_id+"|"+x.work_date,x]));
     const inserts:any[]=[];
     const updates:any[]=[];
