@@ -182,8 +182,6 @@ begin
 
   delete from public.employee_salary_history where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('employee_salary_history',v_count);
-  delete from public.employee_salary_history where id is not null;
-  get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('employee_salary_history',v_count);
   delete from public.employee_salary_components where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('employee_salary_components',v_count);
   delete from public.employee_compensation where id is not null;
