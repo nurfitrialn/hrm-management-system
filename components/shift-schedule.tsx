@@ -54,6 +54,7 @@ export function ShiftSchedule(){
  const [batchSearch,setBatchSearch]=useState("");
  const [selectedBatch,setSelectedBatch]=useState<any|null>(null);
  const [batchDetailRows,setBatchDetailRows]=useState<any[]>([]);
+ const [batchPlantOneShiftAnomalies,setBatchPlantOneShiftAnomalies]=useState<any[]>([]);
  const [batchDependencies,setBatchDependencies]=useState<{schedule_count:number;attendance_count:number;overtime_count:number;payroll_count:number;can_cancel:boolean}|null>(null);
  const [batchDetailLoading,setBatchDetailLoading]=useState(false);
  const [batchDetailSearch,setBatchDetailSearch]=useState("");
@@ -125,6 +126,26 @@ export function ShiftSchedule(){
     });
     setBatchDetailRows(annotatedRows);
    }
+   // Read-only audit of legacy schedule/shift mismatches for the employees represented by this batch.
+   const batchEmployeeIds=Array.from(new Set((batchRows||[]).map((row:any)=>row.employee_id).filter(Boolean)));
+   if(batchEmployeeIds.length){
+    const {data:anomalyRows,error:anomalyError}=await db.from("work_schedules")
+     .select("id,employee_id,work_date,schedule_status,shift_id,shifts:shift_id(shift_code,start_time,end_time),employees:employee_id(id,npk,full_name,placement)")
+     .in("employee_id",batchEmployeeIds)
+     .gte("work_date",batch.start_date)
+     .lte("work_date",batch.end_date)
+     .not("shift_id","is",null)
+     .order("work_date",{ascending:true})
+     .range(0,9999);
+    if(anomalyError)throw anomalyError;
+    const plantOneAnomalies=(anomalyRows||[]).filter((row:any)=>{
+     const placement=String(row.employees?.placement||"").trim().toLowerCase().replace(/\\s+/g," ");
+     const shift=Array.isArray(row.shifts)?row.shifts[0]:row.shifts;
+     return placement.includes("plant 1")&&row.schedule_status==="SCHEDULED"&&Boolean(shift?.shift_code)&&shift.shift_code!=="PLANT1";
+    });
+    // Keep audit summary separately from schedule records; never mutate historical rows here.
+    setBatchPlantOneShiftAnomalies(plantOneAnomalies);
+   }else setBatchPlantOneShiftAnomalies([]);
    const {data:dependencies,error:dependencyError}=await db.rpc("get_work_schedule_batch_dependencies",{p_batch_id:batch.id});
    if(dependencyError)throw dependencyError;
    setBatchDependencies(dependencies as any);
