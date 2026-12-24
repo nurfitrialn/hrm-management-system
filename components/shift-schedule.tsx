@@ -237,7 +237,7 @@ export function ShiftSchedule(){
    if(!scheduleFrom||!scheduleTo||scheduleTo<scheduleFrom)throw new Error("Rentang tanggal jadwal tidak valid.");
    const db=createClient();
    const [er,dr,sr,sh]=await Promise.all([
-    db.from("employees").select("id,npk,full_name,placement,department_id,position_id,positions:positions(name,employee_group,saturday_effective_minutes)").eq("employment_status","ACTIVE").order("full_name"),
+    db.from("employees").select("id,npk,full_name,placement,department_id,position_id,positions:positions(name,employee_group,workdays_per_week,saturday_effective_minutes)").eq("employment_status","ACTIVE").order("full_name"),
     db.from("departments").select("id,name").eq("is_active",true).order("name"),
     db.from("work_schedules").select("id,employee_id,shift_id,work_date,schedule_status,notes").gte("work_date",scheduleFrom).lte("work_date",scheduleTo),
     db.from("shifts").select("id,shift_code,shift_name,start_time,end_time,break_minutes,is_overnight,is_active").eq("is_active",true).order("shift_code")
@@ -316,8 +316,13 @@ export function ShiftSchedule(){
      const holiday=holidayByDate.get(date);
      const holidayStatus=holidayScheduleStatus(date);
      const expectedStatus=holidayStatus||defaultDayStatus(employee,date);
-     const expectedShiftId=expectedStatus==="SCHEDULED"?(plantOneMode?effectiveShiftId:effectiveShiftId):null;
-     const expectedShiftCode=expectedStatus==="SCHEDULED"?(effectiveShift?.shift_code||""):null;
+     // Management and other fixed five-day positions use NS5 regardless of the
+     // global default shift selected for operational/rolling-shift employees.
+     const fixedFiveDay=employee.position?.employee_group==="MANAGEMENT"||employee.position?.workdays_per_week===5;
+     const employeeShift=plantOneMode?effectiveShift:(fixedFiveDay?shifts.find(s=>s.shift_code==="NS5"&&s.is_active):effectiveShift);
+     if(expectedStatus==="SCHEDULED"&&!employeeShift)throw new Error("Shift yang sesuai untuk "+employee.full_name+" belum tersedia. Pastikan master shift NS5 aktif untuk kelompok kerja 5 hari.");
+     const expectedShiftId=expectedStatus==="SCHEDULED"?(employeeShift?.id||null):null;
+     const expectedShiftCode=expectedStatus==="SCHEDULED"?(employeeShift?.shift_code||""):null;
      if(!existing){
       missingRows.push({employee,date,expectedStatus,expectedShiftId});
       continue;
@@ -351,7 +356,7 @@ export function ShiftSchedule(){
     const status=row.expectedStatus;
     const hasHoliday=Boolean(holidayByDate.get(row.date))&&holidayScheduleStatus(row.date)!==null;
     const holidayInfo=holidayByDate.get(row.date);
-    return {employee_id:row.employee.id,work_date:row.date,schedule_status:status,shift_id:status==="SCHEDULED"?effectiveShiftId:null,notes:hasHoliday?"Kalender Indonesia: "+holidayInfo!.name+" ("+(holidayInfo!.kind==="NATIONAL"?"Libur Nasional":"Cuti Bersama")+"). Status HOLIDAY dipilih otomatis; HRD dapat mengubahnya bila operasional tetap berjalan.":"Dibentuk dari aturan kerja kelompok/jabatan."};
+    return {employee_id:row.employee.id,work_date:row.date,schedule_status:status,shift_id:status==="SCHEDULED"?row.expectedShiftId:null,notes:hasHoliday?"Kalender Indonesia: "+holidayInfo!.name+" ("+(holidayInfo!.kind==="NATIONAL"?"Libur Nasional":"Cuti Bersama")+"). Status HOLIDAY dipilih otomatis; HRD dapat mengubahnya bila operasional tetap berjalan.":"Dibentuk dari aturan kerja kelompok/jabatan."};
    });
    const locationLabel=schedulePlacement!=="ALL"?schedulePlacement:
      (employees.every(isPlantOne)?"Plant 1":employees.every((e:any)=>String(e.placement||"").toLowerCase().includes("plant 2"))?"Plant 2":"Semua Lokasi");
@@ -360,7 +365,7 @@ export function ShiftSchedule(){
     department_id:scheduleDepartment==="ALL"?null:scheduleDepartment,
     location_label:locationLabel,
     position_id:schedulePosition==="ALL"?null:schedulePosition,
-    start_date:scheduleFrom,end_date:scheduleTo,schedule_pattern:scheduleMode==="PLANT1"?"PLANT1":scheduleMode+" / "+(effectiveShift?.shift_code||"SHIFT"),
+    start_date:scheduleFrom,end_date:scheduleTo,schedule_pattern:scheduleMode==="PLANT1"?"PLANT1":"AUTO / SHIFT PER KELOMPOK",
     total_employees:employees.length,total_created:inserts.length,total_skipped:validRows.length+needsCorrectionRows.length+protectedRows.length,status:"ACTIVE",created_by:user.id
    }).select("*").single();
    if(batchError)throw batchError;
