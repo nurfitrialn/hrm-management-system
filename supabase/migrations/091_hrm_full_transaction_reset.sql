@@ -47,7 +47,6 @@ begin
     union all select 'employee_compensation',count(*) from public.employee_compensation
     union all select 'employee_salary_components',count(*) from public.employee_salary_components
     union all select 'employee_salary_history',count(*) from public.employee_salary_history
-    union all select 'employee_salary_history',count(*) from public.employee_salary_increase_history
     union all select 'payroll_runs',count(*) from public.payroll_runs
     union all select 'payroll_periods',count(*) from public.payroll_periods
     union all select 'payroll_details',count(*) from public.payroll_details
@@ -181,8 +180,8 @@ begin
   delete from public.sickness_records where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('sickness_records',v_count);
 
-  delete from public.employee_salary_increase_history where id is not null;
-  get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('employee_salary_increase_history',v_count);
+  delete from public.employee_salary_history where id is not null;
+  get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('employee_salary_history',v_count);
   delete from public.employee_salary_history where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('employee_salary_history',v_count);
   delete from public.employee_salary_components where id is not null;
