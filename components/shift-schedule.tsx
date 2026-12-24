@@ -76,11 +76,55 @@ export function ShiftSchedule(){
  }
  async function openBatchDetail(batch:any){
   setSelectedBatch(batch);setBatchDetailRows([]);setBatchDetailSearch("");setBatchReason("");setBatchEditRows({});setBatchDependencies(null);
-  setBatchDetailLoading(true);
+  setBatchDetailLoading(true);setBatchError("");
   try{
    const db=createClient();
-   const {data,error}=await db.from("work_schedules").select("id,batch_id,employee_id,work_date,schedule_status,shift_id,notes,employees:employee_id(id,npk,full_name,department_id,placement,departments:department_id(name),positions:position_id(name)),shifts:shift_id(shift_code,shift_name,start_time,end_time)").eq("batch_id",batch.id).order("work_date").limit(5000);
-   if(error)throw error;setBatchDetailRows(data||[]);
+   // The batch relation identifies the employees included in that batch.
+   // Then load every work_schedule for those employees inside the batch date range,
+   // regardless of which batch originally created or last revised the row.
+   const {data:batchRows,error:batchRowsError}=await db.from("work_schedules")
+    .select("employee_id")
+    .eq("batch_id",batch.id)
+    .gte("work_date",batch.start_date)
+    .lte("work_date",batch.end_date)
+    .order("employee_id")
+    .limit(10000);
+   if(batchRowsError)throw batchRowsError;
+   const employeeIds=Array.from(new Set((batchRows||[]).map((row:any)=>row.employee_id).filter(Boolean)));
+   if(!employeeIds.length){
+    setBatchDetailRows([]);
+   }else{
+    const pageSize=1000;
+    const allRows:any[]=[];
+    for(let offset=0;offset<employeeIds.length;offset+=pageSize){
+     const employeePage=employeeIds.slice(offset,offset+pageSize);
+     const {data,error}=await db.from("work_schedules")
+      .select("id,batch_id,employee_id,work_date,schedule_status,shift_id,notes,employees:employee_id(id,npk,full_name,department_id,placement,departments:department_id(name),positions:position_id(name)),shifts:shift_id(shift_code,shift_name,start_time,end_time)")
+      .in("employee_id",employeePage)
+      .gte("work_date",batch.start_date)
+      .lte("work_date",batch.end_date)
+      .order("work_date",{ascending:true})
+      .order("employee_id",{ascending:true})
+      .range(0,9999);
+     if(error)throw error;
+     allRows.push(...(data||[]));
+    }
+    const sortedRows=allRows.sort((a,b)=>String(a.work_date).localeCompare(String(b.work_date))||String(a.employees?.full_name||"").localeCompare(String(b.employees?.full_name||""))||String(a.employee_id).localeCompare(String(b.employee_id)));
+    const seen=new Map<string,number>();
+    for(const row of sortedRows){
+     const key=String(row.employee_id)+"|"+String(row.work_date);
+     seen.set(key,(seen.get(key)||0)+1);
+    }
+    const duplicateKeys=new Set(Array.from(seen.entries()).filter(([,count])=>count>1).map(([key])=>key));
+    const annotatedRows=sortedRows.map((row:any)=>{
+     const key=String(row.employee_id)+"|"+String(row.work_date);
+     const sourceBatch=(row.batch_id&&row.batch_id===batch.id)?"Batch ini":row.batch_id?"Batch lain":"Legacy / Tidak diketahui";
+     const protectedStatus=Boolean(row.notes&&/protected|terlindungi/i.test(String(row.notes)));
+     const changeStatus=duplicateKeys.has(key)?"ANOMALI — DUPLIKAT":(sourceBatch==="Batch ini"?"BARU / TERKAIT BATCH INI":sourceBatch==="Batch lain"?"TIDAK BERUBAH (BATCH SEBELUMNYA)":"LEGACY / TIDAK DIKETAHUI");
+     return {...row,history_source_batch:sourceBatch,history_change_status:protectedStatus?"TERLINDUNGI":changeStatus,history_duplicate:duplicateKeys.has(key)};
+    });
+    setBatchDetailRows(annotatedRows);
+   }
    const {data:dependencies,error:dependencyError}=await db.rpc("get_work_schedule_batch_dependencies",{p_batch_id:batch.id});
    if(dependencyError)throw dependencyError;
    setBatchDependencies(dependencies as any);
@@ -458,7 +502,7 @@ export function ShiftSchedule(){
    {selectedBatch&&<div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-3 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="batch-detail-title"><div className="max-h-[90vh] w-full max-w-6xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:p-5">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 id="batch-detail-title" className="font-semibold text-slate-900">Detail {selectedBatch.batch_code}</h3><p className="mt-1 text-xs text-slate-500">{selectedBatch.start_date} – {selectedBatch.end_date} · {selectedBatch.departments?.name||"Semua departemen"} · {selectedBatch.location_label||"Semua lokasi"} · {selectedBatch.total_employees} karyawan</p></div><button onClick={()=>setSelectedBatch(null)} className="rounded-lg border px-3 py-2 text-xs"><X size={13} className="mr-1 inline"/> Tutup</button></div>
     <div className="mt-3 flex flex-wrap items-center gap-2"><input value={batchDetailSearch} onChange={e=>setBatchDetailSearch(e.target.value)} placeholder="Cari nama / NPK" className={field+" max-w-sm"}/>{selectedBatch.status!=="CANCELLED"&&<button onClick={()=>setShowBatchEditor(x=>!x)} className="rounded-lg bg-[#176044] px-3 py-2 text-xs text-white"><Pencil size={13} className="mr-1 inline"/> Revisi Jadwal</button>}</div>
-    {batchDetailLoading?<p className="p-6 text-center text-sm text-slate-500">Memuat detail batch...</p>:<div className="mt-3 max-h-[55vh] overflow-auto rounded-xl border"><table className="w-full min-w-[900px] text-left text-xs"><thead className="sticky top-0 bg-slate-50"><tr><th className="p-3">Tanggal</th><th className="p-3">NPK / Karyawan</th><th className="p-3">Departemen</th><th className="p-3">Lokasi</th><th className="p-3">Status Jadwal</th><th className="p-3">Shift</th><th className="p-3">Jam</th></tr></thead><tbody>{filteredBatchDetails.map(row=>{const edit=batchEditRows[row.id];const status=edit?.status||row.schedule_status;const shift=edit?.shift_id??row.shift_id;return <tr key={row.id} className="border-t"><td className="p-3">{row.work_date}</td><td className="p-3"><b>{row.employees?.npk}</b><br/>{row.employees?.full_name}</td><td className="p-3">{row.employees?.departments?.name||"—"}</td><td className="p-3">{row.employees?.placement||"—"}</td><td className="p-3">{showBatchEditor?<select value={status} onChange={e=>setBatchEditRows(old=>({...old,[row.id]:{status:e.target.value as any,shift_id:shift}}))} className="rounded border p-2"><option value="SCHEDULED">KERJA</option><option value="DAY_OFF">OFF</option><option value="HOLIDAY">LIBUR</option></select>:status}</td><td className="p-3">{showBatchEditor&&status==="SCHEDULED"?<select value={shift||""} onChange={e=>setBatchEditRows(old=>({...old,[row.id]:{status:"SCHEDULED",shift_id:e.target.value||null}}))} className="rounded border p-2"><option value="">Pilih shift</option>{shifts.map(sh=><option key={sh.id} value={sh.id}>{sh.shift_code}</option>)}</select>:row.shifts?.shift_code||"—"}</td><td className="p-3">{row.shifts?short(row.shifts.start_time)+"–"+short(row.shifts.end_time):"—"}</td></tr>;})}{!filteredBatchDetails.length&&<tr><td colSpan={7} className="p-6 text-center text-slate-500">Tidak ada jadwal pada batch ini.</td></tr>}</tbody></table></div>}
+    {batchDetailLoading?<p className="p-6 text-center text-sm text-slate-500">Memuat detail batch...</p>:<div className="mt-3 max-h-[55vh] overflow-auto rounded-xl border"><table className="w-full min-w-[900px] text-left text-xs"><thead className="sticky top-0 bg-slate-50"><tr><th className="p-3">Tanggal</th><th className="p-3">NPK / Karyawan</th><th className="p-3">Departemen</th><th className="p-3">Lokasi</th><th className="p-3">Status Jadwal</th><th className="p-3">Shift</th><th className="p-3">Jam</th><th className="p-3">Sumber Batch</th><th className="p-3">Status Perubahan</th></tr></thead><tbody>{filteredBatchDetails.map(row=>{const edit=batchEditRows[row.id];const status=edit?.status||row.schedule_status;const shift=edit?.shift_id??row.shift_id;return <tr key={row.id} className="border-t"><td className="p-3">{row.work_date}</td><td className="p-3"><b>{row.employees?.npk}</b><br/>{row.employees?.full_name}</td><td className="p-3">{row.employees?.departments?.name||"—"}</td><td className="p-3">{row.employees?.placement||"—"}</td><td className="p-3">{showBatchEditor?<select value={status} onChange={e=>setBatchEditRows(old=>({...old,[row.id]:{status:e.target.value as any,shift_id:shift}}))} className="rounded border p-2"><option value="SCHEDULED">KERJA</option><option value="DAY_OFF">OFF</option><option value="HOLIDAY">LIBUR</option></select>:status}</td><td className="p-3">{showBatchEditor&&status==="SCHEDULED"?<select value={shift||""} onChange={e=>setBatchEditRows(old=>({...old,[row.id]:{status:"SCHEDULED",shift_id:e.target.value||null}}))} className="rounded border p-2"><option value="">Pilih shift</option>{shifts.map(sh=><option key={sh.id} value={sh.id}>{sh.shift_code}</option>)}</select>:row.shifts?.shift_code||"—"}</td><td className="p-3">{row.shifts?short(row.shifts.start_time)+"–"+short(row.shifts.end_time):"—"}</td><td className="p-3"><span className="rounded bg-slate-100 px-2 py-1">{row.history_source_batch||"Legacy / Tidak diketahui"}</span></td><td className="p-3"><span className={row.history_duplicate?"rounded bg-rose-50 px-2 py-1 text-rose-700":"rounded bg-slate-100 px-2 py-1"}>{row.history_change_status||"LEGACY / TIDAK DIKETAHUI"}</span></td></tr>;})}{!filteredBatchDetails.length&&<tr><td colSpan={9} className="p-6 text-center text-slate-500">Tidak ada jadwal relevan pada rentang periode batch ini.</td></tr>}</tbody></table></div>}
     <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3"><div className="flex items-center justify-between gap-2"><h4 className="text-sm font-semibold text-slate-800">Status Referensi Transaksi</h4><button onClick={()=>void openBatchDetail(selectedBatch)} className="rounded-lg border bg-white px-2 py-1 text-[11px]">Periksa Ulang</button></div>{batchDependencies?<><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4"><div className="rounded-lg bg-white p-2"><p className="text-[11px] text-slate-500">Jadwal batch</p><b>{batchDependencies.schedule_count}</b></div><div className="rounded-lg bg-white p-2"><p className="text-[11px] text-slate-500">Absensi terkait</p><b>{batchDependencies.attendance_count}</b></div><div className="rounded-lg bg-white p-2"><p className="text-[11px] text-slate-500">Lembur terkait</p><b>{batchDependencies.overtime_count}</b></div><div className="rounded-lg bg-white p-2"><p className="text-[11px] text-slate-500">Payroll terkait</p><b>{batchDependencies.payroll_count}</b></div></div><p className={"mt-2 text-xs "+(batchDependencies.can_cancel?"text-emerald-700":"text-amber-800")}>{batchDependencies.can_cancel?"Belum ada transaksi terkait. Batch dapat dibatalkan.":"Ada transaksi terkait. Pembatalan diblokir untuk menjaga histori. Gunakan revisi atau prosedur koreksi transaksi."}</p></>:<p className="mt-2 text-xs text-slate-500">Memeriksa referensi absensi, lembur, dan payroll…</p>}</div>
     {showBatchEditor&&<div className="mt-3 space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-3"><p className="text-xs text-amber-900">Revisi hanya memperbarui jadwal dalam batch ini. Payroll final akan memblokir revisi. Absensi terkait dipertahankan dan tidak diproses ulang otomatis. Alasan wajib dicatat.</p><textarea value={batchReason} onChange={e=>setBatchReason(e.target.value)} placeholder="Alasan revisi..." className="min-h-20 w-full rounded-lg border p-3 text-sm"/><div className="flex justify-end gap-2"><button onClick={()=>setShowBatchEditor(false)} className="rounded-lg border px-3 py-2 text-xs">Batal</button><button onClick={()=>void saveBatchRevision()} disabled={batchActionLoading} className="rounded-lg bg-[#176044] px-3 py-2 text-xs text-white">Simpan Revisi ({Object.keys(batchEditRows).length})</button></div></div>}
     {selectedBatch.status!=="CANCELLED"&&<div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3"><h4 className="text-sm font-semibold text-rose-900">Batalkan Batch</h4><p className="mt-1 text-xs text-rose-800">Soft delete. Jika ditemukan referensi absensi, lembur, atau payroll, pembatalan akan ditolak. Tidak ada data historis terkait yang dihapus.</p><textarea value={batchReason} onChange={e=>setBatchReason(e.target.value)} placeholder="Alasan pembatalan..." className="mt-2 min-h-16 w-full rounded-lg border p-3 text-sm"/>{batchError&&<p role="alert" className="mt-2 rounded-lg border border-rose-300 bg-white p-3 text-xs font-medium text-rose-800">{batchError}</p>}<button onClick={()=>void cancelBatch()} disabled={batchActionLoading||!batchDependencies?.can_cancel} className="mt-2 rounded-lg bg-rose-700 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60">{batchActionLoading?"Memproses pembatalan...":"Konfirmasi Batalkan Batch"}</button></div>}
