@@ -31,7 +31,8 @@ test("empty schedule generation does not create or cancel an empty operational b
   const noNew = schedules.indexOf("if(!insertRows.length)");
   assert.ok(noNew >= 0);
   assert.ok(createAt > noNew, "batch must be created only after checking insertRows");
-  assert.match(schedules, /Batch kosong tidak dibuat dan tidak ditandai CANCELLED/);
+  assert.match(schedules, /Tidak ada batch baru dibuat/);
+  assert.doesNotMatch(schedules.slice(noNew, createAt), /status:\s*["']CANCELLED/i);
 });
 
 test("atomic database function validates all candidates before any mutation", () => {
