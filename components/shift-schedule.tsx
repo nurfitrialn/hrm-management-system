@@ -338,18 +338,20 @@ export function ShiftSchedule(){
    const makeKey=(row:any)=>row.employee.id+"|"+row.date;
    const anomalyKeys=new Set(needsCorrectionRows.concat(protectedRows).map(makeKey));
    const safeMissingRows=missingRows.filter(row=>!existingByKey.has(row.employee.id+"|"+row.date));
-   const scheduleSummary=""+employees.length+" kandidat karyawan / "+(employees.length*scheduleDayKeys.length)+" slot diperiksa: "+validRows.length+" jadwal valid, "+safeMissingRows.length+" jadwal belum tersedia, "+needsCorrectionRows.length+" jadwal salah mapping tanpa transaksi, "+protectedRows.length+" jadwal perlu pemeriksaan transaksi.";
+   const insertRows=safeMissingRows;
+   const scheduleSummary=""+employees.length+" kandidat karyawan / "+(employees.length*scheduleDayKeys.length)+" slot diperiksa: "+validRows.length+" jadwal valid, "+insertRows.length+" jadwal belum tersedia, "+needsCorrectionRows.length+" jadwal salah mapping tanpa transaksi, "+protectedRows.length+" jadwal perlu pemeriksaan transaksi.";
    setScheduleAudit({total:employees.length*scheduleDayKeys.length,valid:validRows.length,missing:safeMissingRows.length,needsCorrection:needsCorrectionRows.length,protected:protectedRows.length,items:needsCorrectionRows.concat(protectedRows).map((x:any)=>({date:x.date,npk:x.employee.npk,name:x.employee.full_name,placement:x.employee.placement,actualShift:(shifts.find(s=>s.id===x.existing.shift_id)?.shift_code||"Tidak diketahui"),expectedShift:x.expectedShiftCode||"OFF",status:x.expectedStatus,category:x.hasAttendance?"MEMILIKI_ABSENSI":x.hasApprovedOvertime?"MEMILIKI_LEMBUR":x.duplicate?"DUPLIKAT":"AMAN_DIKOREKSI"}))});
-   if(!safeMissingRows.length){
+   if(!insertRows.length){
     setScheduleNotice(scheduleSummary+(anomalyKeys.size?" Jadwal anomali tidak diubah otomatis. Buka laporan anomali untuk pemeriksaan HRD.":" Tidak ada batch baru dibuat."));
     setScheduleRows(candidateDetails);
     await loadScheduleData();
     return;
    }
-   const inserts=safeMissingRows.map(row=>{
+   const inserts=insertRows.map(row=>{
+    const status=row.expectedStatus;
     const hasHoliday=Boolean(holidayByDate.get(row.date))&&holidayScheduleStatus(row.date)!==null;
     const holidayInfo=holidayByDate.get(row.date);
-    return {employee_id:row.employee.id,work_date:row.date,schedule_status:row.expectedStatus,shift_id:row.expectedStatus==="SCHEDULED"?effectiveShiftId:null,notes:hasHoliday?"Kalender Indonesia: "+holidayInfo!.name+" ("+(holidayInfo!.kind==="NATIONAL"?"Libur Nasional":"Cuti Bersama")+"). Status HOLIDAY dipilih otomatis; HRD dapat mengubahnya bila operasional tetap berjalan.":"Dibentuk dari aturan kerja kelompok/jabatan."};
+    return {employee_id:row.employee.id,work_date:row.date,schedule_status:status,shift_id:status==="SCHEDULED"?effectiveShiftId:null,notes:hasHoliday?"Kalender Indonesia: "+holidayInfo!.name+" ("+(holidayInfo!.kind==="NATIONAL"?"Libur Nasional":"Cuti Bersama")+"). Status HOLIDAY dipilih otomatis; HRD dapat mengubahnya bila operasional tetap berjalan.":"Dibentuk dari aturan kerja kelompok/jabatan."};
    });
    const locationLabel=schedulePlacement!=="ALL"?schedulePlacement:
      (employees.every(isPlantOne)?"Plant 1":employees.every((e:any)=>String(e.placement||"").toLowerCase().includes("plant 2"))?"Plant 2":"Semua Lokasi");
