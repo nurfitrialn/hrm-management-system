@@ -303,7 +303,7 @@ export function ShiftSchedule(){
     else existingByKey.set(key,row);
    }
    const attendanceKeys=new Set((attendanceRows||[]).map((row:any)=>row.employee_id+"|"+row.attendance_date));
-   const overtimeKeys=new Set((overtimeRows||[]).map((row:any)=>row.employee_id+"|"+row.overtime_date));
+   const overtimeKeys=new Set((overtimeRows||[]).map((row:any)=>row.employee_id+"|"+row.work_date));
    const validRows:any[]=[];
    const missingRows:any[]=[];
    const needsCorrectionRows:any[]=[];
