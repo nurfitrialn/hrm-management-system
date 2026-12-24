@@ -205,7 +205,6 @@ begin
   -- Work schedules may be referenced by attendance/overtime; those children are already removed.
   delete from public.work_schedules where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('work_schedules',v_count);
-  delete from public.work_schedule_audit_logs where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('work_schedule_audit_logs',v_count);
   delete from public.work_schedule_batches where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('work_schedule_batches',v_count);
