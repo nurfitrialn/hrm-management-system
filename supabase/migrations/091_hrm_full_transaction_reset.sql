@@ -68,7 +68,9 @@ begin
     'shifts',(select count(*) from public.shifts),
     'company_settings',(select count(*) from public.company_settings),
     'payroll_policies',(select count(*) from public.company_payroll_policies),
-    'salary_component_definitions',(select count(*) from public.salary_components)
+    'salary_component_definitions',(select count(*) from public.salary_components),
+    'fingerprint_employee_mappings',(select count(*) from public.fingerprint_employee_mappings),
+    'work_rule_settings',(select count(*) from public.work_rule_settings)
   ) into v_preserved;
 
   if exists(select 1 from public.payroll_adjustments) then
