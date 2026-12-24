@@ -9,6 +9,7 @@ const current = {
   department_id: "dept-prod",
   position_id: "pos-old",
   placement: "Plant 2",
+  transport_distance_km: 8.5,
   employment_type: "DAILY",
   employment_status: "ACTIVE",
   join_date: "2026-08-19"
@@ -19,6 +20,7 @@ const row = (overrides = {}) => ({
   department_id: current.department_id,
   position_id: current.position_id,
   placement: current.placement,
+  transport_distance_km: String(current.transport_distance_km),
   employment_type: current.employment_type,
   employment_status: current.employment_status,
   join_date: current.join_date,
@@ -66,4 +68,9 @@ test("invalid rows are ERROR regardless of import mode", () => {
 
 test("existing row without its database snapshot is not treated as a valid UPDATE", () => {
   assert.equal(getEmployeeImportAction({ existingId: "employee-1", issue: "" }, "UPSERT", ["position_id"]), "ERROR");
+});
+
+test("transport distance changes are detected only when selected", () => {
+  assert.equal(getEmployeeImportAction(row({ transport_distance_km: "12.5" }), "UPSERT", ["transport_distance_km"]), "UPDATE");
+  assert.equal(getEmployeeImportAction(row({ transport_distance_km: "8.5" }), "UPSERT", ["transport_distance_km"]), "UNCHANGED");
 });
