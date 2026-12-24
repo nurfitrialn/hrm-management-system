@@ -39,23 +39,36 @@ type SupabaseErrorLike = {
   code?: string;
   status?: number;
   name?: string;
+  statusText?: string;
+  url?: string;
+  cause?: unknown;
 };
 
 function describeError(error: unknown): string {
-  if (error instanceof Error) return error.message;
   if (error && typeof error === "object") {
     const value = error as SupabaseErrorLike;
-    return [
+    const parts = [
       value.message,
       value.details,
       value.hint,
       value.code ? `Kode: ${value.code}` : undefined,
-      value.status ? `HTTP: ${value.status}` : undefined,
-    ]
-      .filter(Boolean)
-      .join(" | ");
+      value.status ? `HTTP: ${value.status} ${value.statusText || ""}`.trim() : undefined,
+      value.url ? `URL: ${value.url}` : undefined,
+    ].filter(Boolean);
+    if (parts.length) return parts.join(" | ");
   }
+  if (error instanceof Error) return error.message;
   return String(error || "Kesalahan tidak diketahui.");
+}
+
+function describeHttpFailure(response: Response, body: string): string {
+  const url = response.url || "(URL tidak tersedia)";
+  const excerpt = body.trim().slice(0, 1200);
+  return [
+    `HTTP ${response.status} ${response.statusText}`,
+    `URL: ${url}`,
+    excerpt ? `Response: ${excerpt}` : "Response body kosong.",
+  ].join(" | ");
 }
 
 function isPreviewPayload(value: unknown): value is Preview {
@@ -150,7 +163,13 @@ export default function ResetSettingsPage() {
       );
 
       if (rpcError) {
-        throw rpcError;
+        const error = rpcError as SupabaseErrorLike;
+        throw new Error(
+          [
+            describeError(rpcError),
+            `RPC: POST ${process.env.NEXT_PUBLIC_SUPABASE_URL || "(URL Supabase tidak tersedia)"}/rest/v1/rpc/preview_hrm_full_transaction_reset`,
+          ].join(" | ")
+        );
       }
 
       if (!isPreviewPayload(data)) {
@@ -167,7 +186,9 @@ export default function ResetSettingsPage() {
       );
       return true;
     } catch (cause) {
-      setError(`Preview gagal: ${describeError(cause)}`);
+      setError(
+        `Preview gagal: ${describeError(cause)}. Periksa tab Network → request preview_hrm_full_transaction_reset → Response untuk detail server.`
+      );
       return false;
     } finally {
       setBusy(false);
