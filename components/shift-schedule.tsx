@@ -250,7 +250,14 @@ export function ShiftSchedule(){
  }
  async function generateSchedule(){
   if(!scheduleDayKeys.length||scheduleDayKeys.length>62){setScheduleError("Rentang jadwal harus 1–62 hari.");return;}
-  if(!scheduleShift){setScheduleError("Pilih default shift terlebih dahulu.");return;}
+  const plantOneMode=scheduleMode==="PLANT1";
+  const effectiveShiftId=plantOneMode?shifts.find(s=>s.shift_code==="PLANT1"&&s.is_active)?.id||"":scheduleShift;
+  if(!effectiveShiftId){setScheduleError(plantOneMode?"Shift PLANT1 belum tersedia atau tidak aktif. Periksa migration 067 dan master shift.":"Pilih default shift terlebih dahulu.");return;}
+  const effectiveShift=shifts.find(s=>s.id===effectiveShiftId);
+  if(plantOneMode&&(!effectiveShift||effectiveShift.shift_code!=="PLANT1"||String(effectiveShift.start_time).slice(0,5)!=="08:00"||String(effectiveShift.end_time).slice(0,5)!=="17:00"||effectiveShift.is_overnight)){
+   setScheduleError("Mode Plant 1 wajib menggunakan shift PLANT1 aktif pukul 08:00–17:00. Shift NS5/NS6 tidak dapat digunakan.");
+   return;
+  }
   setScheduleSaving(true);setScheduleError("");setScheduleNotice("");
   try{
    const db=createClient();
@@ -262,7 +269,7 @@ export function ShiftSchedule(){
     const holidayStatus=holidayScheduleStatus(date);
     const status=holidayStatus||defaultDayStatus(e,date);
     const hasHoliday=holidayStatus!==null;
-    payload.push({employee_id:e.id,work_date:date,schedule_status:status,shift_id:status==="SCHEDULED"?scheduleShift:null,notes:hasHoliday?"Kalender Indonesia: "+holiday!.name+" ("+(holiday!.kind==="NATIONAL"?"Libur Nasional":"Cuti Bersama")+"). Status HOLIDAY dipilih otomatis; HRD dapat mengubahnya bila operasional tetap berjalan.":"Dibentuk dari aturan kerja kelompok/jabatan."});
+    payload.push({employee_id:e.id,work_date:date,schedule_status:status,shift_id:status==="SCHEDULED"?effectiveShiftId:null,notes:hasHoliday?"Kalender Indonesia: "+holiday!.name+" ("+(holiday!.kind==="NATIONAL"?"Libur Nasional":"Cuti Bersama")+"). Status HOLIDAY dipilih otomatis; HRD dapat mengubahnya bila operasional tetap berjalan.":"Dibentuk dari aturan kerja kelompok/jabatan."});
    }
    const {data:existingRows,error:existingError}=await db.from("work_schedules").select("employee_id,work_date").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",visibleEmployees.map((e:any)=>e.id));
    if(existingError)throw existingError;
@@ -281,7 +288,7 @@ export function ShiftSchedule(){
     department_id:scheduleDepartment==="ALL"?null:scheduleDepartment,
     location_label:locationLabel,
     position_id:schedulePosition==="ALL"?null:schedulePosition,
-    start_date:scheduleFrom,end_date:scheduleTo,schedule_pattern:scheduleMode==="PLANT1"?"PLANT1":scheduleMode+" / "+(shifts.find(x=>x.id===scheduleShift)?.shift_code||"SHIFT"),
+    start_date:scheduleFrom,end_date:scheduleTo,schedule_pattern:scheduleMode==="PLANT1"?"PLANT1":scheduleMode+" / "+(shifts.find(x=>x.id===effectiveShiftId)?.shift_code||"SHIFT"),
     total_employees:visibleEmployees.length,total_created:insertRows.length,total_skipped:skipped,status:"ACTIVE",created_by:user.id
    }).select("*").single();
    if(batchError)throw batchError;
