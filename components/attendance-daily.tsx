@@ -242,7 +242,15 @@ export function AttendanceDaily(){
       if(!schedule?.id||schedule.schedule_status!=="SCHEDULED")throw new Error("Jadwal kerja karyawan untuk tanggal ini belum dibentuk. Terapkan jadwal terlebih dahulu.");
       if(linkedBatch?.status==="CANCELLED")throw new Error("Jadwal berasal dari batch "+(linkedBatch.batch_code||"CANCELLED")+" yang dibatalkan. Revisi atau bentuk jadwal aktif terlebih dahulu.");
       if(existing)throw new Error("Absensi pada tanggal ini sudah tercatat. Gunakan koreksi absensi untuk memperbaruinya.");
-      if(isPlantOne&&shift?.shift_code!=="PLANT1")throw new Error("Jadwal Plant 1 belum sesuai. Terapkan jadwal Plant 1 terlebih dahulu.");
+      if(isPlantOne){
+        const shiftCode=String(shift?.shift_code||"").trim().toUpperCase();
+        const scheduledStart=String(shift?.start_time||"").slice(0,5);
+        const scheduledEnd=String(shift?.end_time||"").slice(0,5);
+        const validPlantOneShift=shiftCode==="PLANT1"&&scheduledStart==="08:00"&&scheduledEnd==="17:00"&&shift?.is_overnight!==true;
+        if(!validPlantOneShift){
+          throw new Error("Jadwal Plant 1 belum sesuai. Diperlukan shift PLANT1 pukul 08:00–17:00. Periksa konfigurasi Shift & Jadwal.");
+        }
+      }
       if(!isPlantOne&&!shift?.shift_code)throw new Error("Jadwal/shift karyawan belum memiliki kode shift yang valid.");
       const start=new Date(manualDate+"T"+manualIn+":00");
       const endDay=manualOut<=manualIn?dateKey(new Date(new Date(manualDate+"T00:00:00").getTime()+86400000)):manualDate;
