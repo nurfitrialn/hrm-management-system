@@ -66,7 +66,8 @@ begin
     'shifts',(select count(*) from public.shifts),
     'company_settings',(select count(*) from public.company_settings),
     'payroll_policies',(select count(*) from public.company_payroll_policies),
-    'salary_component_definitions',(select count(*) from public.salary_components)
+    'salary_component_definitions',(select count(*) from public.salary_components),
+    'compensation_policy_versions',(select count(*) from public.employee_compensation_policies)
   ) into v_preserved;
 
   -- Never destroy immutable payroll/payment evidence or finalized runs.
