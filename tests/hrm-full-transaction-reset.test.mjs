@@ -13,8 +13,8 @@ test("full reset migration exposes read-only preview and guarded execute RPC", (
 });
 
 test("employee and contract masters are inventory-preserved and not deleted", () => {
-  assert.match(migration, /'employees',\(select count\(\) from public\.employees\)/);
-  assert.match(migration, /'employee_contracts',\(select count\(\) from public\.employee_contracts\)/);
+  assert.match(migration, /'employees',\(select count\(\*\) from public\.employees\)/);
+  assert.match(migration, /'employee_contracts',\(select count\(\*\) from public\.employee_contracts\)/);
   assert.doesNotMatch(migration, /delete\s+from\s+public\.(employees|employee_contracts)\b/i);
   assert.doesNotMatch(migration, /delete\s+from\s+storage\.objects\b/i);
 });
