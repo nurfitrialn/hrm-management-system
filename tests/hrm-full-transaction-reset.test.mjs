@@ -27,10 +27,21 @@ test("reset deletes are explicitly scoped and immutable payroll evidence blocks 
   assert.match(migration, /status in \('APPROVED','PAID','CLOSED'\)/);
 });
 
-test("reset screen uses one full-transaction flow and never offers employees/contracts as delete scopes", () => {
-  assert.match(page, /preview_hrm_full_transaction_reset/);
-  assert.match(page, /execute_hrm_full_transaction_reset/);
-  assert.match(page, /preview\?\.can_execute/);
+test("reset screen invokes preview RPC and surfaces underlying Supabase errors", () => {
+  assert.match(page, /rpc\(\s*"preview_hrm_full_transaction_reset"/);
+  assert.match(page, /describeError\(cause\)/);
+  assert.match(page, /candidate\.read_only === true/);
+  assert.match(page, /candidate\.can_execute === "boolean"/);
+  assert.match(page, /Verifikasi akses gagal:/);
+});
+
+test("reset screen keeps execute gated on a valid preview and empty blockers", () => {
+  assert.match(page, /rpc\(\s*"execute_hrm_full_transaction_reset"/);
+  assert.match(page, /!preview\?\.can_execute/);
+  assert.match(page, /!!preview\.blockers\?\.length/);
+});
+
+test("reset screen never offers employees/contracts as delete scopes", () => {
   assert.doesNotMatch(page, /key:\s*["']employees["']/);
   assert.doesNotMatch(page, /key:\s*["']contracts["']/);
 });
