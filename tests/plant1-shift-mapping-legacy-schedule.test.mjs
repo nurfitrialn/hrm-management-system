@@ -50,10 +50,12 @@ test("historical Plant 1 shift anomaly audit is read-only and limited to the sel
 });
 
 test("historical Plant 1 anomalies are visibly reported without relabeling the actual shift", () => {
-  assert.match(schedules, /Audit Anomali Shift Plant 1/);
-  assert.match(schedules, /shift\?\.shift_code\|\|"Tidak diketahui"/);
-  assert.match(schedules, /tidak ada jadwal historis yang diubah otomatis/);
-  assert.match(schedules, /row\.shifts\?\.shift_code\|\|"—"/);
+  assert.ok(schedules.includes("Audit Anomali Shift Plant 1"));
+  assert.ok(schedules.includes("row.employees?.npk||\"—\""));
+  assert.ok(schedules.includes("row.employees?.full_name||\"—\""));
+  assert.ok(schedules.includes("tidak ada jadwal historis yang diubah otomatis"));
+  assert.ok(schedules.includes("Array.isArray(row.shifts)?row.shifts[0]:row.shifts"));
+  assert.ok(schedules.includes("?.shift_code||\"Tidak diketahui\""));
 });
 
 test("manual Plant 1 attendance remains guarded by the actual PLANT1 shift master", () => {
