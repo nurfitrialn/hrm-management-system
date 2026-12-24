@@ -352,7 +352,7 @@ export function EmployeeMaster() {
     const rejected=importRows.filter(row=>row.issue);
     if(!rejected.length)return;
     const XLSX=await import("xlsx");
-    const headers=["Baris Asal","NPK","Nama Lengkap","Email","Telepon","Alamat","Kelurahan","Kecamatan","Kabupaten/Kota","Provinsi","Departemen","Jabatan","Penempatan","Jarak Transport (KM)","Tempat Lahir","Tanggal Lahir","NIK","Jenis Penggajian","Status","Tanggal Masuk","Alasan Validasi";
+    const headers=["Baris Asal","NPK","Nama Lengkap","Email","Telepon","Alamat","Kelurahan","Kecamatan","Kabupaten/Kota","Provinsi","Departemen","Jabatan","Penempatan","Jarak Transport (KM)","Tempat Lahir","Tanggal Lahir","NIK","Jenis Penggajian","Status","Tanggal Masuk","Alasan Validasi"];
     const data=rejected.map(r=>[r.line,r.npk,r.full_name,r.email,r.phone,r.address,r.kelurahan,r.kecamatan,r.kabupaten_kota,r.provinsi,r.department,r.position,r.placement,r.transport_distance_km,r.birth_place,r.birth_date,r.nik,r.employment_type,r.employment_status,r.join_date,r.issue]);
     const ws=XLSX.utils.aoa_to_sheet([headers,...data]);
     ws["!cols"]=[{wch:12},{wch:16},{wch:28},{wch:25},{wch:18},{wch:22},{wch:22},{wch:20},{wch:18},{wch:16},{wch:16},{wch:48}];
