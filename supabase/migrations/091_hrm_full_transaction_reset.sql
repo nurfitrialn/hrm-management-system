@@ -30,7 +30,7 @@ begin
   from (
     select 'work_schedules'::text table_name,count(*)::bigint row_count from public.work_schedules
     union all select 'work_schedule_batches',count(*) from public.work_schedule_batches
-    union all select 'work_schedule_batch_audit_logs',count(*) from public.work_schedule_batch_audit_logs
+    union all select 'work_schedule_audit_logs',count(*) from public.work_schedule_audit_logs
     union all select 'attendance_records',count(*) from public.attendance_records
     union all select 'attendance_raw_logs',count(*) from public.attendance_raw_logs
     union all select 'attendance_imports',count(*) from public.attendance_imports
@@ -47,7 +47,7 @@ begin
     union all select 'employee_compensation',count(*) from public.employee_compensation
     union all select 'employee_salary_components',count(*) from public.employee_salary_components
     union all select 'employee_salary_history',count(*) from public.employee_salary_history
-    union all select 'employee_salary_increase_history',count(*) from public.employee_salary_increase_history
+    union all select 'employee_salary_history',count(*) from public.employee_salary_increase_history
     union all select 'payroll_runs',count(*) from public.payroll_runs
     union all select 'payroll_periods',count(*) from public.payroll_periods
     union all select 'payroll_details',count(*) from public.payroll_details
@@ -196,8 +196,8 @@ begin
   -- Work schedules may be referenced by attendance/overtime; those children are already removed.
   delete from public.work_schedules where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('work_schedules',v_count);
-  delete from public.work_schedule_batch_audit_logs where id is not null;
-  get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('work_schedule_batch_audit_logs',v_count);
+  delete from public.work_schedule_audit_logs where id is not null;
+  get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('work_schedule_audit_logs',v_count);
   delete from public.work_schedule_batches where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('work_schedule_batches',v_count);
 
