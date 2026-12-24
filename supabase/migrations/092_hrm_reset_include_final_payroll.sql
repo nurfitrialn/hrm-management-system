@@ -201,9 +201,6 @@ begin
   end if;
   v_deleted:=v_deleted||jsonb_build_object('payroll_runs',v_payroll_runs_deleted);
 
-  delete from public.payroll_periods where id is not null;
-  get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('payroll_periods',v_count);
-
   -- Remaining HRM transaction records.
   delete from public.payroll_meal_reimbursements where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('payroll_meal_reimbursements',v_count);
@@ -213,6 +210,10 @@ begin
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('attendance_late_exemption_audit',v_count);
   delete from public.attendance_late_exemptions where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('attendance_late_exemptions',v_count);
+
+  -- Late-exemption rows may reference payroll_periods; delete them before periods.
+  delete from public.payroll_periods where id is not null;
+  get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('payroll_periods',v_count);
   delete from public.plant1_absence_decisions where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('plant1_absence_decisions',v_count);
   delete from public.fingerprint_off_day_reviews where id is not null;
