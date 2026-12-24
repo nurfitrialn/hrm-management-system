@@ -290,7 +290,7 @@ export function ShiftSchedule(){
    const [{data:existingRows,error:existingError},{data:attendanceRows,error:attendanceError},{data:overtimeRows,error:overtimeError}]=await Promise.all([
     db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shift_id,batch_id").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",employeeIds).range(0,9999),
     db.from("attendance_records").select("employee_id,attendance_date").gte("attendance_date",scheduleFrom).lte("attendance_date",scheduleTo).in("employee_id",employeeIds).range(0,9999),
-    db.from("overtime_records").select("employee_id,overtime_date,status").gte("overtime_date",scheduleFrom).lte("overtime_date",scheduleTo).in("employee_id",employeeIds).in("status",["APPROVED","PAID"]).range(0,9999)
+    db.from("overtime_records").select("employee_id,work_date,status").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",employeeIds).in("status",["APPROVED","PAID"]).range(0,9999)
    ]);
    if(existingError)throw existingError;
    if(attendanceError)throw attendanceError;
