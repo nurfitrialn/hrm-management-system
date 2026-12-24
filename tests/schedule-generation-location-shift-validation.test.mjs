@@ -32,7 +32,7 @@ test("only genuinely missing employee-date rows are inserted and no mismatched s
   const end = source.indexOf("async function applyNonShiftSchedule", start);
   const fn = source.slice(start, end);
   assert.match(fn, /const safeMissingRows=missingRows\.filter/);
-  assert.match(fn, /const inserts=safeMissingRows\.map/);
+  assert.match(fn, /const inserts=insertRows\.map/);
   assert.doesNotMatch(fn, /\.update\(/);
   assert.doesNotMatch(fn, /\.delete\(/);
   assert.match(fn, /Jadwal salah mapping tidak diduplikasi atau ditimpa/);
