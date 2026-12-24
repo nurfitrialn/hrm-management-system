@@ -92,7 +92,7 @@ begin
       if 'department_id' = any(p_update_fields) and coalesce(v_item->>'department_id','') <> coalesce(v_old->>'department_id','') then v_changed_fields := array_append(v_changed_fields,'department_id'); end if;
       if 'position_id' = any(p_update_fields) and coalesce(v_item->>'position_id','') <> coalesce(v_old->>'position_id','') then v_changed_fields := array_append(v_changed_fields,'position_id'); end if;
       if 'placement' = any(p_update_fields) and coalesce(v_item->>'placement','') <> coalesce(v_old->>'placement','') then v_changed_fields := array_append(v_changed_fields,'placement'); end if;
-      if 'transport_distance_km' = any(p_update_fields) and coalesce(nullif(v_item->>'transport_distance_km','')::numeric,-1) is distinct from coalesce((v_old->>'transport_distance_km')::numeric,-1) then v_changed_fields := array_append(v_changed_fields,'transport_distance_km'); end if;
+      if 'transport_distance_km' = any(p_update_fields) and nullif(trim(coalesce(v_item->>'transport_distance_km','')),'') is not null and nullif(v_item->>'transport_distance_km','')::numeric is distinct from (v_old->>'transport_distance_km')::numeric then v_changed_fields := array_append(v_changed_fields,'transport_distance_km'); end if;
       if 'employment_type' = any(p_update_fields) and coalesce(v_item->>'employment_type','') <> coalesce(v_old->>'employment_type','') then v_changed_fields := array_append(v_changed_fields,'employment_type'); end if;
       if 'employment_status' = any(p_update_fields) and coalesce(v_item->>'employment_status','') <> coalesce(v_old->>'employment_status','') then v_changed_fields := array_append(v_changed_fields,'employment_status'); end if;
       if 'join_date' = any(p_update_fields) and coalesce(v_item->>'join_date','') <> coalesce(v_old->>'join_date','') then v_changed_fields := array_append(v_changed_fields,'join_date'); end if;
@@ -151,6 +151,9 @@ begin
         or nullif(v_item->>'position_id','') is null
         or nullif(v_item->>'join_date','') is null then
         raise exception 'NPK %: nama, departemen, jabatan, dan tanggal masuk wajib untuk karyawan baru.', v_npk;
+      end if;
+      if nullif(v_item->>'transport_distance_km','') is not null and (nullif(v_item->>'transport_distance_km','')::numeric < 0 or nullif(v_item->>'transport_distance_km','')::numeric > 500) then
+        raise exception 'Jarak transport harus 0–500 km untuk NPK %.', v_npk;
       end if;
       if coalesce(v_item->>'employment_type','DAILY') not in ('DAILY','MONTHLY') then
         raise exception 'NPK %: jenis penggajian tidak valid.', v_npk;
