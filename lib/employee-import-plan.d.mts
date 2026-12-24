@@ -4,7 +4,7 @@ export type EmployeeImportAction = "UPDATE" | "INSERT" | "UNCHANGED" | "SKIP" | 
 export interface EmployeeImportRowLike {
   issue?: string;
   existingId?: string | null;
-  existingEmployee?: Partial<Record<EmployeeImportField, string | null>> | null;
+  existingEmployee?: Partial<Record<EmployeeImportField, string | number | null>> | null;
   npk?: string;
   full_name?: string;
   department_id?: string | null;
