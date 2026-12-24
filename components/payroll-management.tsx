@@ -337,7 +337,17 @@ export function PayrollManagement() {
   const payrollMoney=(value:number|null|undefined)=>Number(value||0).toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0});
 
   const activeComp=new Map<string,Compensation>();
-  if(currentPeriod) for(const c of compensations) if(c.effective_from<=currentPeriod.end_date&&(!c.effective_to||c.effective_to>=currentPeriod.start_date)&&!activeComp.has(c.employee_id))activeComp.set(c.employee_id,c);
+  if(currentPeriod){
+    for(const c of [...compensations].sort((a,b)=>b.effective_from.localeCompare(a.effective_from))){
+      if(c.effective_from<=currentPeriod.end_date&&(!c.effective_to||c.effective_to>=currentPeriod.start_date)&&!activeComp.has(c.employee_id))activeComp.set(c.employee_id,c);
+    }
+  }else{
+    // When no payroll period exists yet, show each employee's latest saved compensation
+    // in the management list. This is display-only; payroll calculations still require a period.
+    for(const c of [...compensations].sort((a,b)=>b.effective_from.localeCompare(a.effective_from))){
+      if(!activeComp.has(c.employee_id))activeComp.set(c.employee_id,c);
+    }
+  }
   const coverage=employees.filter(e=>activeComp.has(e.id)).length;
   const missing=employees.filter(e=>!activeComp.has(e.id));
   const overlappingCompensationEmployees=useMemo(()=>employees.filter(employee=>{
@@ -1903,23 +1913,24 @@ export function PayrollManagement() {
             <tbody className="divide-y divide-slate-100">
               {loading?<tr><td colSpan={8} className="p-8 text-center text-slate-500">Memuat data kompensasi...</td></tr>:compensationListEmployees.length===0?<tr><td colSpan={8} className="p-8 text-center text-slate-500">Tidak ada karyawan yang sesuai filter.</td></tr>:compensationListEmployees.map(employee=>{
                 const comp=activeComp.get(employee.id)||null;
+                const latest=compensations.filter(x=>x.employee_id===employee.id).sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0]||null;
+                const displayComp=comp||(!currentPeriod?latest:null);
                 const roleComponent=components.find(x=>x.code==="TUNJ_JABATAN");
-                const roleAllowanceRows=comp?employeeComponents.filter(x=>x.employee_id===employee.id&&x.salary_component_id===roleComponent?.id&&x.effective_from<=comp.effective_from&&(!x.effective_to||x.effective_to>=comp.effective_from)).sort((a,b)=>b.effective_from.localeCompare(a.effective_from)||a.id.localeCompare(b.id)):[];
+                const roleAllowanceRows=displayComp?employeeComponents.filter(x=>x.employee_id===employee.id&&x.salary_component_id===roleComponent?.id&&x.effective_from<=displayComp.effective_from&&(!x.effective_to||x.effective_to>=displayComp.effective_from)).sort((a,b)=>b.effective_from.localeCompare(a.effective_from)||a.id.localeCompare(b.id)):[];
                 const latestRoleDate=roleAllowanceRows[0]?.effective_from||null;
                 const latestRoleRows=latestRoleDate?roleAllowanceRows.filter(x=>x.effective_from===latestRoleDate):[];
                 const roleAllowance=latestRoleRows.length===1?Number(latestRoleRows[0].amount||0):0;
                 const roleAllowanceHasConflict=latestRoleRows.length>1;
-                const latest=compensations.filter(x=>x.employee_id===employee.id).sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0]||null;
                 const notYetEffective=!comp&&!!latest&&!!currentPeriod&&latest.effective_from>currentPeriod.end_date;
                 return <tr key={employee.id} className="hover:bg-slate-50/70">
                   <td className="p-3 font-medium text-slate-800">{employee.full_name}<p className="font-normal text-slate-400">{employee.npk}</p></td>
-                  <td className="p-3">{comp?(comp.pay_type==="DAILY"?"Harian":"Bulanan"):"—"}</td>
-                  <td className="p-3">{comp?Number(comp.daily_rate??comp.monthly_salary??0).toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}):"—"}</td>
+                  <td className="p-3">{displayComp?(displayComp.pay_type==="DAILY"?"Harian":"Bulanan"):"—"}</td>
+                  <td className="p-3">{displayComp?Number(displayComp.daily_rate??displayComp.monthly_salary??0).toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}):"—"}</td>
                   <td className="p-3">{roleAllowanceHasConflict?<span className="text-rose-700">Perlu diperiksa</span>:roleAllowance>0?roleAllowance.toLocaleString("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}):"—"}</td>
-                  <td className="p-3">{comp?dateLabel(comp.effective_from):latest?dateLabel(latest.effective_from):"—"}</td>
-                  <td className="p-3">{comp?(comp.effective_to?dateLabel(comp.effective_to):"Aktif"):latest?.effective_to?dateLabel(latest.effective_to):"—"}</td>
-                  <td className="p-3">{comp?<span className="rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-800">Aktif</span>:notYetEffective?<span className="rounded-full bg-sky-50 px-2.5 py-1 font-medium text-sky-800">Belum berlaku</span>:<span className="rounded-full bg-amber-50 px-2.5 py-1 font-medium text-amber-800">Belum diatur</span>}</td>
-                  <td className="p-3 text-right">{comp?<button type="button" onClick={()=>void deleteCompensation(comp)} disabled={saving} className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-40"><Trash2 size={13}/> Hapus</button>:<button type="button" onClick={()=>{setCompEmployeeId(employee.id);setCompEmployeeSearch(employee.npk+" — "+employee.full_name);setPayType("DAILY");setDailyRate("");setMonthlySalary("");setEffectiveFrom(currentPeriod?.start_date||today());setCompOpen(true);}} className="inline-flex items-center gap-1 rounded-lg bg-[#176044] px-2.5 py-1.5 text-xs font-semibold text-white"><Plus size={13}/> Atur Gaji</button>}</td>
+                  <td className="p-3">{displayComp?dateLabel(displayComp.effective_from):latest?dateLabel(latest.effective_from):"—"}</td>
+                  <td className="p-3">{displayComp?(displayComp.effective_to?dateLabel(displayComp.effective_to):"Aktif"):latest?.effective_to?dateLabel(latest.effective_to):"—"}</td>
+                  <td className="p-3">{comp?<span className="rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-800">Aktif pada periode</span>:!currentPeriod&&displayComp?<span className="rounded-full bg-sky-50 px-2.5 py-1 font-medium text-sky-800">Tersimpan · belum ada periode</span>:notYetEffective?<span className="rounded-full bg-sky-50 px-2.5 py-1 font-medium text-sky-800">Belum berlaku</span>:<span className="rounded-full bg-amber-50 px-2.5 py-1 font-medium text-amber-800">Belum diatur</span>}</td>
+                  <td className="p-3 text-right">{comp?<button type="button" onClick={()=>void deleteCompensation(comp)} disabled={saving} className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-40"><Trash2 size={13}/> Hapus</button>:displayComp?"—":<button type="button" onClick={()=>{setCompEmployeeId(employee.id);setCompEmployeeSearch(employee.npk+" — "+employee.full_name);setPayType("DAILY");setDailyRate("");setMonthlySalary("");setEffectiveFrom(currentPeriod?.start_date||today());setCompOpen(true);}} className="inline-flex items-center gap-1 rounded-lg bg-[#176044] px-2.5 py-1.5 text-xs font-semibold text-white"><Plus size={13}/> Atur Gaji</button>}</td>
                 </tr>;
               })}
             </tbody>
