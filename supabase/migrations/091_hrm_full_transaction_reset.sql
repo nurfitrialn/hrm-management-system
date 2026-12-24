@@ -47,6 +47,8 @@ begin
     union all select 'employee_compensation',count(*) from public.employee_compensation
     union all select 'employee_salary_components',count(*) from public.employee_salary_components
     union all select 'employee_salary_history',count(*) from public.employee_salary_history
+    union all select 'payroll_run_approvals',count(*) from public.payroll_run_approvals
+    union all select 'payroll_adjustments',count(*) from public.payroll_adjustments
     union all select 'payroll_runs',count(*) from public.payroll_runs
     union all select 'payroll_periods',count(*) from public.payroll_periods
     union all select 'payroll_details',count(*) from public.payroll_details
@@ -69,6 +71,12 @@ begin
     'salary_component_definitions',(select count(*) from public.salary_components)
   ) into v_preserved;
 
+  if exists(select 1 from public.payroll_adjustments) then
+    v_blockers := v_blockers || jsonb_build_array('Payroll adjustments masih memiliki relasi antar-run; lakukan rekonsiliasi khusus sebelum reset.');
+  end if;
+  if exists(select 1 from public.payroll_policy_effective_date_corrections) then
+    v_blockers := v_blockers || jsonb_build_array('Riwayat koreksi tanggal efektif kebijakan payroll dipertahankan; periksa referensinya sebelum reset.');
+  end if;
   -- Never destroy immutable payroll/payment evidence or finalized runs.
   if exists(select 1 from public.payroll_runs where status in ('APPROVED','PAID','CLOSED')
             or nullif(btrim(payment_reference),'') is not null
@@ -145,6 +153,10 @@ begin
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('payroll_line_items',v_count);
   delete from public.payroll_details where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('payroll_details',v_count);
+  delete from public.payroll_run_approvals where id is not null;
+  get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('payroll_run_approvals',v_count);
+  delete from public.payroll_adjustments where id is not null;
+  get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('payroll_adjustments',v_count);
   delete from public.payroll_other_deductions where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('payroll_other_deductions',v_count);
   delete from public.payroll_runs where id is not null;
@@ -164,6 +176,8 @@ begin
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('plant1_absence_decisions',v_count);
   delete from public.fingerprint_off_day_reviews where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('fingerprint_off_day_reviews',v_count);
+  delete from public.sickness_records where id is not null;
+  get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('sickness_records',v_count);
   delete from public.attendance_records where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('attendance_records',v_count);
   delete from public.attendance_import_corrections where id is not null;
@@ -187,8 +201,6 @@ begin
   delete from public.employee_compensation where id is not null;
   get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('employee_compensation',v_count);
 
-  delete from public.fingerprint_employee_mappings where id is not null;
-  get diagnostics v_count=row_count; v_deleted:=v_deleted||jsonb_build_object('fingerprint_employee_mappings',v_count);
 
   -- Work schedules may be referenced by attendance/overtime; those children are already removed.
   delete from public.work_schedules where id is not null;
