@@ -22,7 +22,7 @@ const minutes=(n:number)=>Math.floor(n/60)+"j "+String(n%60).padStart(2,"0")+"m"
 export function AttendanceAnalysis(){
  const [rows,setRows]=useState<UnifiedRow[]>([]);
  const [reportTab,setReportTab]=useState<"detail"|"calendar"|"overall">("detail");
- const [employees,setEmployees]=useState<Array<{id:string;npk:string;full_name:string;join_date:string;department_id:string|null;position_id:string|null;employment_status:string;pay_type?:string|null;departments?:{name:string}|null;positions?:{name:string}|null}>>([]);
+ const [employees,setEmployees]=useState<Array<{id:string;npk:string;full_name:string;join_date:string;department_id:string|null;position_id:string|null;employment_status:string;departments?:{name:string}|null;positions?:{name:string}|null}>>([]);
  const [schedules,setSchedules]=useState<Array<{id:string;employee_id:string;work_date:string;schedule_status:string;shift_id:string|null;notes:string|null;shifts?:{shift_code:string;start_time:string;end_time:string}|null}>>([]);
  const [leaves,setLeaves]=useState<Array<{id:string;employee_id:string;start_date:string;end_date:string;status:string;is_paid:boolean;leave_type?:{name:string;code:string}|null}>>([]);
  const [overtimeRows,setOvertimeRows]=useState<Array<{id:string;employee_id:string;work_date:string;status:string;approved_minutes:number}>>([]);
@@ -46,7 +46,7 @@ export function AttendanceAnalysis(){
    const {data:profile,error:pError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(pError)throw pError;
    if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role)){throw new Error("Akses laporan absensi hanya untuk Super Admin dan HRD.");}
    setAuthenticated(true);
-   const [attendanceResult,offResult,sicknessResult,employeeResult,scheduleResult,leaveResult,overtimeResult]=await Promise.all([
+   const [attendanceResult,offResult,sicknessResult,employeeResult,scheduleResult,leaveResult,overtimeResult,compensationResult]=await Promise.all([
     db.from("attendance_records")
      .select("id,employee_id,attendance_date,status,check_in,check_out,late_minutes,effective_work_minutes,verification_status,notes,employee:employees(npk,full_name,department_id,position_id,departments(name),positions(name))")
      .gte("attendance_date",from).lte("attendance_date",to).order("attendance_date",{ascending:false}).limit(10000),
@@ -56,10 +56,11 @@ export function AttendanceAnalysis(){
     db.from("sickness_records")
      .select("id,employee_id,sick_date,sick_category,days,payment_status,is_approved,diagnosis_note,incident_note,employees:employees(npk,full_name,department_id,position_id,departments(name),positions(name))")
      .gte("sick_date",from).lte("sick_date",to).eq("is_approved",true).limit(10000),
-    db.from("employees").select("id,npk,full_name,join_date,department_id,position_id,employment_status,pay_type,departments(name),positions(name)").eq("employment_status","ACTIVE").order("full_name").limit(10000),
+    db.from("employees").select("id,npk,full_name,join_date,department_id,position_id,employment_status,departments(name),positions(name)").eq("employment_status","ACTIVE").order("full_name").limit(10000),
     db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shift_id,notes,shifts:shifts(shift_code,start_time,end_time)").gte("work_date",from).lte("work_date",to).limit(20000),
     db.from("leave_requests").select("id,employee_id,start_date,end_date,status,is_paid,leave_type:leave_types(name,code)").lte("start_date",to).gte("end_date",from).in("status",["APPROVED"]).limit(10000),
-    db.from("overtime_records").select("id,employee_id,work_date,status,approved_minutes").gte("work_date",from).lte("work_date",to).in("status",["APPROVED","PAID"]).limit(10000)
+    db.from("overtime_records").select("id,employee_id,work_date,status,approved_minutes").gte("work_date",from).lte("work_date",to).in("status",["APPROVED","PAID"]).limit(10000),
+    db.from("employee_compensation").select("employee_id,pay_type,effective_from,effective_to").lte("effective_from",to).or("effective_to.is.null,effective_to.gte."+from).order("effective_from",{ascending:false}).limit(20000)
    ]);
    if(attendanceResult.error)throw attendanceResult.error;
    if(offResult.error)throw new Error("Jadwal OFF gagal dibaca: "+offResult.error.message);
@@ -68,7 +69,10 @@ export function AttendanceAnalysis(){
    if(scheduleResult.error)throw new Error("Jadwal kerja gagal dibaca: "+scheduleResult.error.message);
    if(leaveResult.error)throw new Error("Data cuti/izin gagal dibaca: "+leaveResult.error.message);
    if(overtimeResult.error)throw new Error("Data lembur gagal dibaca: "+overtimeResult.error.message);
-   setEmployees((employeeResult.data||[]) as any[]);
+   if(compensationResult.error)throw new Error("Jenis penggajian gagal dibaca: "+compensationResult.error.message);
+   const latestPayType=new Map<string,string>();
+   for(const comp of (compensationResult.data||[]) as any[])if(!latestPayType.has(comp.employee_id))latestPayType.set(comp.employee_id,String(comp.pay_type||""));
+   setEmployees(((employeeResult.data||[]) as any[]).map(emp=>({...emp,pay_type:latestPayType.get(emp.id)||null})));
    setSchedules(((scheduleResult.data||[]) as any[]).map(x=>({...x,shifts:Array.isArray(x.shifts)?x.shifts[0]||null:x.shifts||null})));
    setLeaves(((leaveResult.data||[]) as any[]).map(x=>({...x,leave_type:Array.isArray(x.leave_type)?x.leave_type[0]||null:x.leave_type||null})));
    setOvertimeRows((overtimeResult.data||[]) as any[]);
@@ -200,8 +204,8 @@ export function AttendanceAnalysis(){
    }
    if(sch?.schedule_status==="DAY_OFF"){
     const dayOfWeek=new Date(date+"T00:00:00").getDay();
-    const payType=String((emp as any).pay_type||"").toUpperCase();
-    const isDaily=["DAILY","HARIAN"].includes(payType);
+    const employeePayType=String((emp as any).compensation?.pay_type||(emp as any).pay_type||"").toUpperCase();
+    const isDaily=["DAILY","HARIAN"].includes(employeePayType);
     // For daily-paid employees, Sunday is the regular weekly rest day, not an additional OFF day.
     if(isDaily&&dayOfWeek===0)return "—";
     return "OFF";
