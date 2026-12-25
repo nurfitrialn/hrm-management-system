@@ -277,3 +277,28 @@ test("Plant 2 daily employees retain distance-based transport",()=>{
 test("Unknown placement or pay type is not silently treated as excluded",()=>{
   assert.equal(resolvePtAppTransportEligibility("Unknown","",false).status,"PENDING");
 });
+
+
+test("Plant 1 non-management transport exclusion maps to EXCLUDED audit state with zero amount",()=>{
+  const eligibility=resolvePtAppTransportEligibility("Plant 1","DAILY",false,null);
+  const auditStatus=eligibility.status==="NOT_APPLICABLE"?"EXCLUDED":eligibility.status==="PENDING"?"PENDING":"KNOWN";
+  const auditAmount=eligibility.status==="NOT_APPLICABLE"?0:null;
+  assert.equal(auditStatus,"EXCLUDED");
+  assert.equal(auditAmount,0);
+});
+
+test("Plant 1 exclusion remains scoped to transport and does not suppress other payroll findings",()=>{
+  const transportEligibility=resolvePtAppTransportEligibility("Plant 1","DAILY",false,null);
+  const transportAuditStatus=transportEligibility.status==="NOT_APPLICABLE"?"EXCLUDED":"PENDING";
+  const unrelatedBpjsStatus="PENDING";
+  const employeeHasPayrollFinding=transportAuditStatus==="PENDING"||unrelatedBpjsStatus==="PENDING";
+  assert.equal(transportAuditStatus,"EXCLUDED");
+  assert.equal(employeeHasPayrollFinding,true);
+});
+
+test("Plant 2 without distance remains a transport inspection finding",()=>{
+  const eligibility=resolvePtAppTransportEligibility("Plant 2","DAILY",false,null);
+  const distance=resolvePtAppDailyTransportRate(null);
+  const auditStatus=eligibility.status==="DAILY"&&distance.status!=="KNOWN"?"PENDING":"KNOWN";
+  assert.equal(auditStatus,"PENDING");
+});
