@@ -271,6 +271,9 @@ export function OvertimeManagement() {
     if (next === "APPROVED" && (!Number.isInteger(approvedHours) || approvedHours < 1 || approvedHours > 24)) {
       setError("Durasi disetujui harus berupa bilangan bulat 1–24 jam."); return;
     }
+    if (next === "APPROVED" && approvedMinutes > estimatedDuration(row)) {
+      setError("Durasi yang disetujui tidak boleh melebihi durasi aktual lembur."); return;
+    }
     setBusy(row.id); setError(""); setNotice("");
     try {
       const db = createClient();
