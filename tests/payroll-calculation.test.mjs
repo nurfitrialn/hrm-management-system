@@ -254,3 +254,26 @@ test("payroll overtime ignores invalid or negative approved minutes",()=>{
   ]);
   assert.equal(minutes,45);
 });
+
+
+test("Plant 1 daily employees are excluded from transport regardless of distance",()=>{
+  for(const distance of [null,5,15,25]){
+    const result=resolvePtAppTransportEligibility("Plant 1","DAILY",false,distance);
+    assert.equal(result.status,"NOT_APPLICABLE");
+  }
+});
+test("Plant 1 monthly Head of Production retains monthly transport",()=>{
+  const result=resolvePtAppTransportEligibility("Plant 1","MONTHLY",true);
+  assert.equal(result.status,"MONTHLY");
+});
+test("Plant 1 Head of Production is not treated as daily transport",()=>{
+  const result=resolvePtAppTransportEligibility("Plant 1","DAILY",true);
+  assert.equal(result.status,"NOT_APPLICABLE");
+});
+test("Plant 2 daily employees retain distance-based transport",()=>{
+  assert.equal(resolvePtAppTransportEligibility("Plant 2","DAILY",false).status,"DAILY");
+  assert.equal(resolvePtAppTransportEligibility("Plant 2","MONTHLY",false).status,"MONTHLY");
+});
+test("Unknown placement or pay type is not silently treated as excluded",()=>{
+  assert.equal(resolvePtAppTransportEligibility("Unknown","",false).status,"PENDING");
+});
