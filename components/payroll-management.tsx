@@ -890,7 +890,7 @@ export function PayrollManagement() {
         const normalizedPosition=String(positionValue||"").trim().toUpperCase().replace(/\\s+/g," ");
         const normalizedDepartment=String(departmentValue||"").trim().toUpperCase().replace(/\\s+/g," ");
         const isHeadOfProduction=normalizedPosition==="KEPALA PRODUKSI"||normalizedPosition.includes("KEPALA PRODUKSI");
-        const transportEligibility=resolvePtAppTransportEligibility(employee.placement,comp?.pay_type,isHeadOfProduction);
+        const transportEligibility=resolvePtAppTransportEligibility(employee.placement,comp?.pay_type,isHeadOfProduction,transportDistance);
         const isDailyPayroll=comp?.pay_type==="DAILY";
         const isMonthlyPayroll=comp?.pay_type==="MONTHLY";
         let transportAmount:number|null=0;
