@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "../lib/payroll-calculation.mjs";
+import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes, resolvePtAppTransportEligibility } from "../lib/payroll-calculation.mjs";
 
 test("daily pay counts unique verified payable dates and excludes unpaid dates",()=>{
   const result=calculateDailyPay(115000,["2026-11-30","2026-11-30","2026-12-01"],["2026-12-01"]);
