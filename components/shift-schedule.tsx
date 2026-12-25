@@ -383,7 +383,7 @@ export function ShiftSchedule(){
   if(scheduleMode==="PLANT1"){
    if(!scheduleDayKeys.length||scheduleDayKeys.length>62){setScheduleError("Rentang jadwal harus 1–62 hari.");return;}
    if(!visibleEmployees.length){setScheduleError("Tidak ada karyawan Plant 1 pada filter yang dipilih. Periksa kolom Penempatan master karyawan.");return;}
-   const confirmed=window.confirm("Validasi dan terapkan jadwal Plant 1 08.00–17.00 Senin–Sabtu; Minggu dapat dijadwalkan selektif oleh Kepala Produksi untuk "+visibleEmployees.length+" karyawan pada "+scheduleDayKeys[0]+" s.d. "+scheduleDayKeys[scheduleDayKeys.length-1]+"? Jadwal yang memiliki absensi tidak akan ditimpa.");
+   const confirmed=window.confirm("Validasi dan terapkan jadwal Plant 1 08.00–17.00 Senin–Sabtu; Minggu dapat dijadwalkan selektif dengan mengubah status karyawan menjadi Kerja di kalender untuk "+visibleEmployees.length+" karyawan pada "+scheduleDayKeys[0]+" s.d. "+scheduleDayKeys[scheduleDayKeys.length-1]+"? Jadwal yang memiliki absensi tidak akan ditimpa.");
    if(!confirmed)return;
    setScheduleSaving(true);setScheduleError("");setScheduleNotice("");
    try{
@@ -415,7 +415,7 @@ export function ShiftSchedule(){
      const nextStatus=current?.schedule_status==="HOLIDAY"?"HOLIDAY":(dow===0&&current?.schedule_status!=="SCHEDULED")?"DAY_OFF":"SCHEDULED";
      const nextShiftId=nextStatus==="SCHEDULED"?plantShift.id:null;
      if(!current){
-      inserts.push({employee_id:e.id,work_date:date,schedule_status:nextStatus,shift_id:nextShiftId,notes:nextStatus==="SCHEDULED"?"Plant 1 fixed 08:00–17:00; absensi/lembur manual HRD.":nextStatus==="DAY_OFF"?"Libur Plant 1 — Minggu tidak dijadwalkan Kepala Produksi.":"Libur khusus Plant 1."});
+      inserts.push({employee_id:e.id,work_date:date,schedule_status:nextStatus,shift_id:nextShiftId,notes:nextStatus==="SCHEDULED"?"Plant 1 fixed 08:00–17:00; Minggu hanya sesuai penjadwalan selektif Kepala Produksi; absensi/lembur manual HRD.":nextStatus==="DAY_OFF"?"Libur Plant 1 — Minggu tidak dijadwalkan Kepala Produksi.":"Libur khusus Plant 1."});
       continue;
      }
      const protectedByAttendance=attendanceSet.has(key)||approvedOvertimeSet.has(key);
