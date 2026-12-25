@@ -20,7 +20,7 @@ function scheduledEndForCandidate(row:AttendanceCandidate){const saturday=new Da
 function saturdayBreakDeduction(row:AttendanceCandidate){const saturday=new Date(row.attendance_date+"T00:00:00").getDay()===6;return saturday&&["NS6","S1","S2"].includes(row.shift?.shift_code||"")?50:0;}
 function overtimeNetMinutes(row:AttendanceCandidate){if(!row.check_out)return 0;const actualEnd=new Date(row.check_out);const boundary=scheduledEndForCandidate(row);const [hour,minute]=boundary.time.split(":").map(Number);const scheduledEnd=new Date(row.attendance_date+"T00:00:00");scheduledEnd.setHours(hour,minute,0,0);if(boundary.overnight)scheduledEnd.setDate(scheduledEnd.getDate()+1);const gross=Math.max(0,Math.floor((actualEnd.getTime()-scheduledEnd.getTime())/60000));const deduct=saturdayBreakDeduction(row);if(deduct>0){const breakStart=scheduledEnd.getTime();const breakEnd=breakStart+deduct*60000;const overlap=Math.max(0,Math.min(actualEnd.getTime(),breakEnd)-Math.max(scheduledEnd.getTime(),breakStart));return Math.max(0,gross-Math.floor(overlap/60000));}return gross;}
 const labels: Record<Status, string> = { SUBMITTED: "Menunggu Persetujuan", APPROVED: "Disetujui", REJECTED: "Ditolak", PAID: "Dibayar" };
-const dayLabel = (v: string) => new Date(v + "T00:00:00").toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" });
+const dayLabel = (v: string) => new Date(v + "T00:00:00").toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric" });
 const jakartaDateTime = (v: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(v));
 const jakartaDate = (v: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(v));
 const timeLabel = (v: string) => new Date(v).toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -169,7 +169,8 @@ export function OvertimeManagement() {
     const matchesText = !q || [r.employee?.npk || "", r.employee?.full_name || "", relationName(r.employee?.departments||null), relationName(r.employee?.positions||null), placement, r.notes || ""].some(v => v.toLowerCase().includes(q));
     const isHoliday=r.source_type==="HOLIDAY_FINGERPRINT";
     const department=relationName(r.employee?.departments||null); const position=relationName(r.employee?.positions||null);
-    const inDateRange=(!dateFrom||r.work_date>=dateFrom)&&(!dateTo||r.work_date<=dateTo);
+    const startDate=jakartaDate(r.start_at),endDate=jakartaDate(r.end_at);
+    const inDateRange=(!dateFrom||endDate>=dateFrom)&&(!dateTo||startDate<=dateTo);
     return matchesText && inDateRange && (departmentFilter==="ALL"||department===departmentFilter) && (positionFilter==="ALL"||position===positionFilter) && (placementFilter==="ALL"||placement===placementFilter) && (filter === "ALL" || r.status === filter) && (recordTypeFilter==="ALL" || (recordTypeFilter==="HOLIDAY"?isHoliday:!isHoliday));
   }), [rows, search, filter, recordTypeFilter, departmentFilter, positionFilter, placementFilter, dateFrom, dateTo]);
   const departmentOptions=useMemo(()=>Array.from(new Set(employees.map(e=>relationName(e.departments||null)).filter(x=>x!=="—"))).sort((a,b)=>a.localeCompare(b,"id")), [employees]);
