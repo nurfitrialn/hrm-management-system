@@ -11,4 +11,4 @@ export function resolvePtAppDailyTransportRate(distanceKm:number|null|undefined)
 export type BpjsFixedAssignment = { component_code?: string; code?: string; active?: boolean; effective_from?: string; calculation_method?: string; amount: number|string };
 export function calculateBpjsFixedAssignment(assignments:BpjsFixedAssignment[]): {amount:number|null;status:"KNOWN"|"PENDING";reason:string};
 
-export function resolvePtAppTransportEligibility(placement:string|null|undefined,payType:string|null|undefined,isHeadOfProduction?:boolean): {status:"DAILY"|"MONTHLY"|"NOT_APPLICABLE"|"PENDING";reason:string};
+export function resolvePtAppTransportEligibility(placement:string|null|undefined,payType:string|null|undefined,isHeadOfProduction?:boolean,distanceKm?:number|null): {status:"DAILY"|"MONTHLY"|"NOT_APPLICABLE"|"PENDING";reason:string};
