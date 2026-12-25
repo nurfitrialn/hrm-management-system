@@ -226,7 +226,7 @@ export function AttendanceDaily(){
     if(manualPositionFilter!=="ALL"&&employee.position_id!==manualPositionFilter){setError("Jabatan karyawan tidak sesuai filter yang dipilih.");return;}
     const isPlantOne=normalizePlacement(placement).includes("plant 1");
     if(!manualDate){setError("Tanggal absensi wajib diisi.");return;}
-    if(isPlantOne&&new Date(manualDate+"T00:00:00").getDay()===0){setError("Absensi manual Plant 1 hanya dapat diinput Senin–Sabtu.");return;}
+    
     if(manualOut<=manualIn){setError("Jam pulang harus setelah jam masuk.");return;}
     setSaving(true);
     try{
