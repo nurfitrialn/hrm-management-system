@@ -46,3 +46,14 @@ test("Plant 2 fingerprint draft entry point remains location-gated to Plant 2", 
   assert.match(attendance, /locationTab==="PLANT2"/);
   assert.match(attendance, /draft/);
 });
+
+test("Plant 1 Sunday defaults to DAY_OFF but an explicit SCHEDULED Sunday is preserved", () => {
+  assert.match(schedules, /dow===0&&current\?\.schedule_status!=="SCHEDULED"\)\?"DAY_OFF":"SCHEDULED"/);
+  assert.match(schedules, /Minggu dapat dijadwalkan selektif/);
+});
+
+test("Plant 1 manual attendance no longer rejects Sundays categorically", () => {
+  assert.doesNotMatch(attendance, /Absensi manual Plant 1 hanya dapat diinput Senin–Sabtu/);
+  assert.match(attendance, /schedule\.schedule_status!=="SCHEDULED"/);
+  assert.match(attendance, /shiftCode==="PLANT1"/);
+});
