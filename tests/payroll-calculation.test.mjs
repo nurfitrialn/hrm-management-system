@@ -258,7 +258,7 @@ test("payroll overtime ignores invalid or negative approved minutes",()=>{
 
 test("Plant 1 daily employees are excluded from transport regardless of distance",()=>{
   for(const distance of [null,5,15,25]){
-    const result=resolvePtAppTransportEligibility("Plant 1","DAILY",false,distance);
+    const result=resolvePtAppTransportEligibility("Plant 1","DAILY",false);
     assert.equal(result.status,"NOT_APPLICABLE");
   }
 });
