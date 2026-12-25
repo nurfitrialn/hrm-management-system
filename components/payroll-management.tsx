@@ -885,13 +885,22 @@ export function PayrollManagement() {
         }
         const transportItem=items.find(x=>x.code==="TUNJ_TRANSPORT"&&x.type==="EARNING"&&x.method==="FIXED");
         const transportDistance=employee.transport_distance_km===null||employee.transport_distance_km===undefined?null:Number(employee.transport_distance_km);
+        const positionValue=Array.isArray(employee.positions)?employee.positions[0]?.name:employee.positions?.name;
+        const departmentValue=Array.isArray(employee.departments)?employee.departments[0]?.name:employee.departments?.name;
+        const normalizedPosition=String(positionValue||"").trim().toUpperCase().replace(/\\s+/g," ");
+        const normalizedDepartment=String(departmentValue||"").trim().toUpperCase().replace(/\\s+/g," ");
+        const isHeadOfProduction=normalizedPosition==="KEPALA PRODUKSI"||normalizedPosition.includes("KEPALA PRODUKSI");
+        const transportEligibility=resolvePtAppTransportEligibility(employee.placement,comp?.pay_type,isHeadOfProduction);
         const isDailyPayroll=comp?.pay_type==="DAILY";
         const isMonthlyPayroll=comp?.pay_type==="MONTHLY";
         let transportAmount:number|null=0;
         let transportStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE"=transportItem?"PENDING":"NOT_APPLICABLE";
         let transportDetail="Tidak ada komponen transport untuk karyawan ini.";
-        if(isDailyPayroll){
-          // Daily rate is resolved directly from employee distance; do not require the transport policy version.
+        if(transportEligibility.status==="NOT_APPLICABLE"){
+          transportAmount=0;transportStatus="NOT_APPLICABLE";transportDetail=transportEligibility.reason;
+        }else if(transportEligibility.status==="PENDING"){
+          transportAmount=null;transportStatus="PENDING";transportDetail="Kategori penggajian belum tersedia untuk menentukan transport.";
+        }else if(transportEligibility.status==="DAILY"&&isDailyPayroll){
           const distanceRate=resolvePtAppDailyTransportRate(transportDistance);
           if(distanceRate.status!=="KNOWN"){
             transportAmount=null;transportStatus="PENDING";transportDetail=distanceRate.reason||"Jarak rumah karyawan belum tersedia atau tidak valid.";
@@ -902,7 +911,7 @@ export function PayrollManagement() {
             transportStatus="KNOWN";
             transportDetail="Transport harian: "+eligibleDays+" hari masuk terverifikasi × Rp "+dailyTransportRate.toLocaleString("id-ID")+"/hari (jarak "+transportDistance+" km). Tidak menggunakan prorata bulanan.";
           }
-        }else if(isMonthlyPayroll&&transportItem){
+        }else if(transportEligibility.status==="MONTHLY"&&isMonthlyPayroll&&transportItem){
           const basis=22;
           const eligibleDays=Math.max(0,presentDays-approvedPaidLeaveDays);
           if(!Number.isFinite(Number(transportItem.amount))||Number(transportItem.amount)<0){
@@ -912,8 +921,12 @@ export function PayrollManagement() {
             transportStatus="KNOWN";
             transportDetail="Transport bulanan: Rp "+Number(transportItem.amount).toLocaleString("id-ID")+" ÷ 22 × "+eligibleDays+" hari eligible terverifikasi.";
           }
-        }else if(isMonthlyPayroll&&!transportItem){
+        }else if(transportEligibility.status==="MONTHLY"&&isMonthlyPayroll&&!transportItem){
           transportAmount=null;transportStatus="PENDING";transportDetail="Nominal tunjangan transport bulanan belum tersimpan pada data karyawan.";
+        }else if(transportEligibility.status==="DAILY"&&!isDailyPayroll){
+          transportAmount=0;transportStatus="NOT_APPLICABLE";transportDetail="Transport harian tidak berlaku untuk kategori penggajian bulanan.";
+        }else{
+          transportAmount=null;transportStatus="PENDING";transportDetail="Kategori transport dan penggajian tidak konsisten; perlu pemeriksaan HRD.";
         }
         if(transportStatus==="PENDING")issues.push("Tunjangan transport: "+transportDetail);
         const bpjsSettings=bpjsVersion?.bpjs_settings||{};
