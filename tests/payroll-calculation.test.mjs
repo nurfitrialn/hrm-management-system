@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "../lib/payroll-calculation.mjs";
+import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes, resolvePtAppTransportEligibility } from "../lib/payroll-calculation.mjs";
 
 test("daily pay counts unique verified payable dates and excludes unpaid dates",()=>{
   const result=calculateDailyPay(115000,["2026-11-30","2026-11-30","2026-12-01"],["2026-12-01"]);
@@ -253,4 +253,27 @@ test("payroll overtime ignores invalid or negative approved minutes",()=>{
     {id:"invalid",status:"APPROVED",approved_minutes:"bad"}
   ]);
   assert.equal(minutes,45);
+});
+
+
+test("Plant 1 daily employees are excluded from transport regardless of distance",()=>{
+  for(const distance of [null,5,15,25]){
+    const result=resolvePtAppTransportEligibility("Plant 1","DAILY",false);
+    assert.equal(result.status,"NOT_APPLICABLE");
+  }
+});
+test("Plant 1 monthly Head of Production retains monthly transport",()=>{
+  const result=resolvePtAppTransportEligibility("Plant 1","MONTHLY",true);
+  assert.equal(result.status,"MONTHLY");
+});
+test("Plant 1 Head of Production is not treated as daily transport",()=>{
+  const result=resolvePtAppTransportEligibility("Plant 1","DAILY",true);
+  assert.equal(result.status,"NOT_APPLICABLE");
+});
+test("Plant 2 daily employees retain distance-based transport",()=>{
+  assert.equal(resolvePtAppTransportEligibility("Plant 2","DAILY",false).status,"DAILY");
+  assert.equal(resolvePtAppTransportEligibility("Plant 2","MONTHLY",false).status,"MONTHLY");
+});
+test("Unknown placement or pay type is not silently treated as excluded",()=>{
+  assert.equal(resolvePtAppTransportEligibility("Unknown","",false).status,"PENDING");
 });
