@@ -1,8 +1,23 @@
 "use client";
 
-import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes, resolvePtAppTransportEligibility } from "@/lib/payroll-calculation.mjs";
+import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "@/lib/payroll-calculation.mjs";
 import {useEffect, useMemo, useState, type FormEvent, useRef} from "react";
 import { createClient } from "@/lib/supabase/client";
+
+// Local TypeScript resolver: keep the payroll UI independent of the .mjs declaration mapping.
+function resolvePtAppTransportEligibility(placement: string | null | undefined, payType: string | null | undefined, isHeadOfProduction = false, distanceKm: number | null = null): { status: "DAILY" | "MONTHLY" | "NOT_APPLICABLE" | "PENDING"; reason: string } {
+  const location = String(placement || "").trim().toUpperCase().replace(/\\s+/g, " ");
+  const normalizedPayType = String(payType || "").trim().toUpperCase();
+  const isPlant1 = location.includes("PLANT 1");
+  if (isPlant1 && isHeadOfProduction) {
+    if (normalizedPayType !== "MONTHLY") return { status: "NOT_APPLICABLE", reason: "Kepala Produksi Plant 1 tidak menggunakan transport harian; gunakan kompensasi Manajemen bulanan." };
+    if (distanceKm !== null && (!Number.isFinite(Number(distanceKm)) || Number(distanceKm) < 0)) return { status: "PENDING", reason: "Nilai jarak tidak valid; periksa nominal transport bulanan yang tersimpan." };
+    return { status: "MONTHLY", reason: "Kepala Produksi Plant 1 menggunakan tunjangan transport bulanan kategori Manajemen." };
+  }
+  if (isPlant1) return { status: "NOT_APPLICABLE", reason: "Tunjangan transport tidak berlaku untuk karyawan Plant 1 selain Kepala Produksi." };
+  return { status: normalizedPayType === "MONTHLY" ? "MONTHLY" : normalizedPayType === "DAILY" ? "DAILY" : "PENDING", reason: "Mengikuti kebijakan transport lokasi dan kategori penggajian." };
+}
+
 import { Wallet, RefreshCw, Plus, AlertCircle, CheckCircle2, CalendarDays, Settings2, Users, Trash2, Pencil, Search, Download } from "lucide-react";
 
 type PeriodStatus = "OPEN" | "PROCESSING" | "REVIEWED" | "APPROVED" | "PAID" | "CLOSED";
