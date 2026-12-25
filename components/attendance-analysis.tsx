@@ -206,7 +206,7 @@ export function AttendanceAnalysis(){
    }
    if(sch?.schedule_status==="DAY_OFF"){
     const dayOfWeek=new Date(date+"T00:00:00").getDay();
-    const employeePayType=String((emp as any).compensation?.pay_type||(emp as any).pay_type||"").toUpperCase();
+    const employeePayType=String((emp as any).pay_type||"").toUpperCase();
     const isDaily=["DAILY","HARIAN"].includes(employeePayType);
     // For daily-paid employees, Sunday is the regular weekly rest day, not an additional OFF day.
     if(isDaily&&dayOfWeek===0)return "—";
