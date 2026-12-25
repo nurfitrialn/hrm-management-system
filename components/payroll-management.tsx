@@ -578,7 +578,7 @@ export function PayrollManagement() {
       // PPh 21 is intentionally excluded by company decision and does not block payroll readiness.
       const [attendanceResult,overtimeResult,leaveResult,dayOffResult,sicknessResult,scheduledResult,lateExemptionResult]=await Promise.all([
         db.from("attendance_records").select("id,employee_id,attendance_date,status,verification_status,check_in,check_out,effective_work_minutes,late_minutes,work_schedule_id").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",previewCutoffDate).limit(30000),
-        db.from("overtime_records").select("id,employee_id,work_date,approved_minutes,status").gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).eq("status","APPROVED").limit(20000),
+        db.from("overtime_records").select("id,employee_id,work_date,start_at,end_at,approved_minutes,status").lte("start_at",new Date(previewCutoffDate+"T23:59:59+07:00").toISOString()).gte("end_at",new Date(currentPeriod.start_date+"T00:00:00+07:00").toISOString()).eq("status","APPROVED").limit(20000),
         db.from("leave_requests").select("employee_id,start_date,end_date,requested_days,status,is_paid").lte("start_date",previewCutoffDate).gte("end_date",currentPeriod.start_date).eq("status","APPROVED").limit(10000),
         db.from("work_schedules").select("employee_id,work_date").eq("schedule_status","DAY_OFF").gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).limit(30000),
         db.from("sickness_records").select("employee_id,sick_date,sick_category,days,payment_status,is_approved,payroll_treatment").gte("sick_date",currentPeriod.start_date).lte("sick_date",previewCutoffDate).eq("is_approved",true).limit(20000),
@@ -846,7 +846,21 @@ export function PayrollManagement() {
         if(monthlyPartial&&activeCalendarDays>prorataDays)issues.push("Hari kalender efektif melebihi basis prorata 22/25; prorata bulanan perlu pemeriksaan HRD.");
         const resolvedBasePay=basePay??monthlyPay;
         const overtimePolicy=overtimeVersion?.overtime_policy||{};
-        const overtimeMinutes=resolveApprovedOvertimeMinutes(overtimeRows);
+        const employeeOvertimeRows=(overtimeRows||[]).filter((row:any)=>row.employee_id===employee.id);
+        const overlapsPayrollPeriod=(row:any)=> {
+          const start=new Date(row.start_at).getTime();
+          const end=new Date(row.end_at).getTime();
+          const periodStart=new Date(currentPeriod.start_date+"T00:00:00+07:00").getTime();
+          const periodEnd=new Date(previewCutoffDate+"T23:59:59+07:00").getTime();
+          return start<=periodEnd&&end>=periodStart;
+        };
+        const employeePeriodOvertime=employeeOvertimeRows.filter(overlapsPayrollPeriod);
+        const overtimeCrossesPayrollBoundary=employeePeriodOvertime.some((row:any)=>{
+          const startDate=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(row.start_at));
+          const endDate=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(row.end_at));
+          return startDate<currentPeriod.start_date||endDate>currentPeriod.end_date;
+        });
+        const overtimeMinutes=resolveApprovedOvertimeMinutes(employeePeriodOvertime);
         const positionValue=employee.positions;
         const positionName=String(Array.isArray(positionValue)?positionValue[0]?.name||"":positionValue?.name||"").trim().toLowerCase();
         const isOvertimeExcluded=Array.isArray(overtimePolicy.excluded_positions)&&overtimePolicy.excluded_positions.some((item:any)=>
@@ -857,7 +871,8 @@ export function PayrollManagement() {
         let overtimeAmount:number|null=0;
         let overtimeStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE"=overtimeMinutes>0?"PENDING":"NOT_APPLICABLE";
         if(overtimeMinutes>0){
-          if(isOvertimeExcluded){overtimeAmount=null;overtimeStatus="PENDING";issues.push("Karyawan tercantum dalam daftar kandidat pengecualian lembur; HRD perlu memvalidasi kelayakan dan dasar penerapannya.");}
+          if(overtimeCrossesPayrollBoundary){overtimeAmount=null;overtimeStatus="PENDING";issues.push("Terdapat lembur yang melewati batas periode payroll. HRD harus menetapkan periode pembebanan sebelum nominal dapat difinalisasi; sistem tidak membagi atau membayar lembur dua kali.");}
+          else if(isOvertimeExcluded){overtimeAmount=null;overtimeStatus="PENDING";issues.push("Karyawan tercantum dalam daftar kandidat pengecualian lembur; HRD perlu memvalidasi kelayakan dan dasar penerapannya.");}
           else if(overtimePolicyReady&&comp){
             const settings=comp.pay_type==="DAILY"?overtimePolicy.daily:overtimePolicy.monthly;
             const divisor=Number(settings?.divisor||overtimePolicy.divisor||0);
