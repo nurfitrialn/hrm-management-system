@@ -35,7 +35,7 @@ test("manual overtime form has separate dates and Asia/Jakarta conversion", () =
   assert.match(overtimeSource, /Tanggal mulai/);
   assert.match(overtimeSource, /Tanggal selesai/);
   assert.match(overtimeSource, /localJakartaDateTime/);
-  assert.match(overtimeSource, /timeZone: "Asia\\/Jakarta"/);
+  assert.match(overtimeSource, /timeZone: "Asia\/Jakarta"/);
   assert.doesNotMatch(overtimeSource, /Jam selesai harus lebih akhir daripada jam mulai pada tanggal kerja yang sama/);
 });
 
