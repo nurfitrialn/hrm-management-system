@@ -59,7 +59,7 @@ export function AttendanceAnalysis(){
     db.from("employees").select("id,npk,full_name,join_date,department_id,position_id,employment_status,departments(name),positions(name)").eq("employment_status","ACTIVE").order("full_name").limit(10000),
     db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shift_id,notes,shifts:shifts(shift_code,start_time,end_time)").gte("work_date",from).lte("work_date",to).limit(20000),
     db.from("leave_requests").select("id,employee_id,start_date,end_date,status,is_paid,leave_type:leave_types(name,code)").lte("start_date",to).gte("end_date",from).in("status",["APPROVED"]).limit(10000),
-    db.from("overtime_records").select("id,employee_id,work_date,status,approved_minutes").gte("work_date",from).lte("work_date",to).in("status",["APPROVED","PAID"]).limit(10000),
+    db.from("overtime_records").select("id,employee_id,work_date,start_at,end_at,status,approved_minutes").gte("work_date",from).lte("work_date",to).in("status",["APPROVED","PAID"]).limit(10000),
     db.from("employee_compensation").select("employee_id,pay_type,effective_from,effective_to").lte("effective_from",to).or("effective_to.is.null,effective_to.gte."+from).order("effective_from",{ascending:false}).limit(20000)
    ]);
    if(attendanceResult.error)throw attendanceResult.error;
