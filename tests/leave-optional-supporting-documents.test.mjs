@@ -12,7 +12,7 @@ function canSubmitWithoutDocument(requiresDocument, formFile) {
 }
 
 function isSupportedDocument(name, size) {
-  return /\\.(pdf|png|jpe?g)$/i.test(name) && size <= 10 * 1024 * 1024;
+  return /\.(pdf|png|jpe?g)$/i.test(name) && size <= 10 * 1024 * 1024;
 }
 
 test("all leave types may be submitted without supporting documents", () => {
@@ -48,19 +48,19 @@ test("unsupported file formats and files above 10 MB remain rejected", () => {
 
 test("the selected attachment can be removed before submitting", () => {
   assert.match(component, /Hapus lampiran/);
-  assert.match(component, /setFormFile\\(null\\)/);
+  assert.ok(component.includes("setFormFile(null)"));
 });
 
 test("date, employee, leave type, duration and role checks remain in place", () => {
-  assert.match(component, /if \\(!selectedEmployee\\)/);
-  assert.match(component, /if \\(!chosenType\\)/);
-  assert.match(component, /if \\(endDate < startDate\\)/);
+  assert.ok(component.includes("if (!selectedEmployee)"));
+  assert.ok(component.includes("if (!chosenType)"));
+  assert.ok(component.includes("if (endDate < startDate)"));
   assert.match(component, /days <= 0/);
   assert.match(component, /SUPER_ADMIN.*HRD/);
 });
 
 test("HRD review actions do not require an uploaded document", () => {
-  assert.match(component, /async function decide\\(row: LeaveRequest, next: "APPROVED" \\| "REJECTED"\\)/);
+  assert.ok(component.includes('async function decide(row: LeaveRequest, next: "APPROVED" | "REJECTED")'));
   assert.match(component, /Setujui Permohonan/);
   assert.match(component, /Tolak Permohonan/);
 });
