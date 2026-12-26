@@ -49,3 +49,23 @@ test("payroll queries approved overtime by timestamp overlap and flags period-bo
   assert.match(payrollSource, /overtimeCrossesPayrollBoundary/);
   assert.match(payrollSource, /tidak membagi atau membayar lembur dua kali/);
 });
+
+
+test("ordinary fingerprint overtime candidates are filtered after source rows are mapped to their schedule", () => {
+  const filterIndex = overtimeSource.indexOf(".filter(row=>overtimeNetMinutes(row)>0)");
+  const eligibleIndex = overtimeSource.indexOf("const eligible=attendanceRows");
+  assert.ok(filterIndex > eligibleIndex, "the positive-duration filter must be part of the eligible candidate pipeline");
+  assert.ok(overtimeSource.includes('schedule_status==="SCHEDULED"'));
+});
+
+test("zero and negative net overtime are excluded without deleting attendance or raw fingerprint data", () => {
+  assert.ok(overtimeSource.includes(".filter(row=>overtimeNetMinutes(row)>0)"));
+  assert.ok(overtimeSource.includes('db.from("attendance_records")'));
+  assert.ok(overtimeSource.includes('db.from("attendance_raw_logs")'));
+  assert.ok(overtimeSource.includes("source_attendance_id:row.id"));
+});
+
+test("DAY_OFF and HOLIDAY fingerprint detection remains independently generated", () => {
+  assert.ok(overtimeSource.includes('if(sch.schedule_status==="DAY_OFF"||sch.schedule_status==="HOLIDAY")'));
+  assert.ok(overtimeSource.includes("setHolidayCandidates(holidayRows)"));
+});

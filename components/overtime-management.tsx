@@ -107,7 +107,7 @@ export function OvertimeManagement() {
       const attendanceRows=(attendanceData||[]) as any[];
       const withoutCheckout=attendanceRows.filter(row=>row.check_in&&!row.check_out).length;
       const withoutSchedule=attendanceRows.filter(row=>!scheduleById.has(row.work_schedule_id)||!scheduleById.get(row.work_schedule_id)?.shift?.end_time).length;
-      const eligible=attendanceRows.filter(row=>row.check_in&&row.check_out&&!["ABSENT","SICK","WORK_ACCIDENT","LEAVE","PERMISSION","HOLIDAY"].includes(row.status)&&!savedSourceIds.has(row.id)).map(row=>{const schedule=scheduleById.get(row.work_schedule_id);return {...row,employee:Array.isArray(row.employee)?row.employee[0]||null:row.employee||null,shift:schedule?.shift||null,schedule_status:schedule?.schedule_status||null};}).filter(row=>row.shift?.end_time&&row.schedule_status==="SCHEDULED");
+      const eligible=attendanceRows.filter(row=>row.check_in&&row.check_out&&!["ABSENT","SICK","WORK_ACCIDENT","LEAVE","PERMISSION","HOLIDAY"].includes(row.status)&&!savedSourceIds.has(row.id)).map(row=>{const schedule=scheduleById.get(row.work_schedule_id);return {...row,employee:Array.isArray(row.employee)?row.employee[0]||null:row.employee||null,shift:schedule?.shift||null,schedule_status:schedule?.schedule_status||null};}).filter(row=>row.shift?.end_time&&row.schedule_status==="SCHEDULED").filter(row=>overtimeNetMinutes(row)>0);
       setCandidateDiagnostics({verified:attendanceRows.length,withoutSchedule,withoutCheckout});
       setCandidates(eligible);
 
