@@ -38,7 +38,7 @@ test("ordinary fingerprint candidate source filter uses rounded minutes, not raw
 test("send-to-HRD action is disabled when rounded overtime is zero", () => {
   assert.match(
     source,
-    /disabled=\{\{!!busy\|\|roundedOvertimeMinutes\(candidateDuration\(row\)\)<=0\}\}/,
+    /disabled=\{!!busy\|\|roundedOvertimeMinutes\(candidateDuration\(row\)\)<=0\}/,
   );
 });
 
