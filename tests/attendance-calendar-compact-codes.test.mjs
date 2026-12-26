@@ -36,3 +36,19 @@ test("calendar legend documents the compact codes", () => {
 test("sub-hour overtime does not replace the daily attendance status with zero", () => {
   assert.match(source, /overtimeMinutes>0&&overtimeHours>0\?String\(overtimeHours\):baseCode/);
 });
+
+test("approved or paid Sunday overtime takes priority over LIBUR in calendar cells", () => {
+  assert.match(source, /const code=overtimeMinutes>0&&overtimeHours>0\?String\(overtimeHours\):baseCode/);
+  assert.doesNotMatch(source, /const code=baseCode==="LIBUR"\?"LIBUR":overtimeMinutes/);
+});
+
+test("Sunday overtime tooltip keeps both holiday context and approved duration", () => {
+  assert.match(source, /const fullLabel=overtimeMinutes>0&&overtimeHours>0\?/);
+  assert.match(source, /Hari Minggu \/ libur · /);
+  assert.match(source, /Lembur disetujui\/dibayar/);
+});
+
+test("overtime query only includes approved and paid records", () => {
+  assert.match(source, /\.in\("status",\["APPROVED","PAID"\]\)/);
+  assert.match(source, /approved_minutes/);
+});
