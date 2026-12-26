@@ -14,7 +14,7 @@ test("monthly calendar keeps compact status display mappings", () => {
 
 test("Sunday is always rendered as LIBUR and OFF is reserved for scheduled Monday-Saturday", () => {
   assert.match(source, /getDay\(\)===0\)return "LIBUR"/);
-  assert.match(source, /OFF is only displayed on scheduled days Monday-Saturday/);
+  assert.match(source, /OFF appears only on scheduled days Monday-Saturday/);
 });
 
 test("approved overtime calendar labels are numeric hours without j or m suffix", () => {
