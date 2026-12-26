@@ -32,3 +32,7 @@ test("calendar legend documents the compact codes", () => {
     assert.ok(source.includes(label), "missing legend item: " + label);
   }
 });
+
+test("sub-hour overtime does not replace the daily attendance status with zero", () => {
+  assert.match(source, /overtimeMinutes>0&&overtimeHours>0\?String\(overtimeHours\):baseCode/);
+});
