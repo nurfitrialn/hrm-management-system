@@ -51,18 +51,19 @@ test("payroll queries approved overtime by timestamp overlap and flags period-bo
 });
 
 
-test("ordinary fingerprint overtime candidates are filtered after source rows are mapped to their schedule", () => {
-  const filterIndex = overtimeSource.indexOf(".filter(row=>overtimeNetMinutes(row)>0)");
+test("ordinary fingerprint overtime candidates are filtered after mapping using PT APP rounded hours", () => {
+  const filterIndex = overtimeSource.indexOf(".filter(row=>roundedOvertimeMinutes(overtimeNetMinutes(row))>0)");
   const eligibleIndex = overtimeSource.indexOf("const eligible=attendanceRows");
-  assert.ok(filterIndex > eligibleIndex, "the positive-duration filter must be part of the eligible candidate pipeline");
+  assert.ok(filterIndex > eligibleIndex, "rounded positive-duration filter must be part of the eligible candidate pipeline");
   assert.ok(overtimeSource.includes('schedule_status==="SCHEDULED"'));
 });
 
-test("zero and negative net overtime are excluded without deleting attendance or raw fingerprint data", () => {
-  assert.ok(overtimeSource.includes(".filter(row=>overtimeNetMinutes(row)>0)"));
+test("zero and negative rounded overtime are excluded without deleting attendance or raw fingerprint data", () => {
+  assert.ok(overtimeSource.includes(".filter(row=>roundedOvertimeMinutes(overtimeNetMinutes(row))>0)"));
   assert.ok(overtimeSource.includes('db.from("attendance_records")'));
   assert.ok(overtimeSource.includes('db.from("attendance_raw_logs")'));
   assert.ok(overtimeSource.includes("source_attendance_id:row.id"));
+  assert.ok(overtimeSource.includes("roundedOvertimeMinutes(candidateDuration(row))<=0"));
 });
 
 test("DAY_OFF and HOLIDAY fingerprint detection remains independently generated", () => {
