@@ -24,7 +24,7 @@ test("all leave types may be submitted without supporting documents", () => {
 test("legacy requires_document flag no longer blocks an empty attachment", () => {
   assert.doesNotMatch(component, /chosenType\\.requires_document\\s*&&\\s*!formFile/);
   assert.doesNotMatch(component, /Jenis cuti ini membutuhkan dokumen pendukung/);
-  assert.match(component, /Dokumen Pendukung \\(Opsional\\)/);
+  assert.ok(component.includes("Dokumen Pendukung (Opsional)"));
 });
 
 test("optional document path is persisted as null when no file is selected", () => {
