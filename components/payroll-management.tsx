@@ -1194,6 +1194,9 @@ export function PayrollManagement() {
       if(compEditTarget){
         if(compEditTarget.employee_id!==compEmployee.id)throw new Error("Karyawan pada data revisi tidak sesuai.");
         const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
+        const {data:lockedPeriods,error:periodError}=await db.from("payroll_periods").select("id,status").lte("start_date",compEditTarget.effective_from).gte("end_date",compEditTarget.effective_from).in("status",["APPROVED","PAID","CLOSED"]);
+        if(periodError)throw periodError;
+        if((lockedPeriods||[]).length)throw new Error("Kompensasi ini terkait periode payroll yang sudah disetujui/dibayar/ditutup. Jangan mengubah histori; gunakan prosedur payroll adjustment untuk koreksi.");
         const before={pay_type:compEditTarget.pay_type,daily_rate:compEditTarget.daily_rate,monthly_salary:compEditTarget.monthly_salary,monthly_prorata_days:compEditTarget.monthly_prorata_days,effective_from:compEditTarget.effective_from,effective_to:compEditTarget.effective_to};
         const after={pay_type:payType,daily_rate:payType==="DAILY"?amount:null,monthly_salary:payType==="MONTHLY"?amount:null,monthly_prorata_days:payType==="MONTHLY"?Number(monthlyProrataDays):null};
         const {error:updateError}=await db.from("employee_compensation").update(after).eq("id",compEditTarget.id);
@@ -1201,10 +1204,12 @@ export function PayrollManagement() {
         const roleComponent=components.find(c=>c.code==="TUNJ_JABATAN");
         if(roleAmount>0&&!roleComponent)throw new Error("Komponen TUNJ_JABATAN belum tersedia. Data gaji tersimpan, tetapi tunjangan jabatan belum direvisi.");
         if(roleComponent){
-          const roleRows=employeeComponents.filter(x=>x.employee_id===compEmployee.id&&x.salary_component_id===roleComponent.id&&x.effective_from===compEditTarget.effective_from);
-          if(roleRows.length>1)throw new Error("Terdapat lebih dari satu catatan tunjangan jabatan pada tanggal efektif ini. Periksa riwayat sebelum melanjutkan.");
-          if(roleRows.length===1){
-            const {error:roleUpdateError}=await db.from("employee_salary_components").update({amount:roleAmount,effective_to:compEditTarget.effective_to}).eq("id",roleRows[0].id);
+          const roleRows=employeeComponents.filter(x=>x.employee_id===compEmployee.id&&x.salary_component_id===roleComponent.id&&x.effective_from<=compEditTarget.effective_from&&(!x.effective_to||x.effective_to>=compEditTarget.effective_from)).sort((a,b)=>b.effective_from.localeCompare(a.effective_from));
+          const latestRoleDate=roleRows[0]?.effective_from;
+          const activeRoleRows=latestRoleDate?roleRows.filter(x=>x.effective_from===latestRoleDate):[];
+          if(activeRoleRows.length>1)throw new Error("Terdapat lebih dari satu catatan tunjangan jabatan aktif pada tanggal efektif ini. Periksa riwayat sebelum melanjutkan.");
+          if(activeRoleRows.length===1){
+            const {error:roleUpdateError}=await db.from("employee_salary_components").update({amount:roleAmount}).eq("id",activeRoleRows[0].id);
             if(roleUpdateError)throw roleUpdateError;
           }else if(roleAmount>0){
             const {error:roleInsertError}=await db.from("employee_salary_components").insert({employee_id:compEmployee.id,salary_component_id:roleComponent.id,amount:roleAmount,effective_from:compEditTarget.effective_from,effective_to:compEditTarget.effective_to});
