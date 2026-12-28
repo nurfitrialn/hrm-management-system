@@ -15,7 +15,8 @@ test("detail and calendar exports create separate Excel worksheets and xlsx file
   assert.match(source, /book_append_sheet\(wb,ws,"Rincian Absensi"\)/);
   assert.match(source, /reportTab==="overall"\?"Absensi Keseluruhan":"Rekap Kalender"/);
   assert.match(source, /laporan-absensi-"\+from\+"-"\+to\+"\.xlsx/);
-  assert.match(source, /rekap-kalender-absensi-/);\n  assert.match(source, /laporan-absensi-keseluruhan-/);
+  assert.match(source, /rekap-kalender-absensi-/);
+  assert.match(source, /laporan-absensi-keseluruhan-/);
 });
 
 test("attendance export buttons identify Excel format", () => {
