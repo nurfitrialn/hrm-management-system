@@ -3,6 +3,7 @@
 import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "@/lib/payroll-calculation.mjs";
 import {useEffect, useMemo, useState, type FormEvent, useRef} from "react";
 import { createClient } from "@/lib/supabase/client";
+import { calculateHolidayOvertimeTransport } from "@/lib/holiday-overtime-transport.mjs";
 
 // Local TypeScript resolver: keep the payroll UI independent of the .mjs declaration mapping.
 function resolvePtAppTransportEligibility(placement: string | null | undefined, payType: string | null | undefined, isHeadOfProduction = false, distanceKm: number | null = null): { status: "DAILY" | "MONTHLY" | "NOT_APPLICABLE" | "PENDING"; reason: string } {
@@ -960,45 +961,24 @@ export function PayrollManagement() {
           transportAmount=null;transportStatus="PENDING";transportDetail="Kategori transport dan penggajian tidak konsisten; perlu pemeriksaan HRD.";
         }
         if(transportStatus==="PENDING")issues.push("Tunjangan transport: "+transportDetail);
-        const transportPolicySettings=effectivePolicySet.bySection.transport?.transport_settings||effectivePolicySet.bySection.transport?.settings||{};
-        const holidayTransportEnabled=transportPolicySettings.transport_holiday_work_paid!==false&&transportPolicySettings.holiday_work_transport_enabled!==false;
-        const holidayOvertimeEligible=holidayTransportEnabled?holidayOvertimeDates.filter(date=>!excludedAllowanceDates.has(date)):[];
-        let holidayOvertimeTransportAmount=0;
-        let holidayOvertimeTransportDetail="Tidak ada lembur hari libur APPROVED yang memenuhi syarat transport.";
-        if(holidayOvertimeEligible.length){
-          if(transportEligibility.status==="NOT_APPLICABLE"){
-            holidayOvertimeTransportDetail="Dikecualikan oleh kebijakan penempatan: "+transportEligibility.reason;
-          }else if(transportEligibility.status==="PENDING"){
-            holidayOvertimeTransportDetail="Penempatan atau kategori penggajian belum cukup untuk menentukan transport lembur hari libur.";
-            issues.push(holidayOvertimeTransportDetail);
-          }else if(transportEligibility.status==="DAILY"&&isDailyPayroll){
-            const rate=resolvePtAppDailyTransportRate(transportDistance);
-            if(rate.status!=="KNOWN"){
-              holidayOvertimeTransportDetail=rate.reason||"Jarak karyawan belum valid untuk tarif transport lembur.";
-              issues.push(holidayOvertimeTransportDetail);
-            }else{
-              holidayOvertimeTransportAmount=calculateDailyTransport(rate.rate!,holidayOvertimeEligible.length).amount;
-              holidayOvertimeTransportDetail=holidayOvertimeEligible.length+" tanggal lembur hari libur APPROVED × Rp "+rate.rate!.toLocaleString("id-ID")+"/hari.";
-            }
-          }else if(transportEligibility.status==="MONTHLY"&&isMonthlyPayroll&&transportItem){
-            const employeeBasis=Number(comp?.monthly_prorata_days||0);
-            const policyBasis=Number(transportPolicySettings.monthly_prorata_days||transportPolicySettings.monthly_prorata_basis_days||0);
-            const basis=isPlant1HeadOfProduction?25:[20,22,25].includes(employeeBasis)?employeeBasis:[20,22,25].includes(policyBasis)?policyBasis:NaN;
-            if(![20,22,25].includes(basis)||!Number.isFinite(Number(transportItem.amount))||Number(transportItem.amount)<0){
-              holidayOvertimeTransportDetail="Nominal transport atau basis prorata Manajemen belum valid; tambahan ditahan untuk pemeriksaan HRD.";
-              issues.push(holidayOvertimeTransportDetail);
-            }else{
-              holidayOvertimeTransportAmount=calculateMonthlyProrata(Number(transportItem.amount),basis,holidayOvertimeEligible.length).amount;
-              holidayOvertimeTransportDetail="Transport bulanan Rp "+Number(transportItem.amount).toLocaleString("id-ID")+" ÷ "+basis+" × "+holidayOvertimeEligible.length+" tanggal lembur hari libur APPROVED.";
-            }
-          }else{
-            holidayOvertimeTransportDetail="Jenis penggajian tidak sesuai dengan kebijakan transport lembur hari libur.";
-            issues.push(holidayOvertimeTransportDetail);
-          }
-        }
-        
-
-
+        const holidayTransportPolicySettings=effectivePolicySet.bySection.transport?.transport_settings||effectivePolicySet.bySection.transport?.settings||{};
+        const holidayTransportEnabled=holidayTransportPolicySettings.transport_holiday_work_paid!==false&&holidayTransportPolicySettings.holiday_work_transport_enabled!==false;
+        const holidayScheduleRowsForEmployee=holidayScheduleRows.filter((row:any)=>row.employee_id===employee.id);
+        const holidayResult=holidayTransportEnabled?calculateHolidayOvertimeTransport(
+          overtimeRows,
+          employee.id,
+          holidayScheduleRowsForEmployee,
+          employee.placement||"",
+          normalizedPosition,
+          comp?.pay_type||"",
+          transportDistance,
+          transportItem?.amount??null,
+          isPlant1HeadOfProduction?25:comp?.monthly_prorata_days??Number(holidayTransportPolicySettings.monthly_prorata_days||holidayTransportPolicySettings.monthly_prorata_basis_days||0)
+        ):null;
+        const holidayOvertimeEligible=holidayResult?.dates||[];
+        const holidayOvertimeTransportAmount=holidayResult?.status==="KNOWN"?Number(holidayResult.amount||0):0;
+        const holidayOvertimeTransportDetail=holidayResult?.detail||"Transport hari libur dinonaktifkan atau tidak ada tanggal eligible.";
+        if(holidayResult?.status==="PENDING")issues.push("Transport lembur hari libur: "+holidayOvertimeTransportDetail);
         const bpjsSettings=bpjsVersion?.bpjs_settings||{};
         const bpjsAssignmentsForEmployee=assigned.filter(x=>{
           const component=components.find(c=>c.id===x.salary_component_id);
