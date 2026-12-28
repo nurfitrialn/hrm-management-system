@@ -960,7 +960,7 @@ export function PayrollManagement() {
           transportAmount=null;transportStatus="PENDING";transportDetail="Kategori transport dan penggajian tidak konsisten; perlu pemeriksaan HRD.";
         }
         if(transportStatus==="PENDING")issues.push("Tunjangan transport: "+transportDetail);
-const transportPolicySettings=effectivePolicySet.bySection.transport?.transport_settings||effectivePolicySet.bySection.transport?.settings||{};
+        const transportPolicySettings=effectivePolicySet.bySection.transport?.transport_settings||effectivePolicySet.bySection.transport?.settings||{};
         const holidayTransportEnabled=transportPolicySettings.transport_holiday_work_paid!==false&&transportPolicySettings.holiday_work_transport_enabled!==false;
         const holidayOvertimeEligible=holidayTransportEnabled?holidayOvertimeDates.filter(date=>!excludedAllowanceDates.has(date)):[];
         let holidayOvertimeTransportAmount=0;
@@ -997,6 +997,7 @@ const transportPolicySettings=effectivePolicySet.bySection.transport?.transport_
           }
         }
         
+
 
         const bpjsSettings=bpjsVersion?.bpjs_settings||{};
         const bpjsAssignmentsForEmployee=assigned.filter(x=>{
