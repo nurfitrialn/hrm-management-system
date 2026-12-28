@@ -12,9 +12,9 @@ type AttendanceRow = {
  employee?:{npk:string;full_name:string;department_id:string|null;position_id:string|null;departments?:{name:string}|null;positions?:{name:string}|null}|null;
 };
 type ScheduleOffRow={id:string;employee_id:string;work_date:string;notes:string|null;employees?:{npk:string;full_name:string;department_id:string|null;position_id:string|null;departments?:{name:string}|null;positions?:{name:string}|null}|null};
-type SicknessRow={id:string;employee_id:string;sick_date:string;sick_category:"SKD"|"WORK_ACCIDENT";days:number;payment_status:string;is_approved:boolean;diagnosis_note:string|null;incident_note:string|null;employees?:{npk:string;full_name:string;department_id:string|null;position_id:string|null;departments?:{name:string}|null;positions?:{name:string}|null}|null};
+type SicknessRow={id:string;employee_id:string;sick_date:string;sick_category:"SKD"|"SICK_UNPAID"|"WORK_ACCIDENT";days:number;payment_status:string;is_approved:boolean;diagnosis_note:string|null;incident_note:string|null;employees?:{npk:string;full_name:string;department_id:string|null;position_id:string|null;departments?:{name:string}|null;positions?:{name:string}|null}|null};
 type UnifiedRow=AttendanceRow&{record_type:"ATTENDANCE"|"DAY_OFF"|"SICKNESS"|"OVERTIME"|"LEAVE"};
-const labelStatus:Record<string,string>={PENDING:"Menunggu Verifikasi",PRESENT:"Hadir",LATE:"Terlambat",ABSENT:"Tidak Hadir",SICK:"Sakit (SKD)",WORK_ACCIDENT:"Kecelakaan Kerja",DAY_OFF:"OFF / DAY OFF",LEAVE:"Cuti",PERMISSION:"Izin",MISSING_IN:"Tidak Scan Masuk",MISSING_OUT:"Tidak Scan Pulang",HOLIDAY:"Libur"};
+const labelStatus:Record<string,string>={PENDING:"Menunggu Verifikasi",PRESENT:"Hadir",LATE:"Terlambat",ABSENT:"Tidak Hadir",SICK:"Sakit (SKD)",WORK_ACCIDENT:"Kecelakaan Kerja",SICK_UNPAID:"Sakit Tanpa SKD",DAY_OFF:"OFF / DAY OFF",LEAVE:"Cuti",PERMISSION:"Izin",MISSING_IN:"Tidak Scan Masuk",MISSING_OUT:"Tidak Scan Pulang",HOLIDAY:"Libur"};
 const dateInput=(d:Date)=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
 const monthStart=()=>{const d=new Date();return dateInput(new Date(d.getFullYear(),d.getMonth(),1));};
 const today=()=>dateInput(new Date());
@@ -85,7 +85,7 @@ export function AttendanceAnalysis(){
    }));
    const sickRows=(sicknessResult.data||[]).map((r:any)=>({
     id:"SICK-"+r.id,employee_id:r.employee_id,attendance_date:r.sick_date,
-    status:r.sick_category==="WORK_ACCIDENT"?"WORK_ACCIDENT":"SICK",
+    status:r.sick_category==="WORK_ACCIDENT"?"WORK_ACCIDENT":r.sick_category==="SICK_UNPAID"?"SICK_UNPAID":"SICK",
     check_in:null,check_out:null,late_minutes:0,effective_work_minutes:0,
     verification_status:r.is_approved?"DISETUJUI":"MENUNGGU",
     notes:r.sick_category==="WORK_ACCIDENT"?(r.incident_note||r.diagnosis_note):(r.diagnosis_note),
@@ -168,7 +168,7 @@ export function AttendanceAnalysis(){
   const scheduleMap=new Map(schedules.map(r=>[key(r.employee_id,r.work_date),r]));
   const offCodes=new Map<string,string>();
   const sicknessMap=new Map<string,string>();
-  for(const r of rows.filter(x=>x.record_type==="SICKNESS"))sicknessMap.set(key(r.employee_id,r.attendance_date),r.status==="WORK_ACCIDENT"?"SAKIT-KK":"SKD");
+  for(const r of rows.filter(x=>x.record_type==="SICKNESS"))sicknessMap.set(key(r.employee_id,r.attendance_date),r.status==="WORK_ACCIDENT"?"SAKIT-KK":r.status==="SICK_UNPAID"?"SAKIT-TANPA-SKD":"SKD");
   const overtimeMap=new Map<string,number>();
   for(const ot of overtimeRows)overtimeMap.set(key(ot.employee_id,ot.work_date),(overtimeMap.get(key(ot.employee_id,ot.work_date))||0)+Number(ot.approved_minutes||0));
   const overtimeMinutesByEmployee=new Map<string,number>();
