@@ -200,7 +200,8 @@ export function LeaveManagement() {
         const { data: updatedRequest, error: requestError } = await db.from("leave_requests").update({ status: next, approved_by: user.id, approved_at: new Date().toISOString(), reason })
           .eq("id", row.id).eq("status", "SUBMITTED").select("id").maybeSingle();
         if (requestError || !updatedRequest) {
-          await db.from("leave_balances").update({ used_days: alreadyUsed }).eq("id", balance.id).eq("used_days", alreadyUsed + Number(row.requested_days));
+          const {error:rollbackError}=await db.from("leave_balances").update({ used_days: alreadyUsed }).eq("id", balance.id).eq("used_days", alreadyUsed + Number(row.requested_days));
+          if (rollbackError) throw new Error("Status permohonan gagal diperbarui dan rollback saldo gagal. Perlu audit saldo karyawan. Detail: "+rollbackError.message);
           if (requestError) throw requestError;
           throw new Error("Permohonan sudah diproses oleh pengguna lain. Muat ulang data.");
         }
