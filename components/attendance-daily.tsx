@@ -150,14 +150,14 @@ export function AttendanceDaily(){
   }),[visibleRows,employeeMap,deptMap,posMap,search,statusFilter,verificationFilter,attendanceTab,singleScanIds]);
   const filtered=baseFiltered;
   const reviewRows=useMemo(()=>visibleRows.filter(r=>r.verification_status==="UNVERIFIED"),[visibleRows]);
-  const reviewFilteredRows=useMemo(()=>reviewRows.filter(r=>{
+  const reviewFilteredRows=useMemo(()=>visibleRows.filter(r=>{
     const e=employeeMap.get(r.employee_id);const q=search.trim().toLowerCase();
     const matchesSearch=!q||[e?.npk||"",e?.full_name||"",deptMap.get(e?.department_id||"")||"",posMap.get(e?.position_id||"")||""].some(v=>v.toLowerCase().includes(q));
     const matchesStatus=statusFilter==="ALL"||attendanceStatusForDisplay(r)===statusFilter;
     const matchesVerification=verificationFilter==="ALL"||r.verification_status===verificationFilter;
-    return matchesSearch&&matchesStatus&&matchesVerification;
-  }),[reviewRows,employeeMap,deptMap,posMap,search,statusFilter,verificationFilter]);
-  const selectableRows=dataSection==="review"?reviewRows:filtered;
+    return r.verification_status==="UNVERIFIED"&&matchesSearch&&matchesStatus&&matchesVerification;
+  }),[visibleRows,employeeMap,deptMap,posMap,search,statusFilter,verificationFilter]);
+  const selectableRows=dataSection==="review"?reviewFilteredRows:filtered;
   const selectableIds=selectableRows.filter(r=>r.verification_status==="UNVERIFIED").map(r=>r.id);
   const allSelectableSelected=selectableIds.length>0&&selectableIds.every(id=>selectedIds.includes(id));
   function toggleSelected(id:string,checked:boolean){setSelectedIds(current=>checked?Array.from(new Set([...current,id])):current.filter(x=>x!==id));}
@@ -174,6 +174,10 @@ export function AttendanceDaily(){
     const matchesStatus=lateFilter==="ALL"||(lateFilter==="NOT_SUBMITTED"?!item&&isLateDeductionEligible(r):item?.status===lateFilter);
     return matchesSearch&&matchesStatus;
   }),[lateRows,employeeMap,deptMap,posMap,lateSearch,lateFilter,exemptionsByAttendance]);
+  const lateSearchableEmployees=useMemo(()=>employees.filter(e=>{
+    const q=lateSearch.trim().toLowerCase();
+    return !q||[e.npk||"",e.full_name||"",deptMap.get(e.department_id||"")||"",posMap.get(e.position_id||"")||""].some(v=>v.toLowerCase().includes(q));
+  }),[employees,deptMap,posMap,lateSearch]);
   async function submitLateExemption(){
     if(!exemptionModal)return;
     setSaving(true);setError("");setNotice("");
