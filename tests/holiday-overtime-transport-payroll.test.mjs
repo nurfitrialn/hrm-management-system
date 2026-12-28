@@ -402,3 +402,41 @@ test("holiday overtime transport component is stored separately and adds into gr
   assert.equal(overtimePay,500000);
   assert.equal(holidayTransport,30000);
 });
+
+
+test("holiday transport helper checks approved HOLIDAY_FINGERPRINT against DAY_OFF and HOLIDAY schedules",()=>{
+  const schedules=[
+    {id:"off-1",work_date:"2026-12-06",schedule_status:"DAY_OFF"},
+    {id:"holiday-1",work_date:"2026-12-25",schedule_status:"HOLIDAY"},
+    {id:"work-1",work_date:"2026-12-07",schedule_status:"SCHEDULED"}
+  ];
+  const records=[
+    {employee_id:"e1",work_date:"2026-12-06",status:"APPROVED",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"off-1"},
+    {employee_id:"e1",work_date:"2026-12-06",status:"APPROVED",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"off-1"},
+    {employee_id:"e1",work_date:"2026-12-25",status:"APPROVED",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"holiday-1"},
+    {employee_id:"e1",work_date:"2026-12-07",status:"APPROVED",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"work-1"},
+    {employee_id:"e1",work_date:"2026-12-13",status:"PENDING",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"off-1"}
+  ];
+  const result=calculateHolidayOvertimeTransport(records,"e1",schedules,"Plant 2","Operator Produksi","DAILY",15);
+  assert.deepEqual(result.dates,["2026-12-06","2026-12-25"]);
+  assert.equal(result.eligible_days,2);
+  assert.equal(result.amount,30000);
+  assert.equal(result.status,"KNOWN");
+});
+
+test("Plant 1 regular employees are not eligible but Plant 1 Head of Production receives monthly prorata",()=>{
+  const schedules=[{id:"off-1",work_date:"2026-12-06",schedule_status:"DAY_OFF"}];
+  const records=[{employee_id:"e1",work_date:"2026-12-06",status:"APPROVED",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"off-1"}];
+  const operator=calculateHolidayOvertimeTransport(records,"e1",schedules,"Plant 1","Operator Produksi","DAILY",15);
+  assert.equal(operator.status,"NOT_APPLICABLE");
+  const head=calculateHolidayOvertimeTransport(records,"e1",schedules,"Plant 1","Kepala Produksi","MONTHLY",null,440000,22);
+  assert.equal(head.status,"KNOWN");
+  assert.equal(head.amount,20000);
+});
+
+test("Management holiday overtime transport requires explicit valid prorata basis",()=>{
+  const schedules=[{id:"off-1",work_date:"2026-12-06",schedule_status:"DAY_OFF"}];
+  const records=[{employee_id:"e1",work_date:"2026-12-06",status:"APPROVED",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"off-1"}];
+  assert.equal(calculateHolidayOvertimeTransport(records,"e1",schedules,"Plant 2","SPV","MONTHLY",null,440000,null).status,"PENDING");
+  assert.equal(calculateHolidayOvertimeTransport(records,"e1",schedules,"Plant 2","SPV","MONTHLY",null,440000,22).amount,20000);
+});
