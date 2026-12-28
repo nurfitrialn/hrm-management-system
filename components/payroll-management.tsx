@@ -738,7 +738,9 @@ export function PayrollManagement() {
         // For payroll resolution, keep only unique verified dates; invalid/incomplete
         // presence stays in audit data but cannot become payable.
         const verifiedAttendanceDates=new Set(verifiedAttendanceByDate.keys());
-        const dayOffRows=(dayOffResult.data||[]).filter(x=>x.employee_id===employee.id);
+        const dayOffRows=(dayOffResult.data||[]).filter(x=>x.employee_id===employee.id&&x.schedule_status==="DAY_OFF");
+        const holidayScheduleRows=(dayOffResult.data||[]).filter(x=>x.employee_id===employee.id&&(x.schedule_status==="DAY_OFF"||x.schedule_status==="HOLIDAY"));
+        const holidaySchedulesByDate=new Map<string,any>(holidayScheduleRows.map((row:any)=>[String(row.work_date),row]));
         const scheduledRows=(scheduledResult.data||[]).filter(x=>x.employee_id===employee.id);
         const scheduledDates=new Set(scheduledRows.map(x=>x.work_date));
         const attendanceReconciliation=resolvePayrollAttendanceDays(attendanceRows,scheduledRows.map(x=>x.work_date));
@@ -778,6 +780,8 @@ export function PayrollManagement() {
         const accidentAttendanceRows=verifiedAttendanceRows.filter(x=>workAccidentDates.has(x.attendance_date));
         const excludedAllowanceDates=new Set([...accidentAttendanceRows.map(x=>x.attendance_date),...workAccidentDates]);
         const overtimeRows=(overtimeResult.data||[]).filter(x=>x.employee_id===employee.id);
+        const approvedHolidayOvertimeRows=overtimeRows.filter((row:any)=>row.status==="APPROVED"&&row.source_type==="HOLIDAY_FINGERPRINT"&&row.source_work_schedule_id&&holidaySchedulesByDate.has(String(row.work_date)));
+        const holidayOvertimeDates=Array.from(new Set(approvedHolidayOvertimeRows.map((row:any)=>String(row.work_date)))).sort();
         const approvedLeaveRows=(leaveResult.data||[]).filter(x=>x.employee_id===employee.id);
         const approvedLeaveDates=new Set<string>();
         approvedLeaveRows.forEach(leave=>{
