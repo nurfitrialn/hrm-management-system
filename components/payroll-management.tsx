@@ -758,7 +758,7 @@ export function PayrollManagement() {
         const offScheduleConflicts=dayOffRows.filter(x=>attendanceDates.has(x.work_date)).length;
         const sicknessRows=(sicknessResult.data||[]).filter(x=>x.employee_id===employee.id);
         // Count approved categories separately; attendance day records take precedence to prevent double counting.
-        const attendanceSickDates=new Set(verifiedAttendanceRows.filter(x=>["SICK","WORK_ACCIDENT"].includes(x.status)).map(x=>x.attendance_date));
+        const attendanceSickDates=new Set(verifiedAttendanceRows.filter(x=>["SICK","SICK_UNPAID","WORK_ACCIDENT"].includes(x.status)).map(x=>x.attendance_date));
         const monthlySicknessRows=sicknessRows.filter(x=>!attendanceSickDates.has(x.sick_date));
         const verifiedAccidentDates=new Set(sicknessRows.filter(x=>x.sick_category==="WORK_ACCIDENT"&&x.payroll_treatment==="PAID").map(x=>x.sick_date));
         const verifiedSickDates=new Set(sicknessRows.map(x=>x.sick_date));
