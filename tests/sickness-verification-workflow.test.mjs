@@ -68,3 +68,15 @@ test("approved/paid correction requests keep the source record unchanged and pre
   assert.ok(correctionMigration.includes("record_unchanged',true"));
   assert.ok(correctionMigration.includes("prevent_sickness_correction_request_mutation"));
 });
+
+
+test("cancellation migration adds explicit immutable-history action types and separate cancellation records", () => {
+ const cancellationMigration=readFileSync(new URL("../supabase/migrations/097_sickness_cancellation_and_reinput.sql",import.meta.url),"utf8");
+ assert.ok(cancellationMigration.includes("sickness_correction_request_cancellations"));
+ assert.ok(cancellationMigration.includes("cancel_sickness_correction_request"));
+ assert.ok(cancellationMigration.includes("void_paid_sickness_record"));
+ assert.ok(cancellationMigration.includes("CORRECTION_REQUEST_CANCELLED"));
+ assert.ok(cancellationMigration.includes("SICKNESS_RECORD_VOIDED"));
+ assert.ok(cancellationMigration.includes("payroll final"));
+ assert.ok(!/delete\s+from\s+public\.sickness_records/i.test(cancellationMigration));
+});
