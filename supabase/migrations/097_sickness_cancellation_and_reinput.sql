@@ -307,47 +307,6 @@ grant execute on function public.correct_rejected_sickness_record(uuid,date,text
 
 -- Cancellations are append-only workflow actions. Never delete correction proposals
 -- or paid sickness records; preserve the payroll payment state and its history.
-create or replace function public.cancel_sickness_correction_request(
-  p_request_id uuid,
-  p_reason text
-) returns void
-language plpgsql security definer set search_path=public
-as $$
-declare
-  v_role text := public.current_app_role();
-  v_request public.sickness_correction_requests%rowtype;
-begin
-  if auth.uid() is null or v_role not in ('SUPER_ADMIN','HRD') then
-    raise exception 'Hanya HRD/SUPER_ADMIN dapat membatalkan pengajuan koreksi.';
-  end if;
-  if length(btrim(coalesce(p_reason,''))) < 5 then
-    raise exception 'Alasan pembatalan minimal 5 karakter.';
-  end if;
-
-  select * into v_request
-    from public.sickness_correction_requests
-   where id=p_request_id
-   for update;
-  if not found then raise exception 'Pengajuan koreksi tidak ditemukan.'; end if;
-  if v_request.status not in ('PENDING_VERIFICATION','VERIFIED','PENDING_APPROVAL') then
-    raise exception 'Hanya pengajuan koreksi aktif yang dapat dibatalkan.';
-  end if;
-
-  -- Keep the immutable proposal row intact; cancellation is recorded in sickness workflow
-  -- history so the immutable table's protection remains in force.
-  perform public.log_sickness_workflow(
-    v_request.sickness_record_id,
-    'CORRECTION_REQUEST_CANCELLED',
-    btrim(p_reason),
-    jsonb_build_object('correction_request_id',p_request_id,'status',v_request.status),
-    jsonb_build_object('correction_request_id',p_request_id,'status','CANCELLED')
-  );
-
-  -- The correction-request table is deliberately immutable. Its status is not mutated;
-  -- a separate cancellation table is the authoritative state for active-request checks.
-end;
-$$;
-
 create table if not exists public.sickness_correction_request_cancellations (
   request_id uuid primary key references public.sickness_correction_requests(id) on delete restrict,
   cancelled_by uuid not null references public.user_profiles(id) on delete restrict,
