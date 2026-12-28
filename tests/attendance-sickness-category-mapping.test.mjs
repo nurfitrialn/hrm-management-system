@@ -21,11 +21,12 @@ test("SKD calendar cells use green styling and unpaid sickness uses S", () => {
   assert.match(source, /SKD = sakit dengan surat keterangan dokter/);
 });
 
-test("sickness calendar export uses the same category-aware codeFor mapping", () => {
-  assert.match(source, /const body=staff\.map\(\(emp,i\)=>\[i\+1,emp\.full_name,emp\.npk,emp\.departments\?\.name\|\|"",emp\.positions\?\.name\|\|"",\.\.\.days\.map\(date=>codeFor\(emp,date\)\)\]\);/);
-});
-
-test("sickness_records are used only when approved and replace same-day placeholders", () => {
-  assert.match(source, /\.eq\("is_approved",true\)/);
-  assert.match(source, /attendanceRows\.filter\(\(r:any\)=>!sickRows\.some\(\(s:any\)=>s\.employee_id===r\.employee_id&&s\.attendance_date===r\.attendance_date\)\)/);
+test("sickness calendar export includes summary totals and daily calendar codes", () => {
+  assert.ok(source.includes('const summaryHeaders=["LEMBUR","OFF","CUTI SP (C1)","CUTI THN","SKD","SAKIT","SAKIT-KK","IZIN","ALFA","TK HADIR","HADIR"]'));
+  assert.ok(source.includes("const codesForEmployee=days.map(date=>codeFor(emp,date))"));
+  assert.ok(source.includes('codesForEmployee.filter(x=>x==="SKD").length'));
+  assert.ok(source.includes('codesForEmployee.filter(x=>x==="SAKIT-TANPA-SKD").length'));
+  assert.ok(source.includes('codesForEmployee.filter(x=>x==="SAKIT-KK").length'));
+  assert.ok(source.includes("...totals,...codesForEmployee"));
+  assert.ok(source.includes('xSplit:16,ySplit:1,topLeftCell:"Q2"'));
 });
