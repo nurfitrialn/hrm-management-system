@@ -77,3 +77,30 @@ test("correction request identities are fetched independently of the selected mo
   assert.ok(loader.includes('from("employees").select("id,npk,full_name")'));
   assert.ok(loader.includes("employee_name:employee?.full_name"));
 });
+
+
+test("paid approved sickness record uses an administrative void action rather than hard delete", () => {
+  const migration = readFileSync(new URL("../supabase/migrations/097_sickness_cancellation_and_reinput.sql", import.meta.url), "utf8");
+  assert.ok(source.includes('db.rpc("void_paid_sickness_record"'));
+  assert.ok(source.includes("Batalkan"));
+  assert.ok(migration.includes("SICKNESS_RECORD_VOIDED"));
+  assert.ok(migration.includes("'payment_status',v_row.payment_status"));
+  assert.ok(!/delete\\s+from\\s+public\\.sickness_records/i.test(migration));
+});
+
+test("active correction requests can be cancelled through an audited RPC without mutating immutable request rows", () => {
+  const migration = readFileSync(new URL("../supabase/migrations/097_sickness_cancellation_and_reinput.sql", import.meta.url), "utf8");
+  assert.ok(source.includes('db.rpc("cancel_sickness_correction_request"'));
+  assert.ok(source.includes("Batalkan Pengajuan"));
+  assert.ok(migration.includes("CORRECTION_REQUEST_CANCELLED"));
+  assert.ok(migration.includes("sickness_correction_request_cancellations"));
+  const start=source.indexOf("async function openCorrectionRequests()");
+  const end=source.indexOf("const filteredCorrectionRequests",start);
+  assert.ok(!source.slice(start,end).includes('from("sickness_correction_requests").update'));
+  assert.ok(!source.slice(start,end).includes('from("sickness_correction_requests").delete'));
+});
+
+test("paid sickness void action is restricted to rows already approved or paid", () => {
+  assert.ok(source.includes('row.approval_status==="APPROVED"||row.is_approved'));
+  assert.ok(source.includes("void_paid_sickness_record"));
+});
