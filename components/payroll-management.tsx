@@ -1041,7 +1041,7 @@ export function PayrollManagement() {
         // Regular transport has already been resolved above. Do not recalculate it here;
         // this section adds only the separate holiday-overtime transport component.
         const holidayScheduleRowsForEmployee=holidayScheduleRows.filter((row:any)=>row.employee_id===employee.id);
-const holidayScheduleRowsForEmployee=holidayScheduleRows.filter((row:any)=>row.employee_id===employee.id);
+
         const holidayResult=holidayTransportEnabled?calculateHolidayOvertimeTransport(
           overtimeRows,
           employee.id,
