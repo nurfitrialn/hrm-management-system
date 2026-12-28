@@ -902,9 +902,6 @@ export function PayrollManagement() {
           (item.position&&String(item.position).trim().toLowerCase()===positionName)
         );
         const overtimePolicyReady=overtimeVersion?.status==="APPROVED"&&overtimePolicy.method==="HOURLY"&&overtimePolicy.company_policy_confirmed===true;
-        const holidayTransportPolicySettings=effectivePolicySet.bySection.transport?.transport_settings||effectivePolicySet.bySection.transport?.settings||{};
-        const holidayTransportEnabled=holidayTransportPolicySettings.transport_holiday_work_paid!==false&&holidayTransportPolicySettings.holiday_work_transport_enabled!==false;
-        
         let overtimeAmount:number|null=0;
         let overtimeStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE"=overtimeMinutes>0?"PENDING":"NOT_APPLICABLE";
         if(overtimeMinutes>0){
