@@ -1017,6 +1017,7 @@ export function PayrollManagement() {
           }
         }
 
+
         const bpjsSettings=bpjsVersion?.bpjs_settings||{};
         const bpjsAssignmentsForEmployee=assigned.filter(x=>{
           const component=components.find(c=>c.id===x.salary_component_id);
