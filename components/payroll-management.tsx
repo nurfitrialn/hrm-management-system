@@ -397,9 +397,13 @@ export function PayrollManagement() {
     if(!employee)return false;
     const department=employeeDepartmentName(employee);
     const position=employeePositionName(employee);
+    const normalizedPosition=String(position||"").trim().toUpperCase().replace(/\\s+/g," ");
+    const isHeadOfProduction=normalizedPosition.includes("KEPALA PRODUKSI");
+    const isPlant1Head=String(employee.placement||"").trim().toUpperCase().replace(/\\s+/g," ").includes("PLANT 1")&&isHeadOfProduction;
     const q=compListSearch.trim().toLocaleLowerCase("id-ID");
     const payType=compensations.filter(c=>c.employee_id===item.employee_id&&c.effective_from<=item.effective_from&&(!c.effective_to||c.effective_to>=item.effective_from)).sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0]?.pay_type;
-    return (activeTab!=="transport"||payType===transportSubtab)
+    const tabMatches=activeTab!=="transport"||(isPlant1Head?transportSubtab==="MONTHLY":payType===transportSubtab);
+    return tabMatches
       &&(compListDepartment==="ALL"||department===compListDepartment)
       &&(compListPosition==="ALL"||position===compListPosition)
       &&(!q||(employee.npk+" "+employee.full_name).toLocaleLowerCase("id-ID").includes(q));
@@ -1680,7 +1684,23 @@ export function PayrollManagement() {
     event.preventDefault();setSaving(true);setError("");setNotice("");
     if(!allowanceEmployee){setError("Pilih karyawan terlebih dahulu.");setSaving(false);return;}
     if(!allowanceEmployeeCompensation){setError("Karyawan belum memiliki jenis penggajian. Atur gaji pokok terlebih dahulu pada tab Kompensasi Karyawan.");setSaving(false);return;}
-    if(activeTab==="transport"&&allowanceEmployeeCompensation.pay_type!==transportSubtab){setError("Jenis penggajian karyawan tidak sesuai tab transport yang dipilih.");setSaving(false);return;}
+    const allowancePosition=allowanceEmployee?employeePositionName(allowanceEmployee):"";
+    const normalizedAllowancePosition=String(allowancePosition||"").trim().toUpperCase().replace(/\\s+/g," ");
+    const isPlant1HeadOfProduction=activeTab==="transport"
+      &&String(allowanceEmployee?.placement||"").trim().toUpperCase().replace(/\\s+/g," ").includes("PLANT 1")
+      &&normalizedAllowancePosition.includes("KEPALA PRODUKSI");
+    if(activeTab==="transport"&&isPlant1HeadOfProduction&&transportSubtab!=="MONTHLY"){
+      setError("Kepala Produksi Plant 1 hanya dapat menerima tunjangan transport bulanan.");
+      setSaving(false);return;
+    }
+    if(activeTab==="transport"&&!isPlant1HeadOfProduction&&allowanceEmployeeCompensation.pay_type!==transportSubtab){
+      setError("Jenis penggajian karyawan tidak sesuai tab transport yang dipilih.");
+      setSaving(false);return;
+    }
+    if(activeTab==="transport"&&isPlant1HeadOfProduction&&allowanceEmployeeCompensation.pay_type!=="MONTHLY"){
+      setError("Kepala Produksi Plant 1 harus memiliki kompensasi Manajemen bulanan sebelum penetapan transport bulanan. Periksa data Kompensasi Karyawan; sistem tidak akan mengubah jenis gaji secara otomatis.");
+      setSaving(false);return;
+    }
     const component=allowanceComponents[0];
     const amount=Number(allowanceAmount);
     if(!component){setError("Komponen "+(activeTab==="meal"?"uang makan":"transport")+" belum tersedia. Tambahkan komponen melalui Tambah Komponen terlebih dahulu.");setSaving(false);return;}
