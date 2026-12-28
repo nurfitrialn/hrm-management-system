@@ -120,7 +120,9 @@ begin
     document_path=p_document_path,verification_status='PENDING_VERIFICATION',verification_note=null,
     verified_by=null,verified_at=null,approval_status='NOT_SUBMITTED',approval_note=null,
     approval_submitted_by=null,approval_submitted_at=null,decision_by=null,decision_at=null,
-    is_approved=false,approved_by=null,approved_at=null,payment_status='PENDING',payroll_treatment=null,
+    is_approved=false,approved_by=null,approved_at=null,
+    payment_status=case when p_sick_category='SICK_UNPAID' then 'UNPAID' else 'PENDING' end,
+    payroll_treatment=case when p_sick_category='SICK_UNPAID' then 'UNPAID' else null end,
     paid_in_month=null,correction_reason=p_reason,updated_at=now()
    where id=p_record_id;
   perform public.log_sickness_workflow(p_record_id,'RESUBMITTED',p_reason,
