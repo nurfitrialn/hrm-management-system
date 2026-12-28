@@ -77,3 +77,28 @@ test("correction request identities are fetched independently of the selected mo
   assert.ok(loader.includes('from("employees").select("id,npk,full_name")'));
   assert.ok(loader.includes("employee_name:employee?.full_name"));
 });
+
+
+test("paid approved sickness record uses an administrative void action rather than hard delete", () => {
+  assert.ok(source.includes('db.rpc("void_paid_sickness_record"'));
+  assert.ok(source.includes("Batalkan Catatan Sakit"));
+  assert.ok(source.includes("Histori payroll tidak dihapus"));
+  assert.ok(source.includes("SICKNESS_RECORD_VOIDED"));
+  assert.ok(source.includes("payment_status:v_row.payment_status"));
+});
+
+test("active correction requests can be cancelled through an audited RPC without mutating immutable request rows", () => {
+  assert.ok(source.includes('db.rpc("cancel_sickness_correction_request"'));
+  assert.ok(source.includes("Batalkan Pengajuan"));
+  assert.ok(source.includes("CORRECTION_REQUEST_CANCELLED"));
+  assert.ok(source.includes("sickness_correction_request_cancellations"));
+  const start=source.indexOf("async function openCorrectionRequests()");
+  const end=source.indexOf("const filteredCorrectionRequests",start);
+  assert.ok(!source.slice(start,end).includes('from("sickness_correction_requests").update'));
+  assert.ok(!source.slice(start,end).includes('from("sickness_correction_requests").delete'));
+});
+
+test("paid sickness void action is restricted to rows already approved or paid", () => {
+  assert.ok(source.includes('row.approval_status==="APPROVED"||row.is_approved'));
+  assert.ok(source.includes("void_paid_sickness_record"));
+});
