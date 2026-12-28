@@ -960,9 +960,8 @@ export function PayrollManagement() {
           transportAmount=null;transportStatus="PENDING";transportDetail="Kategori transport dan penggajian tidak konsisten; perlu pemeriksaan HRD.";
         }
         if(transportStatus==="PENDING")issues.push("Tunjangan transport: "+transportDetail);
-
-        const holidayTransportPolicySettings=effectivePolicySet.bySection.transport?.transport_settings||effectivePolicySet.bySection.transport?.settings||{};
-        const holidayTransportEnabled=holidayTransportPolicySettings.transport_holiday_work_paid!==false&&holidayTransportPolicySettings.holiday_work_transport_enabled!==false;
+const transportPolicySettings=effectivePolicySet.bySection.transport?.transport_settings||effectivePolicySet.bySection.transport?.settings||{};
+        const holidayTransportEnabled=transportPolicySettings.transport_holiday_work_paid!==false&&transportPolicySettings.holiday_work_transport_enabled!==false;
         const holidayOvertimeEligible=holidayTransportEnabled?holidayOvertimeDates.filter(date=>!excludedAllowanceDates.has(date)):[];
         let holidayOvertimeTransportAmount=0;
         let holidayOvertimeTransportDetail="Tidak ada lembur hari libur APPROVED yang memenuhi syarat transport.";
@@ -983,7 +982,7 @@ export function PayrollManagement() {
             }
           }else if(transportEligibility.status==="MONTHLY"&&isMonthlyPayroll&&transportItem){
             const employeeBasis=Number(comp?.monthly_prorata_days||0);
-            const policyBasis=Number(holidayTransportPolicySettings.monthly_prorata_days||holidayTransportPolicySettings.monthly_prorata_basis_days||0);
+            const policyBasis=Number(transportPolicySettings.monthly_prorata_days||transportPolicySettings.monthly_prorata_basis_days||0);
             const basis=isPlant1HeadOfProduction?25:[20,22,25].includes(employeeBasis)?employeeBasis:[20,22,25].includes(policyBasis)?policyBasis:NaN;
             if(![20,22,25].includes(basis)||!Number.isFinite(Number(transportItem.amount))||Number(transportItem.amount)<0){
               holidayOvertimeTransportDetail="Nominal transport atau basis prorata Manajemen belum valid; tambahan ditahan untuk pemeriksaan HRD.";
@@ -997,6 +996,8 @@ export function PayrollManagement() {
             issues.push(holidayOvertimeTransportDetail);
           }
         }
+        
+
         const bpjsSettings=bpjsVersion?.bpjs_settings||{};
         const bpjsAssignmentsForEmployee=assigned.filter(x=>{
           const component=components.find(c=>c.id===x.salary_component_id);
