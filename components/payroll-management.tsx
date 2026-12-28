@@ -3,6 +3,7 @@
 import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "@/lib/payroll-calculation.mjs";
 import {useEffect, useMemo, useState, type FormEvent, useRef} from "react";
 import { createClient } from "@/lib/supabase/client";
+import { calculateHolidayOvertimeTransport } from "@/lib/holiday-overtime-transport.mjs";
 
 // Local TypeScript resolver: keep the payroll UI independent of the .mjs declaration mapping.
 function resolvePtAppTransportEligibility(placement: string | null | undefined, payType: string | null | undefined, isHeadOfProduction = false, distanceKm: number | null = null): { status: "DAILY" | "MONTHLY" | "NOT_APPLICABLE" | "PENDING"; reason: string } {
@@ -244,7 +245,7 @@ export function PayrollManagement() {
   const [previewVariancePosition,setPreviewVariancePosition]=useState("ALL");
   const [previewVarianceSearch,setPreviewVarianceSearch]=useState("");
   const [previewOpen,setPreviewOpen]=useState(false);
-  const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{code:string;name:string;type:string;method:string;amount:number;note:string}>;offDays:number;scheduledDays:number;unpaidAbsenceDays:number;presentDays:number;lateMinutes:number;payableDays:number;unresolvedDays:number;paidSkdDays:number;workAccidentDays:number;unpaidSkdDays:number;basePay:number|null;fixedEarnings:number;fixedDeductions:number;transportAmount:number|null;transportStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE";transportDetail:string;overtimeMinutes:number;overtimeAmount:number|null;overtimeStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE";bpjsAmount:number;bpjsHealthAmount:number;bpjsEmploymentAmount:number;bpjsHealthAssigned:boolean;bpjsEmploymentAssigned:boolean;bpjsStatus:"KNOWN"|"PENDING";previousNet:number|null;netDelta:number|null;grossKnown:number|null;deductionKnown:number;netKnown:number|null;lateDispensation:{eligibleCount:number;unverifiedCount:number;pendingCount:number;approvedCount:number;rejectedCount:number;notSubmittedCount:number;deductionRequiredCount:number};issues:string[];blockers:string[]}>>([]);
+  const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{code:string;name:string;type:string;method:string;amount:number;note:string}>;offDays:number;scheduledDays:number;unpaidAbsenceDays:number;presentDays:number;lateMinutes:number;payableDays:number;unresolvedDays:number;paidSkdDays:number;workAccidentDays:number;unpaidSkdDays:number;basePay:number|null;fixedEarnings:number;fixedDeductions:number;transportAmount:number|null;transportStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE";transportDetail:string;holidayOvertimeTransportAmount:number;holidayOvertimeTransportDays:number;holidayOvertimeTransportDetail:string;overtimeMinutes:number;overtimeAmount:number|null;overtimeStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE";bpjsAmount:number;bpjsHealthAmount:number;bpjsEmploymentAmount:number;bpjsHealthAssigned:boolean;bpjsEmploymentAssigned:boolean;bpjsStatus:"KNOWN"|"PENDING";previousNet:number|null;netDelta:number|null;grossKnown:number|null;deductionKnown:number;netKnown:number|null;lateDispensation:{eligibleCount:number;unverifiedCount:number;pendingCount:number;approvedCount:number;rejectedCount:number;notSubmittedCount:number;deductionRequiredCount:number};issues:string[];blockers:string[]}>>([]);
   const [previewPolicySet,setPreviewPolicySet]=useState<EffectivePolicySet|null>(null);
   const [previewAudit,setPreviewAudit]=useState<Array<{employee:Employee;category:string;component:string;amount:number|null;status:"KNOWN"|"PENDING"|"EXCLUDED";detail:string}>>([]);
   const [previewLoading,setPreviewLoading]=useState(false);
@@ -464,9 +465,9 @@ export function PayrollManagement() {
         if(bpjsPercentage>0)lineItems.push({salary_component_id:null,description:"BPJS persentase terhitung",item_type:"DEDUCTION",amount:bpjsPercentage,source_reference:"BPJS_PERCENTAGE",calculation_snapshot:{total_bpjs:row.bpjsAmount,fixed_bpjs:bpjsFixed}});
         if(row.transportStatus==="KNOWN"&&Number(row.transportAmount||0)>0){
           const transportComponent=components.find(component=>component.code==="TUNJ_TRANSPORT");
-          lineItems.push({salary_component_id:transportComponent?.id||null,description:"Tunjangan Transport",item_type:"EARNING",amount:Number(row.transportAmount||0),source_reference:"TRANSPORT_POLICY",calculation_snapshot:{status:row.transportStatus,detail:row.transportDetail,policy_version:previewPolicySet?.bySection?.transport?.version||null}});
+          lineItems.push({salary_component_id:transportComponent?.id||null,description:"Tunjangan Transport Reguler",item_type:"EARNING",amount:Number(row.transportAmount||0),source_reference:"TRANSPORT_POLICY",calculation_snapshot:{status:row.transportStatus,detail:row.transportDetail,policy_version:previewPolicySet?.bySection?.transport?.version||null}});
         }
-        if(row.overtimeStatus==="KNOWN"&&Number(row.overtimeAmount||0)>0)lineItems.push({salary_component_id:null,description:"Lembur disetujui",item_type:"EARNING",amount:Number(row.overtimeAmount||0),source_reference:"OVERTIME_APPROVED",calculation_snapshot:{approved_minutes:row.overtimeMinutes,policy_version:previewPolicySet?.bySection?.overtime?.version||null}});
+        if(row.overtimeStatus==="KNOWN"&&Number(row.overtimeAmount||0)>0)lineItems.push({salary_component_id:null,description:"Lembur disetujui",item_type:"EARNING",amount:Number(row.overtimeAmount||0),source_reference:"OVERTIME_APPROVED",calculation_snapshot:{approved_minutes:row.overtimeMinutes,policy_version:previewPolicySet?.bySection?.overtime?.version||null}});if(row.holidayOvertimeTransportAmount>0){const transportComponent=components.find(component=>component.code==="TUNJ_TRANSPORT");lineItems.push({salary_component_id:transportComponent?.id||null,description:"Tunjangan Transport Lembur Hari Libur",item_type:"EARNING",amount:row.holidayOvertimeTransportAmount,source_reference:"TUNJANGAN_TRANSPORT_LEMBUR_LIBUR",calculation_snapshot:{eligible_days:row.holidayOvertimeTransportDays,detail:row.holidayOvertimeTransportDetail,policy_version:previewPolicySet?.bySection?.transport?.version||null}});}
         const department=Array.isArray(row.employee.departments)?row.employee.departments[0]?.name:(row.employee.departments as any)?.name||null;
         const position=Array.isArray(row.employee.positions)?row.employee.positions[0]?.name:(row.employee.positions as any)?.name||null;
         return {
@@ -475,11 +476,11 @@ export function PayrollManagement() {
           department,position,pay_type:row.compensation?.pay_type||"DAILY",
           daily_rate:row.compensation?.daily_rate,monthly_salary:row.compensation?.monthly_salary,
           payable_days:row.payableDays,paid_leave_days:0,sick_paid_days:row.paidSkdDays,
-          transport_amount:row.transportStatus==="KNOWN"?row.transportAmount:null,overtime_amount:row.overtimeStatus==="KNOWN"?row.overtimeAmount:null,total_earnings:row.grossKnown,total_deductions:row.deductionKnown,net_pay:row.netKnown,
+          transport_amount:(row.transportStatus==="KNOWN"?Number(row.transportAmount||0):0)+Number(row.holidayOvertimeTransportAmount||0),overtime_amount:row.overtimeStatus==="KNOWN"?row.overtimeAmount:null,total_earnings:row.grossKnown,total_deductions:row.deductionKnown,net_pay:row.netKnown,
           calculation_snapshot:{
             period:{id:currentPeriod.id,code:currentPeriod.period_code,start:currentPeriod.start_date,end:currentPeriod.end_date,payment_date:currentPeriod.payment_date},
             compensation:row.compensation,attendance:{scheduled_days:row.scheduledDays,payable_days:row.payableDays,present_days:row.presentDays,unpaid_absence_days:row.unpaidAbsenceDays,unresolved_days:row.unresolvedDays,late_minutes:row.lateMinutes},late_dispensation:row.lateDispensation,
-            items:row.items,transport:{amount:row.transportAmount,status:row.transportStatus,detail:row.transportDetail},overtime:{minutes:row.overtimeMinutes,amount:row.overtimeAmount,status:row.overtimeStatus},
+            items:row.items,transport:{regular_amount:row.transportAmount,regular_status:row.transportStatus,regular_detail:row.transportDetail,holiday_overtime_amount:row.holidayOvertimeTransportAmount,holiday_overtime_days:row.holidayOvertimeTransportDays,holiday_overtime_detail:row.holidayOvertimeTransportDetail,total_amount:(row.transportStatus==="KNOWN"?Number(row.transportAmount||0):0)+Number(row.holidayOvertimeTransportAmount||0)},overtime:{minutes:row.overtimeMinutes,amount:row.overtimeAmount,status:row.overtimeStatus},
             bpjs:{amount:row.bpjsAmount,status:row.bpjsStatus},previous_net:row.previousNet,
             policy_versions:previewPolicySet?.sourceVersions||[],calculated_at:new Date().toISOString()
           },
@@ -599,9 +600,9 @@ export function PayrollManagement() {
       // PPh 21 is intentionally excluded by company decision and does not block payroll readiness.
       const [attendanceResult,overtimeResult,leaveResult,dayOffResult,sicknessResult,scheduledResult,lateExemptionResult]=await Promise.all([
         db.from("attendance_records").select("id,employee_id,attendance_date,status,verification_status,check_in,check_out,effective_work_minutes,late_minutes,work_schedule_id").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",previewCutoffDate).limit(30000),
-        db.from("overtime_records").select("id,employee_id,work_date,start_at,end_at,approved_minutes,status").lte("start_at",new Date(previewCutoffDate+"T23:59:59+07:00").toISOString()).gte("end_at",new Date(currentPeriod.start_date+"T00:00:00+07:00").toISOString()).eq("status","APPROVED").limit(20000),
+        db.from("overtime_records").select("id,employee_id,work_date,start_at,end_at,approved_minutes,status,source_type,source_work_schedule_id").lte("start_at",new Date(previewCutoffDate+"T23:59:59+07:00").toISOString()).gte("end_at",new Date(currentPeriod.start_date+"T00:00:00+07:00").toISOString()).eq("status","APPROVED").limit(20000),
         db.from("leave_requests").select("employee_id,start_date,end_date,requested_days,status,is_paid").lte("start_date",previewCutoffDate).gte("end_date",currentPeriod.start_date).eq("status","APPROVED").limit(10000),
-        db.from("work_schedules").select("employee_id,work_date").eq("schedule_status","DAY_OFF").gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).limit(30000),
+        db.from("work_schedules").select("id,employee_id,work_date,schedule_status").in("schedule_status",["DAY_OFF","HOLIDAY"]).gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).limit(30000),
         db.from("sickness_records").select("employee_id,sick_date,sick_category,days,payment_status,is_approved,payroll_treatment").gte("sick_date",currentPeriod.start_date).lte("sick_date",previewCutoffDate).eq("is_approved",true).limit(20000),
         db.from("work_schedules").select("employee_id,work_date").eq("schedule_status","SCHEDULED").gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).limit(30000),
         db.from("attendance_late_exemptions").select("id,employee_id,attendance_record_id,attendance_date,status,payroll_resolution_status,reason_code,reason_detail,submitted_at,decided_at,decision_note").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",previewCutoffDate).limit(20000)
@@ -738,7 +739,9 @@ export function PayrollManagement() {
         // For payroll resolution, keep only unique verified dates; invalid/incomplete
         // presence stays in audit data but cannot become payable.
         const verifiedAttendanceDates=new Set(verifiedAttendanceByDate.keys());
-        const dayOffRows=(dayOffResult.data||[]).filter(x=>x.employee_id===employee.id);
+        const dayOffRows=(dayOffResult.data||[]).filter(x=>x.employee_id===employee.id&&x.schedule_status==="DAY_OFF");
+        const holidayScheduleRows=(dayOffResult.data||[]).filter(x=>x.employee_id===employee.id&&(x.schedule_status==="DAY_OFF"||x.schedule_status==="HOLIDAY"));
+        const holidaySchedulesByDate=new Map<string,any>(holidayScheduleRows.map((row:any)=>[String(row.work_date),row]));
         const scheduledRows=(scheduledResult.data||[]).filter(x=>x.employee_id===employee.id);
         const scheduledDates=new Set(scheduledRows.map(x=>x.work_date));
         const attendanceReconciliation=resolvePayrollAttendanceDays(attendanceRows,scheduledRows.map(x=>x.work_date));
@@ -778,6 +781,8 @@ export function PayrollManagement() {
         const accidentAttendanceRows=verifiedAttendanceRows.filter(x=>workAccidentDates.has(x.attendance_date));
         const excludedAllowanceDates=new Set([...accidentAttendanceRows.map(x=>x.attendance_date),...workAccidentDates]);
         const overtimeRows=(overtimeResult.data||[]).filter(x=>x.employee_id===employee.id);
+        const approvedHolidayOvertimeRows=overtimeRows.filter((row:any)=>row.status==="APPROVED"&&row.source_type==="HOLIDAY_FINGERPRINT"&&row.source_work_schedule_id&&holidayScheduleRows.some((schedule:any)=>schedule.id===row.source_work_schedule_id&&["DAY_OFF","HOLIDAY"].includes(schedule.schedule_status)));
+        const holidayOvertimeDates=Array.from(new Set(approvedHolidayOvertimeRows.map((row:any)=>String(row.work_date)))).sort();
         const approvedLeaveRows=(leaveResult.data||[]).filter(x=>x.employee_id===employee.id);
         const approvedLeaveDates=new Set<string>();
         approvedLeaveRows.forEach(leave=>{
@@ -971,7 +976,7 @@ export function PayrollManagement() {
           transportAmount=null;transportStatus="PENDING";transportDetail="Kategori transport dan penggajian tidak konsisten; perlu pemeriksaan HRD.";
         }
         if(transportStatus==="PENDING")issues.push("Tunjangan transport: "+transportDetail);
-        const bpjsSettings=bpjsVersion?.bpjs_settings||{};
+                const bpjsSettings=bpjsVersion?.bpjs_settings||{};
         const bpjsAssignmentsForEmployee=assigned.filter(x=>{
           const component=components.find(c=>c.id===x.salary_component_id);
           return component?.component_type==="DEDUCTION"&&component.code.startsWith("BPJS_");
@@ -1033,8 +1038,30 @@ export function PayrollManagement() {
         const unresolvedPercentageItems=items.filter(x=>x.method==="PERCENTAGE"&&!x.code.startsWith("BPJS_"));
         const fixedNonBpjsDeductions=fixedDeductions-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0);
         const unresolvedPercentage=unresolvedPercentageItems.length>0||bpjsStatus==="PENDING";
+        // Regular transport has already been resolved above. Add only the separate holiday-overtime component.
+        const holidayTransportPolicySettings=effectivePolicySet.bySection.transport?.transport_settings||effectivePolicySet.bySection.transport?.settings||{};
+        const holidayTransportEnabled=holidayTransportPolicySettings.holiday_work_transport_paid!==false;
+        const holidayScheduleRowsForEmployee=holidayScheduleRows.filter((row:any)=>row.employee_id===employee.id);
+
+        const holidayResult=holidayTransportEnabled?calculateHolidayOvertimeTransport(
+          overtimeRows,
+          employee.id,
+          holidayScheduleRowsForEmployee,
+          employee.placement||"",
+          normalizedPosition,
+          comp?.pay_type||"",
+          transportDistance,
+          transportItem?.amount??null,
+          isPlant1HeadOfProduction?25:comp?.monthly_prorata_days??Number(holidayTransportPolicySettings.monthly_prorata_days||holidayTransportPolicySettings.monthly_prorata_basis_days||0)
+        ):null;
+        const holidayOvertimeEligible=holidayResult?.dates||[];
+        const holidayOvertimeTransportAmount=holidayResult?.status==="KNOWN"?Number(holidayResult.amount||0):0;
+        const holidayOvertimeTransportDetail=holidayResult?.detail||"Transport hari libur dinonaktifkan atau tidak ada tanggal eligible.";
+        if(holidayResult?.status==="PENDING")issues.push("Transport lembur hari libur: "+holidayOvertimeTransportDetail);
+
         const transportInGross=transportStatus==="KNOWN"?Number(transportAmount||0):0;
-        const grossKnown=basePay===null&&monthlyPay===null?null:(basePay??monthlyPay??0)+fixedEarnings+roleAllowance+transportInGross+(overtimeStatus==="KNOWN"?Number(overtimeAmount||0):0);
+        const totalTransportInGross=transportInGross+holidayOvertimeTransportAmount;
+        const grossKnown=basePay===null&&monthlyPay===null?null:(basePay??monthlyPay??0)+fixedEarnings+roleAllowance+totalTransportInGross+(overtimeStatus==="KNOWN"?Number(overtimeAmount||0):0);
         const netKnown=grossKnown===null||unresolvedPercentage||overtimeStatus==="PENDING"||transportStatus==="PENDING"?null:grossKnown-fixedDeductions-(bpjsAmount-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0));
         if(manualDeductionRows.length)issues.push(manualDeductionRows.length+" catatan potongan manual termasuk dalam komponen potongan tetap.");
         if(transportStatus==="PENDING")issues.push("Komponen transport belum dapat difinalisasi; lihat rincian transport dan alasan validasi.");
@@ -1062,7 +1089,7 @@ export function PayrollManagement() {
         if(monthlyPartial&&prorataDays<=0)blockers.push("Dasar prorata periode parsial tidak tersedia.");
         if(monthlyPartial&&activeCalendarDays>prorataDays)blockers.push("Hari kalender efektif melebihi dasar prorata 22/25.");
         if(grossKnown===null||currentNet===null)blockers.push("Bruto atau netto belum dapat dihitung.");
-        return {employee,compensation:comp,items,offDays,scheduledDays,unpaidAbsenceDays,presentDays,lateMinutes,payableDays,unresolvedDays:unresolvedScheduleDates.length,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay:resolvedBasePay,fixedEarnings,fixedDeductions,transportAmount,transportStatus,transportDetail,overtimeMinutes,overtimeAmount,overtimeStatus,bpjsHealthAmount,bpjsEmploymentAmount,bpjsHealthAssigned,bpjsEmploymentAssigned,bpjsAmount,bpjsStatus,previousNet:previousPayroll?previousPayroll.net:null,netDelta:previousPayroll&&currentNet!==null?currentNet-previousPayroll.net:null,grossKnown,deductionKnown:fixedDeductions+(bpjsAmount-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0)),netKnown:currentNet,lateDispensation,issues,blockers};
+        return {employee,compensation:comp,items,offDays,scheduledDays,unpaidAbsenceDays,presentDays,lateMinutes,payableDays,unresolvedDays:unresolvedScheduleDates.length,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay:resolvedBasePay,fixedEarnings,fixedDeductions,transportAmount,transportStatus,transportDetail,holidayOvertimeTransportAmount,holidayOvertimeTransportDays:holidayOvertimeEligible.length,holidayOvertimeTransportDetail,overtimeMinutes,overtimeAmount,overtimeStatus,bpjsHealthAmount,bpjsEmploymentAmount,bpjsHealthAssigned,bpjsEmploymentAssigned,bpjsAmount,bpjsStatus,previousNet:previousPayroll?previousPayroll.net:null,netDelta:previousPayroll&&currentNet!==null?currentNet-previousPayroll.net:null,grossKnown,deductionKnown:fixedDeductions+(bpjsAmount-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0)),netKnown:currentNet,lateDispensation,issues,blockers};
       }));
       setPreviewEmployees(rows);setPreviewOpen(true);setPreviewPolicySet(effectivePolicySet);
       const auditRows=rows.flatMap(row=>[
@@ -1070,7 +1097,7 @@ export function PayrollManagement() {
         {employee:row.employee,category:"Absensi",component:"Hadir "+row.presentDays+" hari · Terlambat "+row.lateMinutes+" menit",amount:null,status:row.unresolvedDays===0?"KNOWN" as const:"PENDING" as const,detail:row.unresolvedDays===0?"Data jadwal dan absensi terverifikasi/pengecualian terselesaikan.":row.unresolvedDays+" hari jadwal belum terverifikasi; hanya nominal hari terverifikasi yang ditampilkan dan proses final tetap ditahan."},
         ...row.items.filter(item=>item.code!=="TUNJ_TRANSPORT").map(item=>({employee:row.employee,category:item.type==="EARNING"?"Tunjangan/penghasilan":"Potongan",component:item.name,amount:item.method==="FIXED"?item.amount:null,status:item.method==="FIXED"?"KNOWN" as const:"PENDING" as const,detail:item.method==="FIXED"?"Nominal konfigurasi tersedia; perlu rekonsiliasi tanggal efektif.":"Komponen persentase memerlukan dasar hitung."})),
 
-        {employee:row.employee,category:"Transport",component:"Tunjangan Transport",amount:row.transportStatus==="NOT_APPLICABLE"?0:row.transportStatus==="KNOWN"?row.transportAmount:null,status:row.transportStatus==="NOT_APPLICABLE"?"EXCLUDED" as const:row.transportStatus==="KNOWN"?"KNOWN" as const:"PENDING" as const,detail:row.transportDetail},
+        ...[{employee:row.employee,category:"Transport",component:"Transport Reguler",amount:row.transportStatus==="NOT_APPLICABLE"?0:row.transportStatus==="KNOWN"?row.transportAmount:null,status:row.transportStatus==="NOT_APPLICABLE"?"EXCLUDED" as const:row.transportStatus==="KNOWN"?"KNOWN" as const:"PENDING" as const,detail:row.transportDetail},{employee:row.employee,category:"Transport",component:"Transport Lembur Hari Libur",amount:row.holidayOvertimeTransportAmount,status:"KNOWN" as const,detail:row.holidayOvertimeTransportDetail+" Eligible: "+row.holidayOvertimeTransportDays+" hari."}],
          {employee:row.employee,category:"Lembur",component:"Lembur disetujui ("+(row.overtimeMinutes/60).toLocaleString("id-ID",{maximumFractionDigits:2})+" jam)",amount:row.overtimeStatus==="KNOWN"?row.overtimeAmount:null,status:row.overtimeStatus==="NOT_APPLICABLE"?"EXCLUDED" as const:row.overtimeStatus,detail:row.overtimeStatus==="KNOWN"?"Jam disetujui × tarif dasar per jam × faktor pada kebijakan lembur APPROVED.":"Kebijakan lembur belum siap/terkonfirmasi atau daftar kandidat pengecualian perlu diperiksa HRD."},
          ...(row.bpjsHealthAssigned?[{employee:row.employee,category:"BPJS",component:"Potongan BPJS Kesehatan",amount:row.bpjsStatus==="KNOWN"?row.bpjsHealthAmount:null,status:row.bpjsStatus,detail:row.bpjsStatus==="KNOWN"?"Bagian iuran karyawan sesuai penetapan BPJS Kesehatan.":"Penetapan BPJS Kesehatan perlu validasi."}]:[]),
          ...(row.bpjsEmploymentAssigned?[{employee:row.employee,category:"BPJS",component:"Potongan BPJS Ketenagakerjaan",amount:row.bpjsStatus==="KNOWN"?row.bpjsEmploymentAmount:null,status:row.bpjsStatus,detail:row.bpjsStatus==="KNOWN"?"Bagian iuran karyawan sesuai penetapan BPJS Ketenagakerjaan.":"Penetapan BPJS Ketenagakerjaan perlu validasi."}]:[]),
@@ -2302,7 +2329,7 @@ export function PayrollManagement() {
    <div className="max-h-[70vh] overflow-auto">
      <table className="min-w-[1450px] w-full text-left text-xs">
        <thead className="sticky top-0 z-10 bg-slate-100 text-slate-600"><tr>
-         <th className="whitespace-nowrap px-3 py-3 font-semibold">NPK</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Nama Karyawan</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Departemen</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Jenis Gaji</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Gaji Pokok</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Transport</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Lembur</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Dispensasi Keterlambatan</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Total Penghasilan</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Total Potongan</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">THP</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Status</th>
+         <th className="whitespace-nowrap px-3 py-3 font-semibold">NPK</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Nama Karyawan</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Departemen</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Jenis Gaji</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Gaji Pokok</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Transport Reguler</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Transport Lembur Libur</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Total Transport</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Lembur</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Dispensasi Keterlambatan</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Total Penghasilan</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">Total Potongan</th><th className="whitespace-nowrap px-3 py-3 text-right font-semibold">THP</th><th className="whitespace-nowrap px-3 py-3 font-semibold">Status</th>
        </tr></thead>
        <tbody className="divide-y divide-slate-100">
          {summaryFilteredEmployees.map(row=>{
@@ -2315,7 +2342,7 @@ export function PayrollManagement() {
              <td className="whitespace-nowrap px-3 py-3">{department||"—"}</td>
              <td className="whitespace-nowrap px-3 py-3">{daily?"Harian":row.compensation?.pay_type==="MONTHLY"?"Bulanan":"Belum diatur"}</td>
              <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{payrollMoney(row.basePay)}</td>
-             <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{row.transportStatus==="KNOWN"?payrollMoney(row.transportAmount):row.transportStatus==="PENDING"?"Perlu validasi":"—"}</td>
+             <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{row.transportStatus==="KNOWN"?payrollMoney(row.transportAmount):row.transportStatus==="PENDING"?"Perlu validasi":"—"}</td><td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{payrollMoney(row.holidayOvertimeTransportAmount)}</td><td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums">{payrollMoney((row.transportStatus==="KNOWN"?Number(row.transportAmount||0):0)+row.holidayOvertimeTransportAmount)}</td>
              <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{row.overtimeStatus==="KNOWN"?payrollMoney(row.overtimeAmount):row.overtimeStatus==="PENDING"?"Perlu validasi":"—"}</td>
              <td className="min-w-44 px-3 py-3"><div className="font-medium">{row.lateDispensation.approvedCount>0?row.lateDispensation.approvedCount+" bebas potongan":row.lateDispensation.pendingCount>0?row.lateDispensation.pendingCount+" menunggu HRD":row.lateDispensation.deductionRequiredCount>0?row.lateDispensation.deductionRequiredCount+" potongan perlu validasi":"—"}</div>{row.lateDispensation.deductionRequiredCount>0&&<p className="mt-1 text-[10px] text-amber-700">Formula nominal belum tersedia</p>}</td>
              <td className="whitespace-nowrap px-3 py-3 text-right font-medium tabular-nums">{payrollMoney(row.grossKnown)}</td>
