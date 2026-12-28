@@ -479,7 +479,7 @@ export function PayrollManagement() {
           calculation_snapshot:{
             period:{id:currentPeriod.id,code:currentPeriod.period_code,start:currentPeriod.start_date,end:currentPeriod.end_date,payment_date:currentPeriod.payment_date},
             compensation:row.compensation,attendance:{scheduled_days:row.scheduledDays,payable_days:row.payableDays,present_days:row.presentDays,unpaid_absence_days:row.unpaidAbsenceDays,unresolved_days:row.unresolvedDays,late_minutes:row.lateMinutes},late_dispensation:row.lateDispensation,
-            items:row.items,transport:{amount:row.transportAmount,status:row.transportStatus,detail:row.transportDetail},overtime:{minutes:row.overtimeMinutes,amount:row.overtimeAmount,status:row.overtimeStatus},
+            items:row.items,transport:{amount:row.transportAmount,status:row.transportStatus,detail:row.transportDetail,holiday_overtime_amount:row.holidayOvertimeTransportAmount,holiday_overtime_days:row.holidayOvertimeTransportDays,holiday_overtime_detail:row.holidayOvertimeTransportDetail},overtime:{minutes:row.overtimeMinutes,amount:row.overtimeAmount,status:row.overtimeStatus},
             bpjs:{amount:row.bpjsAmount,status:row.bpjsStatus},previous_net:row.previousNet,
             policy_versions:previewPolicySet?.sourceVersions||[],calculated_at:new Date().toISOString()
           },
@@ -1073,7 +1073,8 @@ export function PayrollManagement() {
         const fixedNonBpjsDeductions=fixedDeductions-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0);
         const unresolvedPercentage=unresolvedPercentageItems.length>0||bpjsStatus==="PENDING";
         const transportInGross=transportStatus==="KNOWN"?Number(transportAmount||0):0;
-        const grossKnown=basePay===null&&monthlyPay===null?null:(basePay??monthlyPay??0)+fixedEarnings+roleAllowance+transportInGross+(overtimeStatus==="KNOWN"?Number(overtimeAmount||0):0);
+        const totalTransportInGross=transportInGross+holidayOvertimeTransportAmount;
+        const grossKnown=basePay===null&&monthlyPay===null?null:(basePay??monthlyPay??0)+fixedEarnings+roleAllowance+totalTransportInGross+(overtimeStatus==="KNOWN"?Number(overtimeAmount||0):0);
         const netKnown=grossKnown===null||unresolvedPercentage||overtimeStatus==="PENDING"||transportStatus==="PENDING"?null:grossKnown-fixedDeductions-(bpjsAmount-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0));
         if(manualDeductionRows.length)issues.push(manualDeductionRows.length+" catatan potongan manual termasuk dalam komponen potongan tetap.");
         if(transportStatus==="PENDING")issues.push("Komponen transport belum dapat difinalisasi; lihat rincian transport dan alasan validasi.");
@@ -1101,7 +1102,7 @@ export function PayrollManagement() {
         if(monthlyPartial&&prorataDays<=0)blockers.push("Dasar prorata periode parsial tidak tersedia.");
         if(monthlyPartial&&activeCalendarDays>prorataDays)blockers.push("Hari kalender efektif melebihi dasar prorata 22/25.");
         if(grossKnown===null||currentNet===null)blockers.push("Bruto atau netto belum dapat dihitung.");
-        return {employee,compensation:comp,items,offDays,scheduledDays,unpaidAbsenceDays,presentDays,lateMinutes,payableDays,unresolvedDays:unresolvedScheduleDates.length,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay:resolvedBasePay,fixedEarnings,fixedDeductions,transportAmount,transportStatus,transportDetail,overtimeMinutes,overtimeAmount,overtimeStatus,bpjsHealthAmount,bpjsEmploymentAmount,bpjsHealthAssigned,bpjsEmploymentAssigned,bpjsAmount,bpjsStatus,previousNet:previousPayroll?previousPayroll.net:null,netDelta:previousPayroll&&currentNet!==null?currentNet-previousPayroll.net:null,grossKnown,deductionKnown:fixedDeductions+(bpjsAmount-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0)),netKnown:currentNet,lateDispensation,issues,blockers};
+        return {employee,compensation:comp,items,offDays,scheduledDays,unpaidAbsenceDays,presentDays,lateMinutes,payableDays,unresolvedDays:unresolvedScheduleDates.length,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay:resolvedBasePay,fixedEarnings,fixedDeductions,transportAmount,transportStatus,transportDetail,holidayOvertimeTransportAmount,holidayOvertimeTransportDays:holidayOvertimeEligible.length,holidayOvertimeTransportDetail,overtimeMinutes,overtimeAmount,overtimeStatus,bpjsHealthAmount,bpjsEmploymentAmount,bpjsHealthAssigned,bpjsEmploymentAssigned,bpjsAmount,bpjsStatus,previousNet:previousPayroll?previousPayroll.net:null,netDelta:previousPayroll&&currentNet!==null?currentNet-previousPayroll.net:null,grossKnown,deductionKnown:fixedDeductions+(bpjsAmount-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0)),netKnown:currentNet,lateDispensation,issues,blockers};
       }));
       setPreviewEmployees(rows);setPreviewOpen(true);setPreviewPolicySet(effectivePolicySet);
       const auditRows=rows.flatMap(row=>[
