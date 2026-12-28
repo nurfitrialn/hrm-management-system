@@ -902,6 +902,24 @@ export function PayrollManagement() {
           (item.position&&String(item.position).trim().toLowerCase()===positionName)
         );
         const overtimePolicyReady=overtimeVersion?.status==="APPROVED"&&overtimePolicy.method==="HOURLY"&&overtimePolicy.company_policy_confirmed===true;
+        const holidayTransportPolicySettings=effectivePolicySet.bySection.transport?.transport_settings||effectivePolicySet.bySection.transport?.settings||{};
+        const holidayTransportEnabled=holidayTransportPolicySettings.transport_holiday_work_paid!==false&&holidayTransportPolicySettings.holiday_work_transport_enabled!==false;
+        
+        let overtimeAmount:number|null=0;
+        let overtimeStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE"=overtimeMinutes>0?"PENDING":"NOT_APPLICABLE";
+        if(overtimeMinutes>0){
+          if(overtimeCrossesPayrollBoundary){overtimeAmount=null;overtimeStatus="PENDING";issues.push("Terdapat lembur yang melewati batas periode payroll. HRD harus menetapkan periode pembebanan sebelum nominal dapat difinalisasi; sistem tidak membagi atau membayar lembur dua kali.");}
+          else if(isOvertimeExcluded){overtimeAmount=null;overtimeStatus="PENDING";issues.push("Karyawan tercantum dalam daftar kandidat pengecualian lembur; HRD perlu memvalidasi kelayakan dan dasar penerapannya.");}
+          else if(overtimePolicyReady&&comp){
+            const settings=comp.pay_type==="DAILY"?overtimePolicy.daily:overtimePolicy.monthly;
+            const divisor=Number(settings?.divisor||overtimePolicy.divisor||0);
+            const factor=Number(settings?.factor||0);
+            const dailyBase=settings?.base;
+            const basicWage=comp.pay_type==="DAILY"?(dailyBase==="BASIC_X_25"?Number(comp.daily_rate||0)*25:dailyBase==="BASIC_X_26"?Number(comp.daily_rate||0)*26:0):Number(comp.monthly_salary||0);
+            if(divisor>0&&factor>0&&basicWage>0&&Number.isFinite(overtimeMinutes)){overtimeAmount=(overtimeMinutes/60)*(basicWage/divisor)*factor;overtimeStatus="KNOWN";}
+            else{overtimeAmount=null;overtimeStatus="PENDING";issues.push("Kebijakan lembur APPROVED belum menyediakan divisor, faktor, atau dasar upah yang valid; nominal tidak direka.");}
+          }else{overtimeAmount=null;overtimeStatus="PENDING";issues.push("Ada lembur APPROVED, tetapi kebijakan tarif per jam belum APPROVED/terkonfirmasi dengan parameter lengkap.");}
+        }
         const transportItem=items.find(x=>x.code==="TUNJ_TRANSPORT"&&x.type==="EARNING"&&x.method==="FIXED");
         const transportAssignmentDetail=transportAssignmentAmbiguous
           ?"Terdapat lebih dari satu penetapan tunjangan transport pada tanggal efektif yang sama; periksa penetapan HRD."
@@ -961,8 +979,6 @@ export function PayrollManagement() {
           transportAmount=null;transportStatus="PENDING";transportDetail="Kategori transport dan penggajian tidak konsisten; perlu pemeriksaan HRD.";
         }
         if(transportStatus==="PENDING")issues.push("Tunjangan transport: "+transportDetail);
-        const holidayTransportPolicySettings=effectivePolicySet.bySection.transport?.transport_settings||effectivePolicySet.bySection.transport?.settings||{};
-        const holidayTransportEnabled=holidayTransportPolicySettings.transport_holiday_work_paid!==false&&holidayTransportPolicySettings.holiday_work_transport_enabled!==false;
                 const bpjsSettings=bpjsVersion?.bpjs_settings||{};
         const bpjsAssignmentsForEmployee=assigned.filter(x=>{
           const component=components.find(c=>c.id===x.salary_component_id);
