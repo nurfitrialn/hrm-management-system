@@ -13,10 +13,11 @@ permissions:
   id-token: write
 
 concurrency:
-  # Keep pull-request validation separate from production Pages deployments.
-  # A PR run must never cancel a queued main deployment (or vice versa).
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
-  cancel-in-progress: true
+  # Keep all validation runs for a PR distinct by commit so a newer push does not
+  # cancel the run needed to validate the current PR head. Production pushes still
+  # use the branch ref to prevent overlapping deployments.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
