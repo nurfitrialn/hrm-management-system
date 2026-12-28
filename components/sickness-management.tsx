@@ -304,7 +304,8 @@ export function SicknessManagement(){
  const tabs:Array<{key:WorkflowTab;label:string}>=[
   {key:"ALL",label:"Semua Catatan"},{key:"PENDING_VERIFICATION",label:"Menunggu Verifikasi"},
   {key:"VERIFIED",label:"Terverifikasi"},{key:"PENDING_APPROVAL",label:"Menunggu Persetujuan"},
-  {key:"APPROVED",label:"Disetujui"},{key:"REJECTED",label:"Ditolak"}
+  {key:"APPROVED",label:"Disetujui"},{key:"REJECTED",label:"Ditolak"},
+  {key:"CORRECTION_REQUESTS",label:"Pengajuan Koreksi"}
  ];
  const statusOf=(row:Sickness):WorkflowTab=>{
   if(row.approval_status==="APPROVED"||row.is_approved)return "APPROVED";
@@ -313,14 +314,7 @@ export function SicknessManagement(){
   if(row.verification_status==="VERIFIED")return "VERIFIED";
   return "PENDING_VERIFICATION";
  };
- const correctionTabs:Array<{key:WorkflowTab;label:string}>=tabs.map(t=>t);
- correctionTabs.push({key:"CORRECTION_REQUESTS",label:"Pengajuan Koreksi"});
- const tabCounts=Object.fromEntries(correctionTabs.map(t=>[
-  t.key,
-  t.key==="ALL"?rows.length:
-  t.key==="CORRECTION_REQUESTS"?activeCorrectionCount:
-  rows.filter(r=>statusOf(r)===t.key).length
- ])) as Record<WorkflowTab,number>;
+ const tabCounts=Object.fromEntries(tabs.map(t=>[t.key,t.key==="ALL"?rows.length:t.key==="CORRECTION_REQUESTS"?activeCorrectionCount:rows.filter(r=>statusOf(r)===t.key).length])) as Record<WorkflowTab,number>;
  const filteredByTab=tab==="CORRECTION_REQUESTS"?[]:shown.filter(r=>tab==="ALL"||statusOf(r)===tab);
  const statusLabel=(row:Sickness)=>row.approval_status==="APPROVED"||row.is_approved?"Disetujui":row.approval_status==="PENDING_APPROVAL"?"Menunggu Persetujuan":row.approval_status==="REJECTED"?"Ditolak":row.verification_status==="VERIFIED"?"Terverifikasi":row.verification_status==="RETURNED"?"Dikembalikan":"Menunggu Verifikasi";
 
