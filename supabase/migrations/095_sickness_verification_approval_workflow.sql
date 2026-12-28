@@ -98,6 +98,7 @@ language plpgsql security definer set search_path=public
 as $$
 declare v_role text:=public.current_app_role(); v_row public.sickness_records%rowtype;
 begin
+  perform set_config('app.sickness_workflow_rpc','verify_sickness_record',true);
   if auth.uid() is null or v_role not in ('SUPER_ADMIN','HRD') then
     raise exception 'Verifikasi catatan sakit hanya dapat dilakukan HRD atau Super Admin.';
   end if;
@@ -132,6 +133,7 @@ language plpgsql security definer set search_path=public
 as $$
 declare v_role text:=public.current_app_role(); v_row public.sickness_records%rowtype;
 begin
+  perform set_config('app.sickness_workflow_rpc','return_sickness_to_hrd',true);
   if auth.uid() is null or v_role not in ('SUPER_ADMIN','HRD') then raise exception 'Akses ditolak.'; end if;
   if length(btrim(coalesce(p_reason,'')))<5 then raise exception 'Alasan pengembalian minimal 5 karakter.'; end if;
   select * into v_row from public.sickness_records where id=p_record_id for update;
@@ -151,6 +153,7 @@ language plpgsql security definer set search_path=public
 as $$
 declare v_role text:=public.current_app_role(); v_row public.sickness_records%rowtype;
 begin
+  perform set_config('app.sickness_workflow_rpc','submit_sickness_for_approval',true);
   if auth.uid() is null or v_role not in ('SUPER_ADMIN','HRD') then raise exception 'Pengajuan persetujuan hanya dapat dilakukan HRD atau Super Admin.'; end if;
   select * into v_row from public.sickness_records where id=p_record_id for update;
   if not found then raise exception 'Catatan sakit tidak ditemukan.'; end if;
@@ -171,6 +174,7 @@ language plpgsql security definer set search_path=public
 as $$
 declare v_role text:=public.current_app_role(); v_row public.sickness_records%rowtype; v_new_status text;
 begin
+  perform set_config('app.sickness_workflow_rpc','decide_sickness_approval',true);
   -- Current production roles have no separate APPROVER role: final approval is SUPER_ADMIN only.
   if auth.uid() is null or v_role<>'SUPER_ADMIN' then raise exception 'Persetujuan akhir/penolakan hanya dapat dilakukan SUPER_ADMIN.'; end if;
   if p_decision not in ('APPROVED','REJECTED','RETURNED') then raise exception 'Keputusan tidak valid.'; end if;
@@ -213,6 +217,7 @@ language plpgsql security definer set search_path=public
 as $$
 declare v_role text:=public.current_app_role(); v_row public.sickness_records%rowtype;
 begin
+  perform set_config('app.sickness_workflow_rpc','correct_rejected_sickness_record',true);
   if auth.uid() is null or v_role not in ('SUPER_ADMIN','HRD') then raise exception 'Akses koreksi ditolak.'; end if;
   if length(btrim(coalesce(p_reason,'')))<5 then raise exception 'Alasan koreksi minimal 5 karakter.'; end if;
   if p_days is null or p_days<=0 or p_days>31 then raise exception 'Durasi sakit tidak valid.'; end if;
@@ -242,8 +247,11 @@ end;
 $$;
 
 -- A verified/approved/paid record may not be mutated directly through table writes.
+-- Verified/final records cannot be changed directly by the client.
+-- Only the explicitly named SECURITY DEFINER RPCs may pass this guard.
 create or replace function public.guard_sickness_workflow_mutation()
 returns trigger language plpgsql set search_path=public as $$
+declare v_rpc text := current_setting('app.sickness_workflow_rpc', true);
 begin
   if tg_op='DELETE' then
     if old.is_approved or old.payment_status='PAID'
@@ -256,7 +264,15 @@ begin
   if old.is_approved or old.payment_status='PAID'
      or old.verification_status='VERIFIED'
      or old.approval_status in ('PENDING_APPROVAL','APPROVED') then
-    raise exception 'Catatan terverifikasi/diajukan/disetujui/dibayar hanya dapat diubah melalui RPC workflow.';
+    if v_rpc not in (
+      'verify_sickness_record',
+      'return_sickness_to_hrd',
+      'submit_sickness_for_approval',
+      'decide_sickness_approval',
+      'correct_rejected_sickness_record'
+    ) then
+      raise exception 'Catatan terverifikasi/diajukan/disetujui/dibayar hanya dapat diubah melalui RPC workflow resmi.';
+    end if;
   end if;
   return new;
 end;
