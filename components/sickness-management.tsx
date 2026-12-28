@@ -111,10 +111,9 @@ export function SicknessManagement(){
  }
  useEffect(()=>{void load();},[month]);
  const employeeMap=useMemo(()=>new Map(employees.map(e=>[e.id,e])),[employees]);
+ const employeeSearch=query.trim().toLowerCase();
  const shown=rows.filter(r=>(filter==="ALL"||r.sick_category===filter)&&(!employeeSearch||(employeeMap.get(r.employee_id)?.npk+" "+employeeMap.get(r.employee_id)?.full_name).toLowerCase().includes(employeeSearch)));
  const paidSkdCount=rows.filter(r=>r.sick_category==="SKD"&&r.payment_status==="PAID").length;
- const employeeSearch=query.trim().toLowerCase();
- const correctionEmployeeIds=correctionRequests.map(request=>request.sickness_record_id);
 
  const reset=()=>{setEmployeeId("");setSickDate(today());setCategory("SKD");setDays("1");setDiagnosis("");setIncident("");setFile(null);};
  const startCreate=()=>{reset();setEditingRow(null);setError("");setNotice("");setFormOpen(true);};
@@ -240,15 +239,7 @@ export function SicknessManagement(){
   finally{setCorrectionListLoading(false);}
  }
 
- const correctionTabs:Array<{key:WorkflowTab;label:string}>=tabs.map(t=>t);
- correctionTabs.push({key:"CORRECTION_REQUESTS",label:"Pengajuan Koreksi"});
- const tabCounts=Object.fromEntries(correctionTabs.map(t=>[
-  t.key,
-  t.key==="ALL"?rows.length:
-  t.key==="CORRECTION_REQUESTS"?activeCorrectionCount:
-  rows.filter(r=>statusOf(r)===t.key).length
- ])) as Record<WorkflowTab,number>;
- const filteredByTab=tab==="CORRECTION_REQUESTS"?[]:shown.filter(r=>tab==="ALL"||statusOf(r)===tab);
+
  const filteredCorrectionRequests=correctionRequests.filter(request=>{
   const oldDate=String(request.before_data?.sick_date||"");
   const proposedDate=String(request.proposed_data?.sick_date||"");
