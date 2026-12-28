@@ -96,7 +96,7 @@ export function AttendanceAnalysis(){
    const attendanceKeys=new Set(attendanceRows.map((r:any)=>r.employee_id+"|"+r.attendance_date));
    // Approved sickness records are the authoritative source for sickness category.
    // Remove same-day manual sickness attendance placeholders to avoid category masking and double counting.
-   const unified=[...attendanceRows.filter((r:any)=>!sickRows.some((s:any)=>s.employee_id===r.employee_id&&s.attendance_date===r.attendance_date)),...offRows.filter((r:any)=>!attendanceKeys.has(r.employee_id+"|"+r.work_date)),...sickRows] as UnifiedRow[];
+   const unified=[...attendanceRows.filter((r:any)=>!sickRows.some((s:any)=>s.employee_id===r.employee_id&&s.attendance_date===r.attendance_date)),...offRows.filter((r:any)=>!attendanceKeys.has(r.employee_id+"|"+r.work_date)),...sickRows.filter((s:any)=>!attendanceRows.some((a:any)=>a.employee_id===s.employee_id&&a.attendance_date===s.attendance_date&&["PRESENT","LATE","PENDING","MISSING_IN","MISSING_OUT"].includes(a.status)&&["VERIFIED","LOCKED"].includes(a.verification_status)))] as UnifiedRow[];
    setRows(unified.sort((a,b)=>b.attendance_date.localeCompare(a.attendance_date)));
   }catch(e){setError(e instanceof Error?e.message:"Laporan absensi gagal dimuat.");setRows([]);}
   finally{setLoading(false);}
