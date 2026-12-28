@@ -11,7 +11,7 @@ function resolvePtAppTransportEligibility(placement: string | null | undefined, 
   const isPlant1 = location.includes("PLANT 1");
   if (isPlant1 && isHeadOfProduction) {
     if (normalizedPayType !== "MONTHLY") return { status: "NOT_APPLICABLE", reason: "Kepala Produksi Plant 1 tidak menggunakan transport harian; gunakan kompensasi Manajemen bulanan." };
-    if (distanceKm !== null && (!Number.isFinite(Number(distanceKm)) || Number(distanceKm) < 0)) return { status: "PENDING", reason: "Nilai jarak tidak valid; periksa nominal transport bulanan yang tersimpan." };
+    if (distanceKm !== null && (!Number.isFinite(Number(distanceKm)) || Number(distanceKm) < 0)) return { status: "PENDING", reason: "Nilai jarak tidak valid; periksa data jarak karyawan." };
     return { status: "MONTHLY", reason: "Kepala Produksi Plant 1 menggunakan tunjangan transport bulanan kategori Manajemen." };
   }
   if (isPlant1) return { status: "NOT_APPLICABLE", reason: "Tunjangan transport tidak berlaku untuk karyawan Plant 1 selain Kepala Produksi." };
@@ -909,8 +909,12 @@ export function PayrollManagement() {
         const departmentValue=Array.isArray(employee.departments)?employee.departments[0]?.name:employee.departments?.name;
         const normalizedPosition=String(positionValue||"").trim().toUpperCase().replace(/\\s+/g," ");
         const normalizedDepartment=String(departmentValue||"").trim().toUpperCase().replace(/\\s+/g," ");
+        const normalizedPlacement=String(employee.placement||"").trim().toUpperCase().replace(/\\s+/g," ");
         const isHeadOfProduction=normalizedPosition==="KEPALA PRODUKSI"||normalizedPosition.includes("KEPALA PRODUKSI");
-        const transportEligibility=resolvePtAppTransportEligibility(employee.placement,comp?.pay_type,isHeadOfProduction,transportDistance);
+        const isPlant1HeadOfProduction=normalizedPlacement.includes("PLANT 1")
+          && isHeadOfProduction
+          && (normalizedDepartment.includes("MANAJEMEN") || normalizedDepartment.includes("MANAGEMENT"));
+        const transportEligibility=resolvePtAppTransportEligibility(employee.placement,comp?.pay_type,isPlant1HeadOfProduction,transportDistance);
         const isDailyPayroll=comp?.pay_type==="DAILY";
         const isMonthlyPayroll=comp?.pay_type==="MONTHLY";
         let transportAmount:number|null=0;
@@ -932,14 +936,19 @@ export function PayrollManagement() {
             transportDetail="Transport harian: "+eligibleDays+" hari masuk terverifikasi × Rp "+dailyTransportRate.toLocaleString("id-ID")+"/hari (jarak "+transportDistance+" km). Tidak menggunakan prorata bulanan.";
           }
         }else if(transportEligibility.status==="MONTHLY"&&isMonthlyPayroll&&transportItem){
-          const basis=22;
+          // The Plant 1 Head of Production exception follows the confirmed company rule:
+          // monthly transport uses a 25-day denominator. Other employees keep the existing
+          // policy denominator so this exception does not alter general payroll settings.
+          const transportPolicySettings=effectivePolicySet.bySection.transport?.transport_settings||effectivePolicySet.bySection.transport?.settings||{};
+          const configuredBasis=Number(transportPolicySettings.monthly_prorata_days||transportPolicySettings.monthly_prorata_basis_days||22);
+          const basis=isPlant1HeadOfProduction?25:([20,22,25].includes(configuredBasis)?configuredBasis:22);
           const eligibleDays=Math.max(0,presentDays-approvedPaidLeaveDays);
           if(!Number.isFinite(Number(transportItem.amount))||Number(transportItem.amount)<0){
             transportAmount=null;transportStatus="PENDING";transportDetail="Nominal transport bulanan tidak valid.";
           }else{
             transportAmount=calculateMonthlyProrata(Number(transportItem.amount),basis,eligibleDays).amount;
             transportStatus="KNOWN";
-            transportDetail="Transport bulanan: Rp "+Number(transportItem.amount).toLocaleString("id-ID")+" ÷ 22 × "+eligibleDays+" hari eligible terverifikasi.";
+            transportDetail="Transport bulanan: Rp "+Number(transportItem.amount).toLocaleString("id-ID")+" ÷ "+basis+" × "+eligibleDays+" hari eligible terverifikasi.";
           }
         }else if(transportEligibility.status==="MONTHLY"&&isMonthlyPayroll&&!transportItem){
           transportAmount=null;transportStatus="PENDING";transportDetail="Nominal tunjangan transport bulanan belum tersimpan pada data karyawan.";

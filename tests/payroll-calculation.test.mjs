@@ -322,3 +322,20 @@ test("Plant 2 without distance remains a transport inspection finding",()=>{
   const auditStatus=eligibility.status==="DAILY"&&distance.status!=="KNOWN"?"PENDING":"KNOWN";
   assert.equal(auditStatus,"PENDING");
 });
+
+test("Plant 1 Head of Production monthly transport prorata uses Fixed 25 days",()=>{
+  const eligibility=resolvePtAppTransportEligibility("Plant 1","MONTHLY",true);
+  assert.equal(eligibility.status,"MONTHLY");
+  const result=calculateMonthlyProrata(500000,25,21);
+  assert.equal(result.amount,420000);
+  assert.equal(result.status,"KNOWN");
+});
+
+test("Plant 1 non-management employees remain excluded from transport",()=>{
+  assert.equal(resolvePtAppTransportEligibility("Plant 1","MONTHLY",false).status,"NOT_APPLICABLE");
+  assert.equal(resolvePtAppTransportEligibility("Plant 1","DAILY",false).status,"NOT_APPLICABLE");
+});
+
+test("Plant 1 Head of Production is never eligible for daily transport",()=>{
+  assert.equal(resolvePtAppTransportEligibility("Plant 1","DAILY",true).status,"NOT_APPLICABLE");
+});
