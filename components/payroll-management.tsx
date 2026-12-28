@@ -909,6 +909,7 @@ export function PayrollManagement() {
         const departmentValue=Array.isArray(employee.departments)?employee.departments[0]?.name:employee.departments?.name;
         const normalizedPosition=String(positionValue||"").trim().toUpperCase().replace(/\\s+/g," ");
         const normalizedDepartment=String(departmentValue||"").trim().toUpperCase().replace(/\\s+/g," ");
+        const normalizedPlacement=String(employee.placement||"").trim().toUpperCase().replace(/\\s+/g," ");
         const isHeadOfProduction=normalizedPosition==="KEPALA PRODUKSI"||normalizedPosition.includes("KEPALA PRODUKSI");
         const isPlant1HeadOfProduction=normalizedPlacement.includes("PLANT 1")
           && isHeadOfProduction
