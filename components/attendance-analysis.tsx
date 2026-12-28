@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Sidebar } from "@/components/sidebar";
 import { CalendarDays, RefreshCw, Download, Search, Users, Clock3, AlertCircle } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import * as XLSX from "xlsx";
 
 type AttendanceRow = {
  id:string; employee_id:string; attendance_date:string; status:string; check_in:string|null; check_out:string|null;
@@ -139,8 +140,11 @@ export function AttendanceAnalysis(){
  function exportCsv(){
   const head=["Tanggal","NPK","Nama","Departemen","Jabatan","Jam Masuk","Jam Pulang","Terlambat (menit)","Jam Efektif (menit)","Status","Verifikasi","Catatan","Sumber"];
   const body=filtered.map(r=>{const e=r.employee;return [r.attendance_date,e?.npk||"",e?.full_name||"",e?.departments?.name||"",e?.positions?.name||"",r.check_in?new Date(r.check_in).toLocaleTimeString("id-ID"):"",r.check_out?new Date(r.check_out).toLocaleTimeString("id-ID"):"",r.late_minutes,r.effective_work_minutes,labelStatus[r.status]||r.status,r.verification_status,r.notes||"",r.record_type];});
-  const csv="\uFEFF"+[head,...body].map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\r\n");
-  const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="laporan-absensi-"+from+"-"+to+".csv";a.click();URL.revokeObjectURL(url);
+  const ws=XLSX.utils.aoa_to_sheet([head,...body]);
+  ws["!cols"]=[{wch:14},{wch:14},{wch:26},{wch:22},{wch:22},{wch:14},{wch:14},{wch:18},{wch:20},{wch:24},{wch:20},{wch:36},{wch:16}];
+  ws["!autofilter"]={ref:ws["!ref"]||"A1:M1"};
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"Rincian Absensi");
+  XLSX.writeFile(wb,"laporan-absensi-"+from+"-"+to+".xlsx");
  }
  return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="HRM User" userRole="HRM" authenticated={true}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px] space-y-6">
  <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold tracking-[.18em] text-emerald-700">ANALYTICS · TIME MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold text-slate-900">Laporan Absensi</h1><p className="mt-2 text-sm text-slate-500">Rekap kehadiran, keterlambatan, jam efektif, dan status verifikasi karyawan.</p></div><div className="flex gap-2"><button onClick={()=>void load()} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm"><RefreshCw size={15}/> Muat Ulang</button><button onClick={exportCsv} disabled={!filtered.length} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#176044] px-3 text-sm font-semibold text-white disabled:opacity-40"><Download size={15}/> Ekspor CSV</button></div></header>
@@ -228,8 +232,12 @@ export function AttendanceAnalysis(){
   const download=()=>{
    const header=["No","Nama","NPK","Departemen","Jabatan",...days.map(x=>x)];
    const body=staff.map((emp,i)=>[i+1,emp.full_name,emp.npk,emp.departments?.name||"",emp.positions?.name||"",...days.map(date=>codeFor(emp,date))]);
-   const csv="\\uFEFF"+[header,...body].map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\\r\\n");
-   const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download=(reportTab==="overall"?"laporan-absensi-keseluruhan-":"rekap-kalender-absensi-")+from+"-"+to+".csv";a.click();URL.revokeObjectURL(url);
+   const ws=XLSX.utils.aoa_to_sheet([header,...body]);
+   ws["!cols"]=[{wch:6},{wch:28},{wch:14},{wch:24},{wch:24},...days.map(()=>({wch:5}))];
+   ws["!autofilter"]={ref:ws["!ref"]||"A1"};
+   ws["!freeze"]={xSplit:5,ySplit:1,topLeftCell:"F2",activePane:"bottomRight",state:"frozen"};
+   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,reportTab==="overall"?"Absensi Keseluruhan":"Rekap Kalender");
+   XLSX.writeFile(wb,(reportTab==="overall"?"laporan-absensi-keseluruhan-":"rekap-kalender-absensi-")+from+"-"+to+".xlsx");
   };
   const months=Array.from(new Set(days.map(x=>x.slice(0,7))));
   const monthLabel=(m:string)=>new Date(m+"-01T00:00:00").toLocaleDateString("id-ID",{month:"long",year:"numeric"});
