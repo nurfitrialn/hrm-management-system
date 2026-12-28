@@ -45,3 +45,35 @@ test("approved and paid sickness rows offer a correction-request action", () => 
   assert.ok(source.includes("Alasan koreksi"));
   assert.ok(source.includes("setCorrectionTarget(row)"));
 });
+
+test("approved sickness correction proposals have a dedicated tab and are loaded from the correction request table", () => {
+  assert.ok(source.includes('"CORRECTION_REQUESTS"'));
+  assert.ok(source.includes('from("sickness_correction_requests")'));
+  assert.ok(source.includes('proposed_data'));
+  assert.ok(source.includes('Pengajuan Koreksi Catatan Sakit'));
+  assert.ok(/tanggal/i.test(source));
+});
+
+test("correction proposals never mutate the active sickness record from the correction list", () => {
+  const correctionListStart = source.indexOf("async function openCorrectionRequests()");
+  const correctionListEnd = source.indexOf("async function decide(", correctionListStart);
+  const correctionList = source.slice(correctionListStart, correctionListEnd);
+  assert.ok(correctionList.includes('from("sickness_correction_requests")'));
+  assert.ok(!correctionList.includes('from("sickness_records").update'));
+  assert.ok(!correctionList.includes('from("sickness_records").delete'));
+});
+
+test("correction list is independent from the current month's source record list", () => {
+  assert.ok(source.includes("filteredCorrectionRequests"));
+  assert.ok(source.includes("inSelectedMonth"));
+  assert.ok(source.includes("matchesSearch"));
+});
+
+test("correction request identities are fetched independently of the selected month rows", () => {
+  const start = source.indexOf("async function openCorrectionRequests()");
+  const end = source.indexOf("async function decide(", start);
+  const loader = source.slice(start, end);
+  assert.ok(loader.includes('from("sickness_records").select("id,employee_id")'));
+  assert.ok(loader.includes('from("employees").select("id,npk,full_name")'));
+  assert.ok(loader.includes("employee_name:employee?.full_name"));
+});
