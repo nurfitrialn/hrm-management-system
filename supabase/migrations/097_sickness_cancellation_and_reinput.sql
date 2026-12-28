@@ -83,7 +83,7 @@ create or replace function public.log_sickness_workflow(
   p_before jsonb default null,p_after jsonb default null
 ) returns void
 language plpgsql security definer set search_path=public
-as $$
+as $
 begin
   if p_action not in (
     'CREATED','UPDATED','DELETED','VERIFIED','RETURNED_TO_HRD',
