@@ -445,7 +445,7 @@ export function AttendanceDaily(){
           if(draftPositionFilter!=="ALL"&&emp.position_id!==draftPositionFilter)continue;
           const approvedSickness=sicknessMap.get(employeeId+"|"+workDate);
           if(approvedSickness){
-            issues.push(emp.full_name+" ("+workDate+"): terdapat catatan "+(approvedSickness==="WORK_ACCIDENT"?"kecelakaan kerja":"sakit SKD")+" yang sudah disetujui; log fingerprint tidak dibentuk menjadi absensi hadir agar tidak terjadi penghitungan ganda. Periksa jika karyawan tetap melakukan scan.");
+            issues.push(emp.full_name+" ("+workDate+"): terdapat catatan "+(approvedSickness==="WORK_ACCIDENT"?"kecelakaan kerja":approvedSickness==="SICK_UNPAID"?"sakit tanpa SKD":"sakit SKD")+" yang sudah disetujui; log fingerprint tidak dibentuk menjadi absensi hadir agar tidak terjadi penghitungan ganda. Periksa jika karyawan tetap melakukan scan.");
             continue;
           }
           const rule=emp.rule;
