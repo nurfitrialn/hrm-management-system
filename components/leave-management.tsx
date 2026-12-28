@@ -156,7 +156,10 @@ export function LeaveManagement() {
         if (uploadError) throw new Error("Upload bukti formulir gagal. Pastikan bucket Storage 'leave-documents' sudah dibuat dan kebijakan aksesnya terpasang. Detail: " + uploadError.message);
         documentPath = path;
       }
-      if (chosenType.code === "ANNUAL" && requestStatus === "APPROVED") {\n        throw new Error("Pengajuan Cuti Tahunan tidak dapat langsung disimpan sebagai disetujui. Simpan sebagai menunggu persetujuan agar saldo terpotong melalui proses persetujuan HRD.");\n      }\n      const { error: insertError } = await db.from("leave_requests").insert({
+      if (chosenType.code === "ANNUAL" && requestStatus === "APPROVED") {
+        throw new Error("Pengajuan Cuti Tahunan tidak dapat langsung disimpan sebagai disetujui. Simpan sebagai menunggu persetujuan agar saldo terpotong melalui proses persetujuan HRD.");
+      }
+      const { error: insertError } = await db.from("leave_requests").insert({
         employee_id: selectedEmployee.id, leave_type_id: chosenType.id, start_date: startDate, end_date: endDate,
         requested_days: days, reason: requestReason.trim() || null, document_path: documentPath,
         status: requestStatus, is_paid: chosenType.is_paid,
