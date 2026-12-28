@@ -229,7 +229,7 @@ export function SicknessManagement(){
     const cancellation=cancelledMap.get(request.id);
     return cancellation?{...request,status:"CANCELLED",cancelled_at:cancellation.cancelled_at,cancel_reason:cancellation.reason}:request;
    });
-   const recordIds=[...new Set(withCancellation.map(r=>r.sickness_record_id))];
+   const recordIds=[...new Set(requests.map(r=>r.sickness_record_id))];
    const {data:recordRows,error:recordError}=recordIds.length
     ?await db.from("sickness_records").select("id,employee_id").in("id",recordIds)
     :{data:[],error:null};
