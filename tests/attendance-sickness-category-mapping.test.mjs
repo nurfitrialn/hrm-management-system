@@ -22,7 +22,7 @@ test("SKD calendar cells use green styling and unpaid sickness uses S", () => {
 });
 
 test("sickness calendar export uses the same category-aware codeFor mapping", () => {
-  assert.match(source, /const body=staff\.map\(\(emp,i\)=>\[i\+1,emp\.full_name,emp\.npk,emp\.departments\?\.name\|\|"",emp\.positions\?\.name\|\|"",\.\.\.days\.map\(date=>codeFor\(emp,date\)\)\]\)/);
+  assert.match(source, /const body=staff\.map\(\(emp,i\)=>\[i\+1,emp\.full_name,emp\.npk,emp\.departments\?\.name\|\|"",emp\.positions\?\.name\|\|"",\.\.\.days\.map\(date=>codeFor\(emp,date\)\)\]\);/);
 });
 
 test("sickness_records are used only when approved and replace same-day placeholders", () => {
