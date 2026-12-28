@@ -6,6 +6,31 @@ alter table public.sickness_records
   add constraint sickness_records_sick_category_check
   check (sick_category in ('SKD','SICK_UNPAID','WORK_ACCIDENT'));
 
+-- Enforce the unpaid rule at the database boundary, not only in the form.
+create or replace function public.enforce_sickness_unpaid_category()
+returns trigger
+language plpgsql
+set search_path = public
+as $
+begin
+  if new.sick_category = 'SICK_UNPAID' then
+    if new.payment_status = 'PAID' then
+      raise exception 'Kategori Sakit Tanpa SKD tidak boleh dibayar.';
+    end if;
+    new.payment_status := 'UNPAID';
+    new.payroll_treatment := 'UNPAID';
+    new.paid_in_month := null;
+  end if;
+  return new;
+end;
+$;
+
+drop trigger if exists trg_enforce_sickness_unpaid_category on public.sickness_records;
+create trigger trg_enforce_sickness_unpaid_category
+before insert or update of sick_category,payment_status,payroll_treatment,paid_in_month
+on public.sickness_records
+for each row execute function public.enforce_sickness_unpaid_category();
+
 -- Keep correction proposals and corrected rejected rows compatible with the new category.
 create or replace function public.request_sickness_record_correction(
   p_record_id uuid,
