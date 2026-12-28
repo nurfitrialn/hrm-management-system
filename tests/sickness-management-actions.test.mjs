@@ -21,7 +21,7 @@ test("edit form preloads existing record and preserves existing document without
 
 test("editing updates the existing sickness record and leaves approval/payment fields unchanged", () => {
   assert.ok(source.includes('from("sickness_records").update(payload).eq("id",editingRow.id)'));
-  assert.ok(source.includes("eq(\"is_approved\",false).neq(\"payment_status\",\"PAID\")"));
+  assert.ok(source.includes('eq("is_approved",false).eq("verification_status","PENDING_VERIFICATION").in("approval_status",["NOT_SUBMITTED","REJECTED","RETURNED"]).neq("payment_status","PAID")'));
   assert.ok(source.includes('action:"UPDATE_SICKNESS_RECORD"'));
 });
 
@@ -34,6 +34,6 @@ test("delete requires confirmation, checks final payroll and writes audit before
 });
 
 test("approved or paid sickness records cannot be edited or deleted", () => {
-  assert.ok(source.includes("editingRow?.is_approved||editingRow?.payment_status===\"PAID\""));
-  assert.ok(source.includes("row.is_approved||row.payment_status===\"PAID\""));
+  assert.ok(source.includes('editingRow&&(editingRow.is_approved||editingRow.payment_status==="PAID"||editingRow.verification_status==="VERIFIED"||editingRow.approval_status==="PENDING_APPROVAL"||editingRow.approval_status==="APPROVED")'));
+  assert.ok(source.includes('row.is_approved||row.payment_status==="PAID"||row.verification_status==="VERIFIED"||row.approval_status==="PENDING_APPROVAL"||row.approval_status==="APPROVED"'));
 });
