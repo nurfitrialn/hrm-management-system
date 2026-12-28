@@ -30,3 +30,10 @@ test("sickness calendar export includes summary totals and daily calendar codes"
   assert.ok(source.includes("...totals,...codesForEmployee"));
   assert.ok(source.includes('xSplit:16,ySplit:1,topLeftCell:"Q2"'));
 });
+
+test("calendar weekday and Sunday holiday detection use timezone-stable date parsing", () => {
+  assert.equal(new Date("2026-11-29T00:00:00Z").getUTCDay(), 0);
+  assert.equal(new Date("2026-11-30T00:00:00Z").getUTCDay(), 1);
+  assert.ok(source.includes('new Date(date+"T00:00:00Z").getUTCDay()'));
+  assert.doesNotMatch(source, /new Date\(date\+"T00:00:00"\)\.getDay\(\)/);
+});
