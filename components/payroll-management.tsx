@@ -685,13 +685,21 @@ export function PayrollManagement() {
         const matchingCompensations=compensations.filter(c=>c.employee_id===employee.id&&c.effective_from<=previewCutoffDate&&(!c.effective_to||c.effective_to>=currentPeriod.start_date));
         const comp=matchingCompensations.length===1?matchingCompensations[0]:null;
         const assigned=employeeComponents.filter(x=>x.employee_id===employee.id&&x.effective_from<=previewCutoffDate&&(!x.effective_to||x.effective_to>=currentPeriod.start_date));
+        const transportComponentId=components.find(c=>c.code==="TUNJ_TRANSPORT"&&c.component_type==="EARNING")?.id;
+        const transportAssignmentRows=transportComponentId?assigned.filter(x=>x.salary_component_id===transportComponentId).sort((a,b)=>b.effective_from.localeCompare(a.effective_from)||a.id.localeCompare(b.id)):[];
+        const latestTransportAssignmentDate=transportAssignmentRows[0]?.effective_from||null;
+        const latestTransportAssignmentRows=latestTransportAssignmentDate?transportAssignmentRows.filter(x=>x.effective_from===latestTransportAssignmentDate):[];
+        const transportAssignmentAmbiguous=latestTransportAssignmentRows.length>1;
+        const selectedTransportAssignment=latestTransportAssignmentRows.length===1?latestTransportAssignmentRows[0]:null;
+        const assignedWithoutTransport=assigned.filter(x=>x.salary_component_id!==transportComponentId);
+        const assignedWithCanonicalTransport=[...assignedWithoutTransport,...(selectedTransportAssignment?[selectedTransportAssignment]:[])];
         const roleComponentId=components.find(c=>c.code==="TUNJ_JABATAN")?.id;
         const roleAllowanceRows=roleComponentId?assigned.filter(x=>x.salary_component_id===roleComponentId).sort((a,b)=>b.effective_from.localeCompare(a.effective_from)||a.id.localeCompare(b.id)):[];
         const latestRoleAllowanceDate=roleAllowanceRows[0]?.effective_from||null;
         const latestRoleAllowanceRows=latestRoleAllowanceDate?roleAllowanceRows.filter(x=>x.effective_from===latestRoleAllowanceDate):[];
         const roleAllowanceAmbiguous=latestRoleAllowanceRows.length>1;
         const selectedRoleAllowance=latestRoleAllowanceRows.length===1?latestRoleAllowanceRows[0]:null;
-        const assignedForPayroll=[...assigned.filter(x=>x.salary_component_id!==roleComponentId),...(selectedRoleAllowance?[selectedRoleAllowance]:[])];
+        const assignedForPayroll=[...assignedWithCanonicalTransport.filter(x=>x.salary_component_id!==roleComponentId),...(selectedRoleAllowance?[selectedRoleAllowance]:[])];
         const overlappingRoleAllowanceCount=Math.max(0,roleAllowanceRows.length-(selectedRoleAllowance?1:roleAllowanceAmbiguous?latestRoleAllowanceRows.length:0));
         const items=assignedForPayroll.map(x=>{
           const component=components.find(c=>c.id===x.salary_component_id);
@@ -905,12 +913,15 @@ export function PayrollManagement() {
           }else{overtimeAmount=null;overtimeStatus="PENDING";issues.push("Ada lembur APPROVED, tetapi kebijakan tarif per jam belum APPROVED/terkonfirmasi dengan parameter lengkap.");}
         }
         const transportItem=items.find(x=>x.code==="TUNJ_TRANSPORT"&&x.type==="EARNING"&&x.method==="FIXED");
+        const transportAssignmentDetail=transportAssignmentAmbiguous
+          ?"Terdapat lebih dari satu penetapan tunjangan transport pada tanggal efektif yang sama; periksa penetapan HRD."
+          :selectedTransportAssignment?"Penetapan transport aktif sejak "+selectedTransportAssignment.effective_from+".":"Tidak ada penetapan transport aktif untuk periode ini.";
         const transportDistance=employee.transport_distance_km===null||employee.transport_distance_km===undefined?null:Number(employee.transport_distance_km);
         const departmentValue=Array.isArray(employee.departments)?employee.departments[0]?.name:employee.departments?.name;
-        const normalizedPosition=String(positionValue||"").trim().toUpperCase().replace(/\\s+/g," ");
+        const normalizedPosition=String(Array.isArray(employee.positions)?employee.positions[0]?.name||"":employee.positions?.name||"").trim().toUpperCase().replace(/\\s+/g," ");
         const normalizedDepartment=String(departmentValue||"").trim().toUpperCase().replace(/\\s+/g," ");
         const normalizedPlacement=String(employee.placement||"").trim().toUpperCase().replace(/\\s+/g," ");
-        const isHeadOfProduction=normalizedPosition==="KEPALA PRODUKSI"||normalizedPosition.includes("KEPALA PRODUKSI");
+        const isHeadOfProduction=normalizedPosition.includes("KEPALA PRODUKSI");
         const isPlant1HeadOfProduction=normalizedPlacement.includes("PLANT 1")
           && isHeadOfProduction
           && (normalizedDepartment.includes("MANAJEMEN") || normalizedDepartment.includes("MANAGEMENT"));
@@ -919,8 +930,10 @@ export function PayrollManagement() {
         const isMonthlyPayroll=comp?.pay_type==="MONTHLY";
         let transportAmount:number|null=0;
         let transportStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE"=transportItem?"PENDING":"NOT_APPLICABLE";
-        let transportDetail="Tidak ada komponen transport untuk karyawan ini.";
-        if(transportEligibility.status==="NOT_APPLICABLE"){
+        let transportDetail=transportAssignmentAmbiguous?transportAssignmentDetail:transportItem?"Penetapan nominal transport tersedia.":transportAssignmentDetail;
+        if(transportAssignmentAmbiguous){
+          transportAmount=null;transportStatus="PENDING";transportDetail=transportAssignmentDetail;
+        }else if(transportEligibility.status==="NOT_APPLICABLE"){
           transportAmount=0;transportStatus="NOT_APPLICABLE";transportDetail=transportEligibility.reason;
         }else if(transportEligibility.status==="PENDING"){
           transportAmount=null;transportStatus="PENDING";transportDetail="Kategori penggajian belum tersedia untuk menentukan transport.";
@@ -951,7 +964,7 @@ export function PayrollManagement() {
             transportDetail="Transport bulanan: Rp "+Number(transportItem.amount).toLocaleString("id-ID")+" ÷ "+basis+" × "+eligibleDays+" hari eligible terverifikasi.";
           }
         }else if(transportEligibility.status==="MONTHLY"&&isMonthlyPayroll&&!transportItem){
-          transportAmount=null;transportStatus="PENDING";transportDetail="Nominal tunjangan transport bulanan belum tersimpan pada data karyawan.";
+          transportAmount=null;transportStatus="PENDING";transportDetail=transportAssignmentDetail;
         }else if(transportEligibility.status==="DAILY"&&!isDailyPayroll){
           transportAmount=0;transportStatus="NOT_APPLICABLE";transportDetail="Transport harian tidak berlaku untuk kategori penggajian bulanan.";
         }else{

@@ -339,3 +339,19 @@ test("Plant 1 non-management employees remain excluded from transport",()=>{
 test("Plant 1 Head of Production is never eligible for daily transport",()=>{
   assert.equal(resolvePtAppTransportEligibility("Plant 1","DAILY",true).status,"NOT_APPLICABLE");
 });
+
+test("Plant 1 Head of Production monthly transport is eligible and prorated at 25 days",()=>{
+  const eligibility=resolvePtAppTransportEligibility("Plant 1","MONTHLY",true);
+  assert.equal(eligibility.status,"MONTHLY");
+  assert.equal(calculateMonthlyProrata(500000,25,21).amount,420000);
+  assert.equal(calculateMonthlyProrata(500000,25,25).amount,500000);
+});
+
+test("Plant 1 employees other than Head of Production remain excluded",()=>{
+  assert.equal(resolvePtAppTransportEligibility("Plant 1","MONTHLY",false).status,"NOT_APPLICABLE");
+  assert.equal(resolvePtAppTransportEligibility("Plant 1","DAILY",false).status,"NOT_APPLICABLE");
+});
+
+test("Plant 1 Head of Production cannot receive daily transport",()=>{
+  assert.equal(resolvePtAppTransportEligibility("Plant 1","DAILY",true).status,"NOT_APPLICABLE");
+});
