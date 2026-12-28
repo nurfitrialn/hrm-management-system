@@ -181,9 +181,33 @@ export function LeaveManagement() {
       if (!profile?.is_active || !["SUPER_ADMIN", "HRD"].includes(profile.role)) throw new Error("Akun tidak memiliki hak persetujuan.");
       const note = decisionNote.trim();
       const reason = note ? ((row.reason?.trim() ? row.reason.trim() + "\n\n" : "") + "Catatan HRD: " + note) : row.reason?.trim() || null;
-      const { error: updateError } = await db.from("leave_requests").update({ status: next, approved_by: user.id, approved_at: new Date().toISOString(), reason })
-        .eq("id", row.id).eq("status", "SUBMITTED");
-      if (updateError) throw updateError;
+      if (next === "APPROVED" && row.leave_type?.code === "ANNUAL") {
+        const annualType = types.find(t => t.code === "ANNUAL");
+        if (!annualType) throw new Error("Master Cuti Tahunan tidak ditemukan.");
+        const year = new Date(row.start_date).getFullYear();
+        const { data: balance, error: balanceError } = await db.from("leave_balances")
+          .select("id,entitled_days,used_days").eq("employee_id", row.employee_id)
+          .eq("leave_type_id", annualType.id).eq("entitlement_year", year).maybeSingle();
+        if (balanceError) throw balanceError;
+        if (!balance) throw new Error("Jatah cuti tahunan karyawan untuk tahun " + year + " belum diatur. Atur saldo terlebih dahulu sebelum menyetujui.");
+        const alreadyUsed = Number(balance.used_days || 0);
+        const entitlement = Number(balance.entitled_days || 0);
+        if (alreadyUsed + Number(row.requested_days) > entitlement) throw new Error("Saldo cuti tidak mencukupi. Sisa tersedia " + Math.max(0, entitlement - alreadyUsed) + " hari.");
+        const { error: balanceUpdateError } = await db.from("leave_balances").update({ used_days: alreadyUsed + Number(row.requested_days) }).eq("id", balance.id).eq("used_days", alreadyUsed);
+        if (balanceUpdateError) throw balanceUpdateError;
+        const { data: updatedRequest, error: requestError } = await db.from("leave_requests").update({ status: next, approved_by: user.id, approved_at: new Date().toISOString(), reason })
+          .eq("id", row.id).eq("status", "SUBMITTED").select("id").maybeSingle();
+        if (requestError || !updatedRequest) {
+          await db.from("leave_balances").update({ used_days: alreadyUsed }).eq("id", balance.id).eq("used_days", alreadyUsed + Number(row.requested_days));
+          if (requestError) throw requestError;
+          throw new Error("Permohonan sudah diproses oleh pengguna lain. Muat ulang data.");
+        }
+      } else {
+        const { data: updatedRequest, error: updateError } = await db.from("leave_requests").update({ status: next, approved_by: user.id, approved_at: new Date().toISOString(), reason })
+          .eq("id", row.id).eq("status", "SUBMITTED").select("id").maybeSingle();
+        if (updateError) throw updateError;
+        if (!updatedRequest) throw new Error("Permohonan sudah diproses oleh pengguna lain. Muat ulang data.");
+      }
       setNotice("Permohonan " + (next === "APPROVED" ? "disetujui" : "ditolak") + ".");
       setSelected(null); setDecisionNote(""); await load();
     } catch (e) { setError(errorText(e)); }
