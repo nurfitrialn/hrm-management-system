@@ -68,3 +68,12 @@ test("correction list is independent from the current month's source record list
   assert.ok(source.includes("inSelectedMonth"));
   assert.ok(source.includes("matchesSearch"));
 });
+
+test("correction request identities are fetched independently of the selected month rows", () => {
+  const start = source.indexOf("async function openCorrectionRequests()");
+  const end = source.indexOf("async function decide(", start);
+  const loader = source.slice(start, end);
+  assert.ok(loader.includes('from("sickness_records").select("id,employee_id")'));
+  assert.ok(loader.includes('from("employees").select("id,npk,full_name")'));
+  assert.ok(loader.includes("employee_name:employee?.full_name"));
+});
