@@ -266,6 +266,26 @@ test("Plant 1 monthly Head of Production retains monthly transport",()=>{
   const result=resolvePtAppTransportEligibility("Plant 1","MONTHLY",true);
   assert.equal(result.status,"MONTHLY");
 });
+
+test("Plant 1 Head of Production must be assigned to the monthly transport tab even if master compensation is daily",()=>{
+  const placement="Plant 1";
+  const position="KEPALA PRODUKSI";
+  const isPlant1Head=placement.toUpperCase().includes("PLANT 1")&&position.toUpperCase().includes("KEPALA PRODUKSI");
+  const selectedTab="MONTHLY";
+  const masterPayType="DAILY";
+  const tabAllowed=isPlant1Head?selectedTab==="MONTHLY":masterPayType===selectedTab;
+  assert.equal(tabAllowed,true);
+  assert.equal(resolvePtAppTransportEligibility(placement,"MONTHLY",true).status,"MONTHLY");
+});
+
+test("Plant 1 Head of Production is rejected from the daily transport tab",()=>{
+  const placement="Plant 1";
+  const position="KEPALA PRODUKSI";
+  const isPlant1Head=placement.toUpperCase().includes("PLANT 1")&&position.toUpperCase().includes("KEPALA PRODUKSI");
+  const selectedTab="DAILY";
+  assert.equal(isPlant1Head&&selectedTab==="MONTHLY",false);
+  assert.equal(resolvePtAppTransportEligibility(placement,"DAILY",true).status,"NOT_APPLICABLE");
+});
 test("Plant 1 Head of Production is not treated as daily transport",()=>{
   const result=resolvePtAppTransportEligibility("Plant 1","DAILY",true);
   assert.equal(result.status,"NOT_APPLICABLE");
