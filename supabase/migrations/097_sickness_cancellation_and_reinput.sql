@@ -67,6 +67,36 @@ create policy sickness_workflow_logs_read_hr on public.sickness_workflow_logs
 revoke insert,update,delete on public.sickness_workflow_logs from authenticated;
 grant select on public.sickness_workflow_logs to authenticated;
 
+create or replace function public.guard_sickness_workflow_mutation()
+returns trigger language plpgsql set search_path=public as $
+declare v_rpc text := current_setting('app.sickness_workflow_rpc', true);
+begin
+  if tg_op='DELETE' then
+    if old.is_approved or old.payment_status='PAID'
+       or old.verification_status='VERIFIED'
+       or old.approval_status in ('PENDING_APPROVAL','APPROVED') then
+      raise exception 'Catatan terverifikasi/diajukan/disetujui/dibayar tidak dapat dihapus langsung.';
+    end if;
+    return old;
+  end if;
+  if old.is_approved or old.payment_status='PAID'
+     or old.verification_status='VERIFIED'
+     or old.approval_status in ('PENDING_APPROVAL','APPROVED') then
+    if v_rpc not in (
+      'verify_sickness_record','return_sickness_to_hrd','submit_sickness_for_approval',
+      'decide_sickness_approval','correct_rejected_sickness_record','void_paid_sickness_record'
+    ) then
+      raise exception 'Catatan terverifikasi/diajukan/disetujui/dibayar hanya dapat diubah melalui RPC workflow resmi.';
+    end if;
+  end if;
+  return new;
+end;
+$;
+drop trigger if exists trg_guard_sickness_workflow_mutation on public.sickness_records;
+create trigger trg_guard_sickness_workflow_mutation
+before update or delete on public.sickness_records
+for each row execute function public.guard_sickness_workflow_mutation();
+
 create or replace function public.prevent_sickness_workflow_log_mutation()
 returns trigger language plpgsql as $$
 begin
