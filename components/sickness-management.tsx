@@ -159,7 +159,7 @@ export function SicknessManagement(){
     if(uploadError)throw new Error("Upload bukti sakit gagal. Detail: "+uploadError.message);
     documentPath=path;
    }
-   const payload={employee_id:employeeId,sick_date:sickDate,sick_category:category,days:duration,diagnosis_note:diagnosis.trim()||null,incident_note:category==="WORK_ACCIDENT"?incident.trim():null,document_path:documentPath,updated_at:new Date().toISOString()};
+   const payload={employee_id:employeeId,sick_date:sickDate,sick_category:category,days:duration,diagnosis_note:diagnosis.trim()||null,incident_note:category==="WORK_ACCIDENT"?incident.trim():null,document_path:documentPath,payment_status:category==="SICK_UNPAID"?"UNPAID":"PENDING",payroll_treatment:category==="SICK_UNPAID"?"UNPAID":null,updated_at:new Date().toISOString()};
    if(editingRow){
     const {data:lockedPeriods,error:lockError}=await db.from("payroll_periods").select("id,status").lte("start_date",editingRow.sick_date).gte("end_date",editingRow.sick_date).in("status",["APPROVED","PAID","CLOSED"]);
     if(lockError)throw lockError;if((lockedPeriods||[]).length)throw new Error("Catatan terkait periode payroll final. Koreksi harus melalui prosedur payroll adjustment.");
