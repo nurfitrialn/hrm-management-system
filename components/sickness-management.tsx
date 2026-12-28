@@ -171,8 +171,8 @@ export function SicknessManagement(){
    }else{
     const {data:created,error:insertError}=await db.from("sickness_records").insert({...payload,payment_status:category==="SICK_UNPAID"?"UNPAID":"PENDING",payroll_treatment:category==="SICK_UNPAID"?"UNPAID":null,is_approved:false,verification_status:"PENDING_VERIFICATION",approval_status:"NOT_SUBMITTED",created_by:user.id}).select("id").single();
     if(insertError)throw insertError;
-    const {error:auditError}=await db.from("sickness_workflow_logs").insert({sickness_record_id:created.id,action:"CREATED",actor_id:user.id,actor_role:profile.role,note:"Catatan sakit dibuat",after_data:payload});
-    if(auditError)throw auditError;
+    const {error:auditError}=await db.rpc("log_sickness_workflow",{p_record_id:created.id,p_action:"CREATED",p_note:"Catatan sakit dibuat",p_before:null,p_after:payload});
+    if(auditError)throw new Error("Catatan sakit sudah tersimpan, tetapi pencatatan riwayat workflow gagal: "+auditError.message);
     setNotice("Catatan sakit berhasil dicatat dan menunggu verifikasi HRD.");
    }
    setFormOpen(false);setEditingRow(null);reset();await load();
