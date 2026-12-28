@@ -18,7 +18,7 @@ test("SKD, unpaid sickness and work accident use separate summary columns", () =
 test("SKD calendar cells use green styling and unpaid sickness uses S", () => {
   assert.match(source, /shown==="SKD"\?"bg-emerald-100"/);
   assert.match(source, /"SAKIT-TANPA-SKD":"S"/);
-  assert.match(source, /"SKD","Sakit dengan surat keterangan dokter"/);
+  assert.match(source, /SKD = sakit dengan surat keterangan dokter/);
 });
 
 test("sickness calendar export uses the same category-aware codeFor mapping", () => {
