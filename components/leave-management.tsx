@@ -74,7 +74,7 @@ export function LeaveManagement() {
       const [req, emps, leaveTypes, balanceData, deptData] = await Promise.all([
         db.from("leave_requests").select("id,employee_id,leave_type_id,start_date,end_date,requested_days,reason,document_path,status,is_paid,created_at,approved_at,employee:employees(npk,full_name),leave_type:leave_types(code,name,requires_document)").order("created_at", { ascending: false }).limit(500),
         db.from("employees").select("id,npk,full_name,employment_status,placement,join_date,department_id,department:departments(name)").eq("employment_status", "ACTIVE").order("full_name"),
-        db.from("leave_types").select("id,code,name,requires_document,is_paid").eq("is_active", true).order("name"),
+        db.from("leave_types").select("id,code,name,requires_document,is_paid").eq("is_active", true).not("code","ilike","%SKD%").not("name","ilike","%SKD%").order("name"),
         db.from("leave_balances").select("id,employee_id,leave_type_id,entitlement_year,entitled_days,used_days").order("entitlement_year", {ascending:false}),
         db.from("departments").select("id,name").eq("is_active",true).order("name")
       ]);
@@ -134,6 +134,7 @@ export function LeaveManagement() {
     event.preventDefault(); setError(""); setNotice("");
     if (!selectedEmployee) { setError("Pilih karyawan dari hasil pencarian NPK atau nama terlebih dahulu."); return; }
     if (!chosenType) { setError("Silakan pilih jenis cuti atau izin."); return; }
+    if (chosenType.code.toUpperCase().includes("SKD") || chosenType.name.toUpperCase().includes("SKD")) { setError("Pencatatan sakit dengan SKD hanya tersedia pada menu Sakit."); return; }
     if (endDate < startDate) { setError("Tanggal selesai tidak boleh sebelum tanggal mulai."); return; }
     const days = Number(requestedDays);
     if (!Number.isFinite(days) || days <= 0 || days > 366) { setError("Jumlah hari harus lebih dari 0 dan maksimal 366."); return; }
@@ -324,7 +325,7 @@ export function LeaveManagement() {
             <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-3"><p className="text-[11px] text-slate-500">Nama Karyawan</p><p className="mt-1 text-sm font-semibold text-slate-900">{selectedEmployee.full_name}</p></div>
           </div>}
         </div>
-        <label className="text-xs font-medium text-slate-600">Jenis Cuti/Izin<select value={leaveTypeId} onChange={e => setLeaveTypeId(e.target.value)} required className={field + " mt-1.5 w-full"}><option value="">Pilih jenis</option>{types.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+        <label className="text-xs font-medium text-slate-600">Jenis Cuti/Izin<select value={leaveTypeId} onChange={e => setLeaveTypeId(e.target.value)} required className={field + " mt-1.5 w-full"}><option value="">Pilih jenis</option>{types.filter(t => !t.code.toUpperCase().includes("SKD") && !t.name.toUpperCase().includes("SKD")).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
         <label className="text-xs font-medium text-slate-600">Jumlah hari<input type="number" min="0.5" max="366" step="0.5" value={requestedDays} onChange={e => setRequestedDays(e.target.value)} required className={field + " mt-1.5 w-full"}/></label>
         <label className="text-xs font-medium text-slate-600">Tanggal mulai<input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} required className={field + " mt-1.5 w-full"}/></label>
         <label className="text-xs font-medium text-slate-600">Tanggal selesai<input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} min={startDate} required className={field + " mt-1.5 w-full"}/></label>
