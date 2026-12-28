@@ -14,7 +14,7 @@ type AttendanceRow = {
 type ScheduleOffRow={id:string;employee_id:string;work_date:string;notes:string|null;employees?:{npk:string;full_name:string;department_id:string|null;position_id:string|null;departments?:{name:string}|null;positions?:{name:string}|null}|null};
 type SicknessRow={id:string;employee_id:string;sick_date:string;sick_category:"SKD"|"SICK_UNPAID"|"WORK_ACCIDENT";days:number;payment_status:string;is_approved:boolean;diagnosis_note:string|null;incident_note:string|null;employees?:{npk:string;full_name:string;department_id:string|null;position_id:string|null;departments?:{name:string}|null;positions?:{name:string}|null}|null};
 type UnifiedRow=AttendanceRow&{record_type:"ATTENDANCE"|"DAY_OFF"|"SICKNESS"|"OVERTIME"|"LEAVE"};
-const labelStatus:Record<string,string>={PENDING:"Menunggu Verifikasi",PRESENT:"Hadir",LATE:"Terlambat",ABSENT:"Tidak Hadir",SICK:"Sakit (SKD)",WORK_ACCIDENT:"Kecelakaan Kerja",SICK_UNPAID:"Sakit Tanpa SKD",DAY_OFF:"OFF / DAY OFF",LEAVE:"Cuti",PERMISSION:"Izin",MISSING_IN:"Tidak Scan Masuk",MISSING_OUT:"Tidak Scan Pulang",HOLIDAY:"Libur"};
+const labelStatus:Record<string,string>={PENDING:"Menunggu Verifikasi",PRESENT:"Hadir",LATE:"Terlambat",ABSENT:"Tidak Hadir",SICK:"Sakit Tanpa SKD",WORK_ACCIDENT:"Kecelakaan Kerja",SICK_UNPAID:"Sakit Tanpa SKD",DAY_OFF:"OFF / DAY OFF",LEAVE:"Cuti",PERMISSION:"Izin",MISSING_IN:"Tidak Scan Masuk",MISSING_OUT:"Tidak Scan Pulang",HOLIDAY:"Libur"};
 const dateInput=(d:Date)=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
 const monthStart=()=>{const d=new Date();return dateInput(new Date(d.getFullYear(),d.getMonth(),1));};
 const today=()=>dateInput(new Date());
