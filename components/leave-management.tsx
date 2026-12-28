@@ -15,6 +15,7 @@ type LeaveRequest = {
   leave_type?: { code: string; name: string; requires_document: boolean } | null;
 };
 type Filter = "ALL" | LeaveStatus;
+type LeaveBalance = { id: string; employee_id: string; leave_type_id: string; entitlement_year: number; entitled_days: number; used_days: number };
 const labels: Record<LeaveStatus, string> = {
   SUBMITTED: "Menunggu Persetujuan", APPROVED: "Disetujui", REJECTED: "Ditolak", CANCELLED: "Dibatalkan"
 };
@@ -28,6 +29,18 @@ export function LeaveManagement() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [types, setTypes] = useState<LeaveType[]>([]);
   const [filter, setFilter] = useState<Filter>("SUBMITTED");
+  const [activeTab, setActiveTab] = useState<"requests" | "entitlements" | "history">("requests");
+  const [balances, setBalances] = useState<LeaveBalance[]>([]);
+  const [balanceYear, setBalanceYear] = useState(String(new Date().getFullYear()));
+  const [balanceSearch, setBalanceSearch] = useState("");
+  const [balanceDepartment, setBalanceDepartment] = useState("ALL");
+  const [departments, setDepartments] = useState<{id:string;name:string}[]>([]);
+  const [adjustmentOpen, setAdjustmentOpen] = useState(false);
+  const [adjustEmployeeId, setAdjustEmployeeId] = useState("");
+  const [adjustDays, setAdjustDays] = useState("");
+  const [adjustType, setAdjustType] = useState<"ADD"|"SUBTRACT">("ADD");
+  const [adjustReason, setAdjustReason] = useState("");
+  const [adjustSaving, setAdjustSaving] = useState(false);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState("");
@@ -58,17 +71,23 @@ export function LeaveManagement() {
       const { data: profile, error: profileError } = await db.from("user_profiles").select("role,is_active").eq("id", user.id).maybeSingle();
       if (profileError) throw profileError;
       if (!profile?.is_active || !["SUPER_ADMIN", "HRD"].includes(profile.role)) throw new Error("Akses modul Cuti & Izin hanya untuk Super Admin dan HRD.");
-      const [req, emps, leaveTypes] = await Promise.all([
+      const [req, emps, leaveTypes, balanceData, deptData] = await Promise.all([
         db.from("leave_requests").select("id,employee_id,leave_type_id,start_date,end_date,requested_days,reason,document_path,status,is_paid,created_at,approved_at,employee:employees(npk,full_name),leave_type:leave_types(code,name,requires_document)").order("created_at", { ascending: false }).limit(500),
         db.from("employees").select("id,npk,full_name,employment_status,placement").eq("employment_status", "ACTIVE").order("full_name"),
-        db.from("leave_types").select("id,code,name,requires_document,is_paid").eq("is_active", true).order("name")
+        db.from("leave_types").select("id,code,name,requires_document,is_paid").eq("is_active", true).order("name"),
+        db.from("leave_balances").select("id,employee_id,leave_type_id,entitlement_year,entitled_days,used_days").order("entitlement_year", {ascending:false}),
+        db.from("departments").select("id,name").eq("is_active",true).order("name")
       ]);
       if (req.error) throw req.error;
       if (emps.error) throw emps.error;
       if (leaveTypes.error) throw leaveTypes.error;
+      if (balanceData.error) throw balanceData.error;
+      if (deptData.error) throw deptData.error;
       setRows((req.data || []) as unknown as LeaveRequest[]);
       setEmployees(((emps.data || []) as any[]).filter(e=>!String(e.placement||"").trim().toLowerCase().replace(/\s+/g," ").includes("plant 1")) as Employee[]);
       setTypes((leaveTypes.data || []) as LeaveType[]);
+      setBalances((balanceData.data || []) as LeaveBalance[]);
+      setDepartments((deptData.data || []) as {id:string;name:string}[]);
     } catch (e) { setError(errorText(e)); setRows([]); }
     finally { setLoading(false); }
   }
@@ -88,6 +107,22 @@ export function LeaveManagement() {
     ? employees.filter(e => (e.npk + " " + e.full_name).toLowerCase().includes(employeeSearch.trim().toLowerCase())).slice(0, 12)
     : [];
   const chosenType = types.find(t => t.id === leaveTypeId);
+  const annualType = types.find(t => t.code === "ANNUAL");
+  const eligibleEmployees = employees.filter(e => e.employment_status === "ACTIVE");
+  const balanceRows = eligibleEmployees.map(employee => {
+    const balance = balances.find(b => b.employee_id === employee.id && b.leave_type_id === annualType?.id && b.entitlement_year === Number(balanceYear));
+    const requests = rows.filter(r => r.employee_id === employee.id && r.leave_type?.code === "ANNUAL" && new Date(r.start_date).getFullYear() === Number(balanceYear));
+    const pendingDays = requests.filter(r => r.status === "SUBMITTED").reduce((n,r)=>n+Number(r.requested_days||0),0);
+    const usedFromRequests = requests.filter(r => r.status === "APPROVED").reduce((n,r)=>n+Number(r.requested_days||0),0);
+    const entitled = Number(balance?.entitled_days ?? 0);
+    const used = Number(balance?.used_days ?? usedFromRequests);
+    const remaining = entitled - used;
+    const q = balanceSearch.trim().toLowerCase();
+    return {employee, entitled, used, pendingDays, remaining, balance, matched:(!q || (employee.npk+" "+employee.full_name).toLowerCase().includes(q))};
+  }).filter(x=>x.matched);
+  const totalEntitled = balanceRows.reduce((n,x)=>n+x.entitled,0);
+  const totalUsed = balanceRows.reduce((n,x)=>n+x.used,0);
+  const totalRemaining = balanceRows.reduce((n,x)=>n+x.remaining,0);
 
   function resetForm() {
     setEmployeeSearch(""); setSelectedEmployeeId(""); setLeaveTypeId(""); setStartDate(today()); setEndDate(today()); setRequestedDays("1");
@@ -168,6 +203,31 @@ export function LeaveManagement() {
     }catch(e){setError(errorText(e));}finally{setBusyId("");}
   }
 
+  async function adjustAnnualBalance(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError(""); setNotice("");
+    const amount=Number(adjustDays);
+    if(!adjustEmployeeId || !Number.isFinite(amount) || amount<=0 || amount>365 || !adjustReason.trim()){setError("Pilih karyawan, masukkan jumlah hari yang valid, dan isi alasan.");return;}
+    if(!annualType){setError("Master jenis Cuti Tahunan (ANNUAL) tidak ditemukan.");return;}
+    setAdjustSaving(true);
+    try {
+      const db=createClient();
+      const {data:{user},error:authError}=await db.auth.getUser(); if(authError)throw authError; if(!user)throw new Error("Sesi login berakhir.");
+      const {data:profile,error:profileError}=await db.from("user_profiles").select("role,is_active").eq("id",user.id).maybeSingle();if(profileError)throw profileError;
+      if(!profile?.is_active||!["SUPER_ADMIN","HRD"].includes(profile.role))throw new Error("Hanya HRD/SUPER_ADMIN yang dapat menyesuaikan saldo.");
+      const existing=balances.find(b=>b.employee_id===adjustEmployeeId&&b.leave_type_id===annualType.id&&b.entitlement_year===Number(balanceYear));
+      const nextEntitled=Math.max(0,Number(existing?.entitled_days||0)+(adjustType==="ADD"?amount:-amount));
+      if(adjustType==="SUBTRACT" && nextEntitled<Number(existing?.used_days||0))throw new Error("Hak cuti tidak dapat dikurangi di bawah jumlah cuti yang sudah digunakan.");
+      if(existing){
+        const {error:updateError}=await db.from("leave_balances").update({entitled_days:nextEntitled}).eq("id",existing.id);if(updateError)throw updateError;
+      } else {
+        const {error:insertError}=await db.from("leave_balances").insert({employee_id:adjustEmployeeId,leave_type_id:annualType.id,entitlement_year:Number(balanceYear),entitled_days:nextEntitled,used_days:0});if(insertError)throw insertError;
+      }
+      const {error:auditError}=await db.from("audit_logs").insert({actor_id:user.id,action:"ADJUST_ANNUAL_LEAVE_ENTITLEMENT",entity_table:"leave_balances",entity_id:existing?.id||null,before_data:existing||null,after_data:{employee_id:adjustEmployeeId,leave_type_id:annualType.id,entitlement_year:Number(balanceYear),entitled_days:nextEntitled,adjustment:adjustType,days:amount,reason:adjustReason.trim()}});
+      if(auditError)throw new Error("Saldo tersimpan tetapi audit log gagal. Hubungi administrator untuk pemeriksaan: "+auditError.message);
+      setNotice("Penyesuaian hak cuti tahunan tersimpan.");setAdjustmentOpen(false);setAdjustEmployeeId("");setAdjustDays("");setAdjustReason("");await load();
+    } catch(e){setError(errorText(e));} finally{setAdjustSaving(false);}
+  }
+
   const field = "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-emerald-600";
   const label = "mb-1.5 block text-xs font-medium text-slate-600";
   return <div className="space-y-6">
@@ -177,6 +237,12 @@ export function LeaveManagement() {
     </header>
     {error && <div role="alert" className="flex gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"><AlertCircle size={17}/>{error}</div>}
     {notice && <div role="status" className="flex gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 size={17}/>{notice}</div>}
+    <nav className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+      <button onClick={()=>setActiveTab("requests")} className={"rounded-xl px-4 py-2 text-sm font-semibold "+(activeTab==="requests"?"bg-[#176044] text-white":"text-slate-600 hover:bg-slate-50")}>Daftar Permohonan</button>
+      <button onClick={()=>setActiveTab("entitlements")} className={"rounded-xl px-4 py-2 text-sm font-semibold "+(activeTab==="entitlements"?"bg-[#176044] text-white":"text-slate-600 hover:bg-slate-50")}>Jatah Cuti Tahunan</button>
+      <button onClick={()=>setActiveTab("history")} className={"rounded-xl px-4 py-2 text-sm font-semibold "+(activeTab==="history"?"bg-[#176044] text-white":"text-slate-600 hover:bg-slate-50")}>Riwayat Cuti</button>
+    </nav>
+    {activeTab==="requests" && <>
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <Stat label="Total Permohonan" value={counts.all} icon={<CalendarDays size={17}/>}/><Stat label="Menunggu Persetujuan" value={counts.submitted} icon={<Clock3 size={17}/>}/><Stat label="Disetujui" value={counts.approved} icon={<CheckCircle2 size={17}/>}/><Stat label="Ditolak" value={counts.rejected} icon={<XCircle size={17}/>}/>
     </section>
@@ -189,6 +255,28 @@ export function LeaveManagement() {
           <td className="px-4 py-3"><span className={"rounded-full px-2.5 py-1 text-xs font-medium " + (row.status === "APPROVED" ? "bg-emerald-50 text-emerald-700" : row.status === "REJECTED" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700")}>{labels[row.status]}</span></td><td className="px-4 py-3 text-right"><div className="inline-flex gap-1"><button onClick={() => { setSelected(row); setDecisionNote(""); }} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600"><Eye size={14}/> Tinjau</button><button onClick={() => void deleteLeaveRequest(row)} disabled={!!busyId||row.status==="APPROVED"} title={row.status==="APPROVED"?"Permohonan disetujui tidak dapat dihapus":"Hapus permohonan"} className="rounded-lg border border-rose-200 p-1.5 text-rose-700 disabled:opacity-30"><Trash2 size={14}/></button></div></td></tr>)}
       </tbody></table></div>
     </section>
+    </>}
+    {activeTab==="entitlements" && <>
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat label="Karyawan Aktif" value={eligibleEmployees.length} icon={<CalendarDays size={17}/>}/>
+        <Stat label="Total Hak Cuti" value={totalEntitled} icon={<CheckCircle2 size={17}/>}/>
+        <Stat label="Cuti Terpakai" value={totalUsed} icon={<Clock3 size={17}/>}/>
+        <Stat label="Sisa Cuti" value={totalRemaining} icon={<CheckCircle2 size={17}/>}/>
+      </section>
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="grid gap-3 md:grid-cols-3">
+          <label className="text-xs font-medium text-slate-600">Tahun Cuti<select value={balanceYear} onChange={e=>setBalanceYear(e.target.value)} className={field+" mt-1.5 w-full"}>{Array.from({length:7},(_,i)=>String(new Date().getFullYear()-3+i)).map(y=><option key={y}>{y}</option>)}</select></label>
+          <label className="text-xs font-medium text-slate-600 md:col-span-2">Pencarian<input value={balanceSearch} onChange={e=>setBalanceSearch(e.target.value)} placeholder="Cari NPK atau nama karyawan..." className={field+" mt-1.5 w-full"}/></label>
+        </div>
+        <div className="mt-3 flex justify-end"><button onClick={()=>setAdjustmentOpen(true)} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white">Penyesuaian Jatah Cuti</button></div>
+      </section>
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Jatah Cuti Tahunan Karyawan</h2><p className="mt-1 text-xs text-slate-500">Hak cuti menampilkan data dari leave_balances. Karyawan tanpa saldo tercatat ditampilkan sebagai Belum Diatur.</p></div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[1050px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">NPK / Nama</th><th className="px-4 py-3">Hak</th><th className="px-4 py-3">Terpakai</th><th className="px-4 py-3">Menunggu</th><th className="px-4 py-3">Sisa</th><th className="px-4 py-3">Status</th></tr></thead><tbody className="divide-y divide-slate-100">{balanceRows.map(({employee,entitled,used,pendingDays,remaining,balance})=><tr key={employee.id}><td className="px-4 py-3"><p className="font-medium text-slate-800">{employee.full_name}</p><p className="text-xs text-slate-400">{employee.npk}</p></td><td className="px-4 py-3">{entitled.toFixed(2)} hari</td><td className="px-4 py-3">{used.toFixed(2)} hari</td><td className="px-4 py-3">{pendingDays.toFixed(2)} hari</td><td className="px-4 py-3 font-semibold">{remaining.toFixed(2)} hari</td><td className="px-4 py-3"><span className={"rounded-full px-2 py-1 text-xs "+(!balance?"bg-slate-100 text-slate-600":remaining<=0?"bg-rose-50 text-rose-700":"bg-emerald-50 text-emerald-700")}>{!balance?"Belum Diatur":remaining<=0?"Habis":"Aktif"}</span></td></tr>)}</tbody></table></div>
+      </section>
+    </>}
+    {activeTab==="history" && <section className="rounded-2xl border border-slate-200 bg-white p-5"><h2 className="font-semibold text-slate-900">Riwayat Cuti</h2><p className="mt-1 text-sm text-slate-500">Riwayat permohonan cuti dan izin berdasarkan status serta tanggal.</p><div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">Pengajuan</th><th className="p-3">Karyawan</th><th className="p-3">Jenis</th><th className="p-3">Periode</th><th className="p-3">Durasi</th><th className="p-3">Status</th></tr></thead><tbody className="divide-y divide-slate-100">{rows.map(r=><tr key={r.id}><td className="p-3">{dateLabel(r.created_at.slice(0,10))}</td><td className="p-3">{r.employee?.npk} · {r.employee?.full_name}</td><td className="p-3">{r.leave_type?.name}</td><td className="p-3">{dateLabel(r.start_date)} – {dateLabel(r.end_date)}</td><td className="p-3">{r.requested_days} hari</td><td className="p-3">{labels[r.status]}</td></tr>)}</tbody></table></div></section>}
+    {adjustmentOpen && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/50 p-4"><form onSubmit={adjustAnnualBalance} className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl"><h2 className="text-lg font-semibold">Penyesuaian Jatah Cuti</h2><p className="mt-1 text-sm text-slate-500">Periode {balanceYear}. Perubahan dicatat pada audit log.</p><label className="mt-4 block text-xs font-medium">Karyawan<select required value={adjustEmployeeId} onChange={e=>setAdjustEmployeeId(e.target.value)} className={field+" mt-1.5 w-full"}><option value="">Pilih karyawan</option>{eligibleEmployees.map(e=><option key={e.id} value={e.id}>{e.npk} — {e.full_name}</option>)}</select></label><label className="mt-3 block text-xs font-medium">Jenis penyesuaian<select value={adjustType} onChange={e=>setAdjustType(e.target.value as "ADD"|"SUBTRACT")} className={field+" mt-1.5 w-full"}><option value="ADD">Penambahan</option><option value="SUBTRACT">Pengurangan</option></select></label><label className="mt-3 block text-xs font-medium">Jumlah hari<input type="number" min="0.5" step="0.5" required value={adjustDays} onChange={e=>setAdjustDays(e.target.value)} className={field+" mt-1.5 w-full"}/></label><label className="mt-3 block text-xs font-medium">Alasan<textarea required value={adjustReason} onChange={e=>setAdjustReason(e.target.value)} rows={3} className="mt-1.5 w-full rounded-xl border border-slate-200 p-3 text-sm"/></label><div className="mt-5 flex justify-end gap-2"><button type="button" onClick={()=>setAdjustmentOpen(false)} className="h-10 rounded-xl border px-4 text-sm">Batal</button><button disabled={adjustSaving} className="h-10 rounded-xl bg-[#176044] px-4 text-sm font-semibold text-white">{adjustSaving?"Menyimpan...":"Simpan Penyesuaian"}</button></div></form></div>}
     {formOpen && <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"><form onSubmit={createRequest} className="my-6 w-full max-w-2xl rounded-2xl bg-white shadow-2xl">
       <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">Input Formulir Manual</h2><p className="mt-1 text-xs text-slate-500">Catat data dari formulir fisik yang diterima HRD.</p></div><button type="button" onClick={() => setFormOpen(false)} className="text-sm text-slate-500">Tutup</button></div>
       <div className="grid gap-4 p-5 sm:grid-cols-2">
