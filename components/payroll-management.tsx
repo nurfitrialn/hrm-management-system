@@ -902,24 +902,6 @@ export function PayrollManagement() {
         );
         const overtimePolicyReady=overtimeVersion?.status==="APPROVED"&&overtimePolicy.method==="HOURLY"&&overtimePolicy.company_policy_confirmed===true;
         const transportItem=items.find(x=>x.code==="TUNJ_TRANSPORT"&&x.type==="EARNING"&&x.method==="FIXED");
-
-
-        let overtimeAmount:number|null=0;
-        let overtimeStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE"=overtimeMinutes>0?"PENDING":"NOT_APPLICABLE";
-        if(overtimeMinutes>0){
-          if(overtimeCrossesPayrollBoundary){overtimeAmount=null;overtimeStatus="PENDING";issues.push("Terdapat lembur yang melewati batas periode payroll. HRD harus menetapkan periode pembebanan sebelum nominal dapat difinalisasi; sistem tidak membagi atau membayar lembur dua kali.");}
-          else if(isOvertimeExcluded){overtimeAmount=null;overtimeStatus="PENDING";issues.push("Karyawan tercantum dalam daftar kandidat pengecualian lembur; HRD perlu memvalidasi kelayakan dan dasar penerapannya.");}
-          else if(overtimePolicyReady&&comp){
-            const settings=comp.pay_type==="DAILY"?overtimePolicy.daily:overtimePolicy.monthly;
-            const divisor=Number(settings?.divisor||overtimePolicy.divisor||0);
-            const factor=Number(settings?.factor||0);
-            const dailyBase=settings?.base;
-            const basicWage=comp.pay_type==="DAILY"?(dailyBase==="BASIC_X_25"?Number(comp.daily_rate||0)*25:dailyBase==="BASIC_X_26"?Number(comp.daily_rate||0)*26:0):Number(comp.monthly_salary||0);
-            if(divisor>0&&factor>0&&basicWage>0&&Number.isFinite(overtimeMinutes)){overtimeAmount=(overtimeMinutes/60)*(basicWage/divisor)*factor;overtimeStatus="KNOWN";}
-            else{overtimeAmount=null;overtimeStatus="PENDING";issues.push("Kebijakan lembur APPROVED belum menyediakan divisor, faktor, atau dasar upah yang valid; nominal tidak direka.");}
-          }else{overtimeAmount=null;overtimeStatus="PENDING";issues.push("Ada lembur APPROVED, tetapi kebijakan tarif per jam belum APPROVED/terkonfirmasi dengan parameter lengkap.");}
-        }
-
         const transportAssignmentDetail=transportAssignmentAmbiguous
           ?"Terdapat lebih dari satu penetapan tunjangan transport pada tanggal efektif yang sama; periksa penetapan HRD."
           :selectedTransportAssignment?"Penetapan transport aktif sejak "+selectedTransportAssignment.effective_from+".":"Tidak ada penetapan transport aktif untuk periode ini.";
@@ -929,7 +911,9 @@ export function PayrollManagement() {
         const normalizedDepartment=String(departmentValue||"").trim().toUpperCase().replace(/\\s+/g," ");
         const normalizedPlacement=String(employee.placement||"").trim().toUpperCase().replace(/\\s+/g," ");
         const isHeadOfProduction=normalizedPosition.includes("KEPALA PRODUKSI");
-        const isPlant1HeadOfProduction=normalizedPlacement.includes("PLANT 1")&&isHeadOfProduction&&(normalizedDepartment.includes("MANAJEMEN")||normalizedDepartment.includes("MANAGEMENT"));
+        const isPlant1HeadOfProduction=normalizedPlacement.includes("PLANT 1")
+          && isHeadOfProduction
+          && (normalizedDepartment.includes("MANAJEMEN") || normalizedDepartment.includes("MANAGEMENT"));
         const transportEligibility=resolvePtAppTransportEligibility(employee.placement,comp?.pay_type,isPlant1HeadOfProduction,transportDistance);
         const isDailyPayroll=comp?.pay_type==="DAILY";
         const isMonthlyPayroll=comp?.pay_type==="MONTHLY";
@@ -976,88 +960,7 @@ export function PayrollManagement() {
           transportAmount=null;transportStatus="PENDING";transportDetail="Kategori transport dan penggajian tidak konsisten; perlu pemeriksaan HRD.";
         }
         if(transportStatus==="PENDING")issues.push("Tunjangan transport: "+transportDetail);
-
-
-        const holidayTransportEnabled=transportPolicySettings.transport_holiday_work_paid!==false&&transportPolicySettings.holiday_work_transport_enabled!==false;
-        const holidayOvertimeEligible=holidayTransportEnabled?holidayOvertimeDates.filter(date=>!excludedAllowanceDates.has(date)):[];
-        let holidayOvertimeTransportAmount=0;
-        let holidayOvertimeTransportDetail="Tidak ada lembur hari libur APPROVED yang memenuhi syarat transport.";
-        if(holidayOvertimeEligible.length){
-          if(transportEligibility.status==="NOT_APPLICABLE"){
-            holidayOvertimeTransportDetail="Dikecualikan oleh kebijakan penempatan: "+transportEligibility.reason;
-          }else if(transportEligibility.status==="PENDING"){
-            holidayOvertimeTransportDetail="Penempatan atau kategori penggajian belum cukup untuk menentukan transport lembur hari libur.";
-            issues.push(holidayOvertimeTransportDetail);
-          }else if(transportEligibility.status==="DAILY"&&isDailyPayroll){
-            const distanceRate=resolvePtAppDailyTransportRate(transportDistance);
-            if(distanceRate.status!=="KNOWN"){
-              holidayOvertimeTransportDetail=distanceRate.reason||"Jarak karyawan belum valid untuk tarif transport lembur.";
-              issues.push("Transport lembur hari libur: "+holidayOvertimeTransportDetail);
-            }else{
-              holidayOvertimeTransportAmount=calculateDailyTransport(distanceRate.rate!,holidayOvertimeEligible.length).amount;
-              holidayOvertimeTransportDetail=holidayOvertimeEligible.length+" tanggal lembur hari libur APPROVED × Rp "+distanceRate.rate!.toLocaleString("id-ID")+"/hari berdasarkan jarak "+transportDistance+" km.";
-            }
-          }else if(transportEligibility.status==="MONTHLY"&&isMonthlyPayroll&&transportItem){
-            const employeeTransportBasis=Number(comp?.monthly_prorata_days||0);
-            const configuredBasis=Number(transportPolicySettings.monthly_prorata_days||transportPolicySettings.monthly_prorata_basis_days||transportPolicySettings.monthly_prorata?.replace?.(/\\D/g,"")||0);
-            const basis=isPlant1HeadOfProduction?25:[20,22,25].includes(employeeTransportBasis)?employeeTransportBasis:[20,22,25].includes(configuredBasis)?configuredBasis:NaN;
-            if(!Number.isFinite(Number(transportItem.amount))||Number(transportItem.amount)<0){
-              holidayOvertimeTransportDetail="Nominal transport bulanan tidak valid untuk hitungan tambahan lembur.";
-              issues.push(holidayOvertimeTransportDetail);
-            }else if(![20,22,25].includes(basis)){
-              holidayOvertimeTransportDetail="Basis prorata transport Manajemen tidak ditemukan pada kompensasi atau kebijakan efektif. Tambahan transport hari libur ditahan agar tidak menggunakan basis default yang salah.";
-              issues.push(holidayOvertimeTransportDetail);
-            }else{
-              holidayOvertimeTransportAmount=calculateMonthlyProrata(Number(transportItem.amount),basis,holidayOvertimeEligible.length).amount;
-              holidayOvertimeTransportDetail="Transport bulanan Rp "+Number(transportItem.amount).toLocaleString("id-ID")+" ÷ "+basis+" × "+holidayOvertimeEligible.length+" tanggal lembur hari libur APPROVED.";
-            }
-          }else{
-            holidayOvertimeTransportDetail="Jenis penggajian tidak sesuai dengan kebijakan transport lembur hari libur.";
-            issues.push(holidayOvertimeTransportDetail);
-          }
-        }
-
-
-        const transportAssignmentDetail=transportAssignmentAmbiguous
-          ?"Terdapat lebih dari satu penetapan tunjangan transport pada tanggal efektif yang sama; periksa penetapan HRD."
-          :selectedTransportAssignment?"Penetapan transport aktif sejak "+selectedTransportAssignment.effective_from+".":"Tidak ada penetapan transport aktif untuk periode ini.";
-        const transportDistance=employee.transport_distance_km===null||employee.transport_distance_km===undefined?null:Number(employee.transport_distance_km);
-        const departmentValue=Array.isArray(employee.departments)?employee.departments[0]?.name:employee.departments?.name;
-        const normalizedPosition=String(Array.isArray(employee.positions)?employee.positions[0]?.name||"":employee.positions?.name||"").trim().toUpperCase().replace(/\\s+/g," ");
-        const normalizedDepartment=String(departmentValue||"").trim().toUpperCase().replace(/\\s+/g," ");
-        const normalizedPlacement=String(employee.placement||"").trim().toUpperCase().replace(/\\s+/g," ");
-        const isHeadOfProduction=normalizedPosition.includes("KEPALA PRODUKSI");
-        const isPlant1HeadOfProduction=normalizedPlacement.includes("PLANT 1")
-          && isHeadOfProduction
-          && (normalizedDepartment.includes("MANAJEMEN") || normalizedDepartment.includes("MANAGEMENT"));
-        const transportEligibility=resolvePtAppTransportEligibility(employee.placement,comp?.pay_type,isPlant1HeadOfProduction,transportDistance);
-        const isDailyPayroll=comp?.pay_type==="DAILY";
-        const isMonthlyPayroll=comp?.pay_type==="MONTHLY";
-        let transportAmount:number|null=0;
-        let transportStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE"=transportItem?"PENDING":"NOT_APPLICABLE";
-        let transportDetail=transportAssignmentAmbiguous?transportAssignmentDetail:transportItem?"Penetapan nominal transport tersedia.":transportAssignmentDetail;
-        if(transportAssignmentAmbiguous){
-          transportAmount=null;transportStatus="PENDING";transportDetail=transportAssignmentDetail;
-        }else if(transportEligibility.status==="NOT_APPLICABLE"){
-          transportAmount=0;transportStatus="NOT_APPLICABLE";transportDetail=transportEligibility.reason;
-        }else if(transportEligibility.status==="PENDING"){
-          transportAmount=null;transportStatus="PENDING";transportDetail="Kategori penggajian belum tersedia untuk menentukan transport.";
-        }else if(transportEligibility.status==="DAILY"&&isDailyPayroll){
-          const distanceRate=resolvePtAppDailyTransportRate(transportDistance);
-          if(distanceRate.status!=="KNOWN"){
-            transportAmount=null;transportStatus="PENDING";transportDetail=distanceRate.reason||"Jarak rumah karyawan belum tersedia atau tidak valid.";
-          }else{
-            const eligibleDays=Math.max(0,presentDays-(Array.from(verifiedAccidentDates).filter(date=>verifiedPresentDates.has(date)).length));
-            const dailyTransportRate=distanceRate.rate!;
-            transportAmount=calculateDailyTransport(dailyTransportRate,eligibleDays).amount;
-            transportStatus="KNOWN";
-            transportDetail="Transport harian: "+eligibleDays+" hari masuk terverifikasi × Rp "+dailyTransportRate.toLocaleString("id-ID")+"/hari (jarak "+transportDistance+" km). Tidak menggunakan prorata bulanan.";
-          }
-        }else if(transportEligibility.status==="MONTHLY"&&isMonthlyPayroll&&transportItem){
-          // The Plant 1 Head of Production exception follows the confirmed company rule:
-          // monthly transport uses a 25-day denominator. Other employees keep the existing
-          // policy denominator so this exception does not alter general payroll settings.
-          const transportPolicySettings=effectivePolicySet.bySection.transport?.transport_settings||effectivePolicySet.bySection.transport?.settings||{};
+        const transportPolicySettings=effectivePolicySet.bySection.transport?.transport_settings||effectivePolicySet.bySection.transport?.settings||{};
           const configuredBasis=Number(transportPolicySettings.monthly_prorata_days||transportPolicySettings.monthly_prorata_basis_days||22);
           const basis=isPlant1HeadOfProduction?25:([20,22,25].includes(configuredBasis)?configuredBasis:22);
           const eligibleDays=Math.max(0,presentDays-approvedPaidLeaveDays);
