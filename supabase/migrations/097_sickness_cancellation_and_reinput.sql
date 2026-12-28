@@ -305,6 +305,19 @@ grant execute on function public.decide_sickness_approval(uuid,text,text) to aut
 grant execute on function public.correct_rejected_sickness_record(uuid,date,text,numeric,text,text,text,text) to authenticated;
 
 
+-- Extend the immutable workflow log action constraint for cancellation events.
+-- The table was created by migration 095 with a check constraint that does not yet
+-- include the two new actions.
+alter table public.sickness_workflow_logs
+  drop constraint if exists sickness_workflow_logs_action_check;
+alter table public.sickness_workflow_logs
+  add constraint sickness_workflow_logs_action_check check (action in (
+    'CREATED','UPDATED','DELETED','VERIFIED','RETURNED_TO_HRD',
+    'SUBMITTED_FOR_APPROVAL','APPROVED','REJECTED','RETURNED_FOR_CORRECTION',
+    'RESUBMITTED','PAYMENT_RECORDED','CORRECTION_REQUEST_CANCELLED',
+    'SICKNESS_RECORD_VOIDED'
+  ));
+
 -- Cancellations are append-only workflow actions. Never delete correction proposals
 -- or paid sickness records; preserve the payroll payment state and its history.
 create table if not exists public.sickness_correction_request_cancellations (
