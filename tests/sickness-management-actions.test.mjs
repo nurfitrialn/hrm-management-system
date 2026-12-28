@@ -1,0 +1,39 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const source = readFileSync(new URL("../components/sickness-management.tsx", import.meta.url), "utf8");
+
+test("sickness table provides Edit and Delete actions", () => {
+  assert.ok(source.includes("<Pencil size={14}/>"));
+  assert.ok(source.includes("<Trash2 size={14}/>"));
+  assert.ok(source.includes("startEdit(row)"));
+  assert.ok(source.includes("setDeleteTarget(row)"));
+});
+
+test("edit form preloads existing record and preserves existing document without replacement", () => {
+  assert.ok(source.includes("setEmployeeId(row.employee_id)"));
+  assert.ok(source.includes("setSickDate(row.sick_date)"));
+  assert.ok(source.includes("setDiagnosis(row.diagnosis_note||\"\")"));
+  assert.ok(source.includes("required={!editingRow}"));
+  assert.ok(source.includes("editingRow?.document_path"));
+});
+
+test("editing updates the existing sickness record and leaves approval/payment fields unchanged", () => {
+  assert.ok(source.includes('from("sickness_records").update(payload).eq("id",editingRow.id)'));
+  assert.ok(source.includes("eq(\"is_approved\",false).neq(\"payment_status\",\"PAID\")"));
+  assert.ok(source.includes('action:"UPDATE_SICKNESS_RECORD"'));
+});
+
+test("delete requires confirmation, checks final payroll and writes audit before deleting", () => {
+  assert.ok(source.includes("Konfirmasi Hapus Catatan Sakit"));
+  assert.ok(source.includes('in("status",["APPROVED","PAID","CLOSED"])'));
+  assert.ok(source.includes('action:"DELETE_SICKNESS_RECORD"'));
+  assert.ok(source.includes('from("sickness_records").delete()'));
+  assert.ok(source.indexOf('action:"DELETE_SICKNESS_RECORD"') < source.indexOf('from("sickness_records").delete()'));
+});
+
+test("approved or paid sickness records cannot be edited or deleted", () => {
+  assert.ok(source.includes("editingRow?.is_approved||editingRow?.payment_status===\"PAID\""));
+  assert.ok(source.includes("row.is_approved||row.payment_status===\"PAID\""));
+});
