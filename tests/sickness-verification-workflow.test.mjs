@@ -56,3 +56,15 @@ test("direct edit and deletion are restricted after verification/submission/fina
   assert.ok(ui.includes('row.approval_status==="PENDING_APPROVAL"'));
   assert.ok(migration.includes("trg_guard_sickness_workflow_mutation"));
 });
+
+
+test("approved/paid correction requests keep the source record unchanged and preserve an immutable proposal", () => {
+  const correctionMigration = readFileSync(new URL("../supabase/migrations/096_sickness_approved_paid_correction_requests.sql", import.meta.url), "utf8");
+  assert.ok(correctionMigration.includes("sickness_correction_requests"));
+  assert.ok(correctionMigration.includes("before_data"));
+  assert.ok(correctionMigration.includes("proposed_data"));
+  assert.ok(correctionMigration.includes("requires_payroll_adjustment"));
+  assert.ok(correctionMigration.includes("request_sickness_record_correction"));
+  assert.ok(correctionMigration.includes("record_unchanged',true"));
+  assert.ok(correctionMigration.includes("prevent_sickness_correction_request_mutation"));
+});

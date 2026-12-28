@@ -37,3 +37,11 @@ test("approved or paid sickness records cannot be edited or deleted", () => {
   assert.ok(source.includes('editingRow&&(editingRow.is_approved||editingRow.payment_status==="PAID"||editingRow.verification_status==="VERIFIED"||editingRow.approval_status==="PENDING_APPROVAL"||editingRow.approval_status==="APPROVED")'));
   assert.ok(source.includes('row.is_approved||row.payment_status==="PAID"||row.verification_status==="VERIFIED"||row.approval_status==="PENDING_APPROVAL"||row.approval_status==="APPROVED"'));
 });
+
+
+test("approved and paid sickness rows offer a correction-request action", () => {
+  assert.ok(source.includes("Ajukan Koreksi"));
+  assert.ok(source.includes('db.rpc("request_sickness_record_correction"'));
+  assert.ok(source.includes("Alasan koreksi"));
+  assert.ok(source.includes("setCorrectionTarget(row)"));
+});
