@@ -67,6 +67,17 @@ create policy sickness_workflow_logs_read_hr on public.sickness_workflow_logs
 revoke insert,update,delete on public.sickness_workflow_logs from authenticated;
 grant select on public.sickness_workflow_logs to authenticated;
 
+create or replace function public.prevent_sickness_workflow_log_mutation()
+returns trigger language plpgsql as $
+begin
+  raise exception 'Riwayat verifikasi dan persetujuan sakit bersifat permanen.';
+end;
+$;
+drop trigger if exists trg_sickness_workflow_logs_immutable on public.sickness_workflow_logs;
+create trigger trg_sickness_workflow_logs_immutable
+before update or delete on public.sickness_workflow_logs
+for each row execute function public.prevent_sickness_workflow_log_mutation();
+
 create or replace function public.log_sickness_workflow(
   p_record_id uuid,p_action text,p_note text default null,
   p_before jsonb default null,p_after jsonb default null
