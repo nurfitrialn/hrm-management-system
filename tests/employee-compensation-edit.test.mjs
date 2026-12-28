@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 const source = readFileSync(new URL("../components/payroll-management.tsx", import.meta.url), "utf8");
 
 test("compensation table exposes edit action for existing compensation", () => {
-  assert.match(source, /Pencil[\\s\\S]*?Edit/);
+  assert.match(source, /Pencil/);
+  assert.match(source, /Edit<\\/button>/);
   assert.match(source, /setCompEditTarget\(displayComp\)/);
 });
 
