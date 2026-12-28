@@ -917,6 +917,41 @@ export function PayrollManagement() {
           }else{overtimeAmount=null;overtimeStatus="PENDING";issues.push("Ada lembur APPROVED, tetapi kebijakan tarif per jam belum APPROVED/terkonfirmasi dengan parameter lengkap.");}
         }
         const transportItem=items.find(x=>x.code==="TUNJ_TRANSPORT"&&x.type==="EARNING"&&x.method==="FIXED");
+        const transportPolicySettings=effectivePolicySet.bySection.transport?.transport_settings||effectivePolicySet.bySection.transport?.settings||{};
+        const holidayTransportEnabled=transportPolicySettings.transport_holiday_work_paid!==false&&transportPolicySettings.holiday_work_transport_enabled!==false;
+        const holidayOvertimeEligible=holidayTransportEnabled?holidayOvertimeDates.filter(date=>!excludedAllowanceDates.has(date)):[];
+        let holidayOvertimeTransportAmount=0;
+        let holidayOvertimeTransportDetail="Tidak ada lembur hari libur APPROVED yang memenuhi syarat transport.";
+        if(holidayOvertimeEligible.length){
+          if(transportEligibility.status==="NOT_APPLICABLE"){
+            holidayOvertimeTransportDetail="Dikecualikan oleh kebijakan penempatan: "+transportEligibility.reason;
+          }else if(transportEligibility.status==="PENDING"){
+            holidayOvertimeTransportDetail="Penempatan atau kategori penggajian belum cukup untuk menentukan transport lembur hari libur.";
+            issues.push(holidayOvertimeTransportDetail);
+          }else if(transportEligibility.status==="DAILY"&&isDailyPayroll){
+            const distanceRate=resolvePtAppDailyTransportRate(transportDistance);
+            if(distanceRate.status!=="KNOWN"){
+              holidayOvertimeTransportDetail=distanceRate.reason||"Jarak karyawan belum valid untuk tarif transport lembur.";
+              issues.push("Transport lembur hari libur: "+holidayOvertimeTransportDetail);
+            }else{
+              holidayOvertimeTransportAmount=calculateDailyTransport(distanceRate.rate!,holidayOvertimeEligible.length).amount;
+              holidayOvertimeTransportDetail=holidayOvertimeEligible.length+" tanggal lembur hari libur APPROVED × Rp "+distanceRate.rate!.toLocaleString("id-ID")+"/hari berdasarkan jarak "+transportDistance+" km.";
+            }
+          }else if(transportEligibility.status==="MONTHLY"&&isMonthlyPayroll&&transportItem){
+            const configuredBasis=Number(transportPolicySettings.monthly_prorata_days||transportPolicySettings.monthly_prorata_basis_days||transportPolicySettings.monthly_prorata?.replace?.(/\\D/g,"")||22);
+            const basis=isPlant1HeadOfProduction?25:([20,22,25].includes(configuredBasis)?configuredBasis:22);
+            if(!Number.isFinite(Number(transportItem.amount))||Number(transportItem.amount)<0){
+              holidayOvertimeTransportDetail="Nominal transport bulanan tidak valid untuk hitungan tambahan lembur.";
+              issues.push(holidayOvertimeTransportDetail);
+            }else{
+              holidayOvertimeTransportAmount=calculateMonthlyProrata(Number(transportItem.amount),basis,holidayOvertimeEligible.length).amount;
+              holidayOvertimeTransportDetail="Transport bulanan Rp "+Number(transportItem.amount).toLocaleString("id-ID")+" ÷ "+basis+" × "+holidayOvertimeEligible.length+" tanggal lembur hari libur APPROVED.";
+            }
+          }else{
+            holidayOvertimeTransportDetail="Jenis penggajian tidak sesuai dengan kebijakan transport lembur hari libur.";
+            issues.push(holidayOvertimeTransportDetail);
+          }
+        }
         const transportAssignmentDetail=transportAssignmentAmbiguous
           ?"Terdapat lebih dari satu penetapan tunjangan transport pada tanggal efektif yang sama; periksa penetapan HRD."
           :selectedTransportAssignment?"Penetapan transport aktif sejak "+selectedTransportAssignment.effective_from+".":"Tidak ada penetapan transport aktif untuk periode ini.";
