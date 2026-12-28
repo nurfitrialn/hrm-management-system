@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { CalendarDays, RefreshCw, CheckCircle2, XCircle, Clock3, AlertCircle, Eye, Plus, Upload, FileText, Trash2 } from "lucide-react";
 
 type LeaveStatus = "SUBMITTED" | "APPROVED" | "REJECTED" | "CANCELLED";
-type Employee = { id: string; npk: string; full_name: string; employment_status: string };
+type Employee = { id: string; npk: string; full_name: string; employment_status: string; join_date: string; department_id?: string | null; department?: {name:string} | null };
 type LeaveType = { id: string; code: string; name: string; requires_document: boolean; is_paid: boolean };
 type LeaveRequest = {
   id: string; employee_id: string; leave_type_id: string; start_date: string; end_date: string;
@@ -73,7 +73,7 @@ export function LeaveManagement() {
       if (!profile?.is_active || !["SUPER_ADMIN", "HRD"].includes(profile.role)) throw new Error("Akses modul Cuti & Izin hanya untuk Super Admin dan HRD.");
       const [req, emps, leaveTypes, balanceData, deptData] = await Promise.all([
         db.from("leave_requests").select("id,employee_id,leave_type_id,start_date,end_date,requested_days,reason,document_path,status,is_paid,created_at,approved_at,employee:employees(npk,full_name),leave_type:leave_types(code,name,requires_document)").order("created_at", { ascending: false }).limit(500),
-        db.from("employees").select("id,npk,full_name,employment_status,placement").eq("employment_status", "ACTIVE").order("full_name"),
+        db.from("employees").select("id,npk,full_name,employment_status,placement,join_date,department_id,department:departments(name)").eq("employment_status", "ACTIVE").order("full_name"),
         db.from("leave_types").select("id,code,name,requires_document,is_paid").eq("is_active", true).order("name"),
         db.from("leave_balances").select("id,employee_id,leave_type_id,entitlement_year,entitled_days,used_days").order("entitlement_year", {ascending:false}),
         db.from("departments").select("id,name").eq("is_active",true).order("name")
@@ -118,7 +118,7 @@ export function LeaveManagement() {
     const used = Number(balance?.used_days ?? usedFromRequests);
     const remaining = entitled - used;
     const q = balanceSearch.trim().toLowerCase();
-    return {employee, entitled, used, pendingDays, remaining, balance, matched:(!q || (employee.npk+" "+employee.full_name).toLowerCase().includes(q))};
+    return {employee, entitled, used, pendingDays, remaining, balance, isEligible, matched:(!q || (employee.npk+" "+employee.full_name).toLowerCase().includes(q))};
   }).filter(x=>x.matched);
   const totalEntitled = balanceRows.reduce((n,x)=>n+x.entitled,0);
   const totalUsed = balanceRows.reduce((n,x)=>n+x.used,0);
@@ -296,7 +296,7 @@ export function LeaveManagement() {
       </section>
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Jatah Cuti Tahunan Karyawan</h2><p className="mt-1 text-xs text-slate-500">Hak cuti menampilkan data dari leave_balances. Karyawan tanpa saldo tercatat ditampilkan sebagai Belum Diatur.</p></div>
-        <div className="overflow-x-auto"><table className="w-full min-w-[1050px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">NPK / Nama</th><th className="px-4 py-3">Hak</th><th className="px-4 py-3">Terpakai</th><th className="px-4 py-3">Menunggu</th><th className="px-4 py-3">Sisa</th><th className="px-4 py-3">Status</th></tr></thead><tbody className="divide-y divide-slate-100">{balanceRows.map(({employee,entitled,used,pendingDays,remaining,balance})=><tr key={employee.id}><td className="px-4 py-3"><p className="font-medium text-slate-800">{employee.full_name}</p><p className="text-xs text-slate-400">{employee.npk}</p></td><td className="px-4 py-3">{entitled.toFixed(2)} hari</td><td className="px-4 py-3">{used.toFixed(2)} hari</td><td className="px-4 py-3">{pendingDays.toFixed(2)} hari</td><td className="px-4 py-3 font-semibold">{remaining.toFixed(2)} hari</td><td className="px-4 py-3"><span className={"rounded-full px-2 py-1 text-xs "+(!balance?"bg-slate-100 text-slate-600":remaining<=0?"bg-rose-50 text-rose-700":"bg-emerald-50 text-emerald-700")}>{!balance?"Belum Diatur":remaining<=0?"Habis":"Aktif"}</span></td></tr>)}</tbody></table></div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[1050px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">NPK / Nama</th><th className="px-4 py-3">Departemen</th><th className="px-4 py-3">Tanggal Masuk</th><th className="px-4 py-3">Hak</th><th className="px-4 py-3">Terpakai</th><th className="px-4 py-3">Menunggu</th><th className="px-4 py-3">Sisa</th><th className="px-4 py-3">Status</th></tr></thead><tbody className="divide-y divide-slate-100">{balanceRows.map(({employee,entitled,used,pendingDays,remaining,balance,isEligible})=><tr key={employee.id}><td className="px-4 py-3"><p className="font-medium text-slate-800">{employee.full_name}</p><p className="text-xs text-slate-400">{employee.npk}</p></td><td className="px-4 py-3">{employee.department?.name || "—"}</td><td className="px-4 py-3">{dateLabel(employee.join_date)}</td><td className="px-4 py-3">{isEligible?entitled.toFixed(2)+" hari":"Belum berhak"}</td><td className="px-4 py-3">{used.toFixed(2)} hari</td><td className="px-4 py-3">{pendingDays.toFixed(2)} hari</td><td className="px-4 py-3 font-semibold">{(isEligible?remaining:0).toFixed(2)} hari</td><td className="px-4 py-3"><span className={"rounded-full px-2 py-1 text-xs "+(!balance?"bg-slate-100 text-slate-600":remaining<=0?"bg-rose-50 text-rose-700":"bg-emerald-50 text-emerald-700")}>{!isEligible?"Belum Berhak":!balance?"Belum Diatur":remaining<=0?"Habis":"Aktif"}</span></td></tr>)}</tbody></table></div>
       </section>
     </>}
     {activeTab==="history" && <section className="rounded-2xl border border-slate-200 bg-white p-5"><h2 className="font-semibold text-slate-900">Riwayat Cuti</h2><p className="mt-1 text-sm text-slate-500">Riwayat permohonan cuti dan izin berdasarkan status serta tanggal.</p><div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">Pengajuan</th><th className="p-3">Karyawan</th><th className="p-3">Jenis</th><th className="p-3">Periode</th><th className="p-3">Durasi</th><th className="p-3">Status</th></tr></thead><tbody className="divide-y divide-slate-100">{rows.map(r=><tr key={r.id}><td className="p-3">{dateLabel(r.created_at.slice(0,10))}</td><td className="p-3">{r.employee?.npk} · {r.employee?.full_name}</td><td className="p-3">{r.leave_type?.name}</td><td className="p-3">{dateLabel(r.start_date)} – {dateLabel(r.end_date)}</td><td className="p-3">{r.requested_days} hari</td><td className="p-3">{labels[r.status]}</td></tr>)}</tbody></table></div></section>}
