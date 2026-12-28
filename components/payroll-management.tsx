@@ -960,25 +960,7 @@ export function PayrollManagement() {
           transportAmount=null;transportStatus="PENDING";transportDetail="Kategori transport dan penggajian tidak konsisten; perlu pemeriksaan HRD.";
         }
         if(transportStatus==="PENDING")issues.push("Tunjangan transport: "+transportDetail);
-        const transportPolicySettings=effectivePolicySet.bySection.transport?.transport_settings||effectivePolicySet.bySection.transport?.settings||{};
-          const configuredBasis=Number(transportPolicySettings.monthly_prorata_days||transportPolicySettings.monthly_prorata_basis_days||22);
-          const basis=isPlant1HeadOfProduction?25:([20,22,25].includes(configuredBasis)?configuredBasis:22);
-          const eligibleDays=Math.max(0,presentDays-approvedPaidLeaveDays);
-          if(!Number.isFinite(Number(transportItem.amount))||Number(transportItem.amount)<0){
-            transportAmount=null;transportStatus="PENDING";transportDetail="Nominal transport bulanan tidak valid.";
-          }else{
-            transportAmount=calculateMonthlyProrata(Number(transportItem.amount),basis,eligibleDays).amount;
-            transportStatus="KNOWN";
-            transportDetail="Transport bulanan: Rp "+Number(transportItem.amount).toLocaleString("id-ID")+" ÷ "+basis+" × "+eligibleDays+" hari eligible terverifikasi.";
-          }
-        }else if(transportEligibility.status==="MONTHLY"&&isMonthlyPayroll&&!transportItem){
-          transportAmount=null;transportStatus="PENDING";transportDetail=transportAssignmentDetail;
-        }else if(transportEligibility.status==="DAILY"&&!isDailyPayroll){
-          transportAmount=0;transportStatus="NOT_APPLICABLE";transportDetail="Transport harian tidak berlaku untuk kategori penggajian bulanan.";
-        }else{
-          transportAmount=null;transportStatus="PENDING";transportDetail="Kategori transport dan penggajian tidak konsisten; perlu pemeriksaan HRD.";
-        }
-        if(transportStatus==="PENDING")issues.push("Tunjangan transport: "+transportDetail);
+
         const bpjsSettings=bpjsVersion?.bpjs_settings||{};
         const bpjsAssignmentsForEmployee=assigned.filter(x=>{
           const component=components.find(c=>c.id===x.salary_component_id);
@@ -1041,6 +1023,25 @@ export function PayrollManagement() {
         const unresolvedPercentageItems=items.filter(x=>x.method==="PERCENTAGE"&&!x.code.startsWith("BPJS_"));
         const fixedNonBpjsDeductions=fixedDeductions-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0);
         const unresolvedPercentage=unresolvedPercentageItems.length>0||bpjsStatus==="PENDING";
+        const transportPolicySettings=effectivePolicySet.bySection.transport?.transport_settings||effectivePolicySet.bySection.transport?.settings||{};
+          const configuredBasis=Number(transportPolicySettings.monthly_prorata_days||transportPolicySettings.monthly_prorata_basis_days||22);
+          const basis=isPlant1HeadOfProduction?25:([20,22,25].includes(configuredBasis)?configuredBasis:22);
+          const eligibleDays=Math.max(0,presentDays-approvedPaidLeaveDays);
+          if(!Number.isFinite(Number(transportItem.amount))||Number(transportItem.amount)<0){
+            transportAmount=null;transportStatus="PENDING";transportDetail="Nominal transport bulanan tidak valid.";
+          }else{
+            transportAmount=calculateMonthlyProrata(Number(transportItem.amount),basis,eligibleDays).amount;
+            transportStatus="KNOWN";
+            transportDetail="Transport bulanan: Rp "+Number(transportItem.amount).toLocaleString("id-ID")+" ÷ "+basis+" × "+eligibleDays+" hari eligible terverifikasi.";
+          }
+        }else if(transportEligibility.status==="MONTHLY"&&isMonthlyPayroll&&!transportItem){
+          transportAmount=null;transportStatus="PENDING";transportDetail=transportAssignmentDetail;
+        }else if(transportEligibility.status==="DAILY"&&!isDailyPayroll){
+          transportAmount=0;transportStatus="NOT_APPLICABLE";transportDetail="Transport harian tidak berlaku untuk kategori penggajian bulanan.";
+        }else{
+          transportAmount=null;transportStatus="PENDING";transportDetail="Kategori transport dan penggajian tidak konsisten; perlu pemeriksaan HRD.";
+        }
+        if(transportStatus==="PENDING")issues.push("Tunjangan transport: "+transportDetail);
         const transportInGross=transportStatus==="KNOWN"?Number(transportAmount||0):0;
         const totalTransportInGross=transportInGross+holidayOvertimeTransportAmount;
         const grossKnown=basePay===null&&monthlyPay===null?null:(basePay??monthlyPay??0)+fixedEarnings+roleAllowance+totalTransportInGross+(overtimeStatus==="KNOWN"?Number(overtimeAmount||0):0);
