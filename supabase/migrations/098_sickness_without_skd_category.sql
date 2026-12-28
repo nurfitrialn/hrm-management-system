@@ -11,7 +11,7 @@ create or replace function public.enforce_sickness_unpaid_category()
 returns trigger
 language plpgsql
 set search_path = public
-as $
+as $$
 begin
   if new.sick_category = 'SICK_UNPAID' then
     if new.payment_status = 'PAID' then
@@ -23,7 +23,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 
 drop trigger if exists trg_enforce_sickness_unpaid_category on public.sickness_records;
 create trigger trg_enforce_sickness_unpaid_category
