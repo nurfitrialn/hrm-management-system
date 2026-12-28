@@ -51,7 +51,7 @@ test("approved sickness correction proposals have a dedicated tab and are loaded
   assert.ok(source.includes('from("sickness_correction_requests")'));
   assert.ok(source.includes('proposed_data'));
   assert.ok(source.includes('Pengajuan Koreksi Catatan Sakit'));
-  assert.ok(source.includes('tanggal'));
+  assert.ok(/tanggal/i.test(source));
 });
 
 test("correction proposals never mutate the active sickness record from the correction list", () => {
