@@ -193,8 +193,9 @@ export function LeaveManagement() {
         const alreadyUsed = Number(balance.used_days || 0);
         const entitlement = Number(balance.entitled_days || 0);
         if (alreadyUsed + Number(row.requested_days) > entitlement) throw new Error("Saldo cuti tidak mencukupi. Sisa tersedia " + Math.max(0, entitlement - alreadyUsed) + " hari.");
-        const { error: balanceUpdateError } = await db.from("leave_balances").update({ used_days: alreadyUsed + Number(row.requested_days) }).eq("id", balance.id).eq("used_days", alreadyUsed);
+        const { data: balanceUpdated, error: balanceUpdateError } = await db.from("leave_balances").update({ used_days: alreadyUsed + Number(row.requested_days) }).eq("id", balance.id).eq("used_days", alreadyUsed).select("id").maybeSingle();
         if (balanceUpdateError) throw balanceUpdateError;
+        if (!balanceUpdated) throw new Error("Saldo cuti berubah bersamaan dengan proses lain. Muat ulang sebelum menyetujui.");
         const { data: updatedRequest, error: requestError } = await db.from("leave_requests").update({ status: next, approved_by: user.id, approved_at: new Date().toISOString(), reason })
           .eq("id", row.id).eq("status", "SUBMITTED").select("id").maybeSingle();
         if (requestError || !updatedRequest) {
