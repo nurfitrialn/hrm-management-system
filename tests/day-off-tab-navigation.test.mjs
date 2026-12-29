@@ -19,7 +19,7 @@ test("Shift & Jadwal renders the existing day-off management component as a tab"
   assert.match(schedule, /activeScheduleTab===\"dayoff\"/);
   assert.match(schedule, /<DayOffManagement\/>/);
   assert.match(schedule, /3\. Jadwal OFF/);
-  assert.match(schedule, /tab\",\"day-off\"/);
+  assert.match(schedule, /searchParams\.set\("tab",tab==="dayoff"\?"day-off":tab\)/);
   assert.match(schedule, /requested===\"day-off\"/);
 });
 
