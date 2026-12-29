@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { DayOffRouteRedirect } from "@/components/day-off-route-redirect";
 import { hrmModules } from "@/lib/hrm/navigation";
 import { ModulePageClient } from "@/components/module-page-client";
 import { EmployeeMaster } from "@/components/employee-master";
@@ -23,13 +24,14 @@ import ContractDocumentSettingsPage from "@/app/settings/contracts/page";
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return hrmModules.map((item) => ({ module: item.href.slice(1).split("/") }));
+  return [...hrmModules.map((item) => ({ module: item.href.slice(1).split("/") })), { module: ["day-off"] }];
 }
 
 export default async function ModulePage({ params }: { params: Promise<{ module: string[] }> }) {
   const { module } = await params;
   const path = "/" + module.join("/");
   const entry = hrmModules.find((item) => item.href === path);
+  if (path === "/day-off") return <DayOffRouteRedirect/>;
   if (!entry) notFound();
   if (path === "/settings/contracts") {
     return <ContractDocumentSettingsPage/>;
