@@ -14,7 +14,9 @@ security definer
 set search_path = public
 as $$
 declare
-  v_result jsonb;
+  v_total_schedules integer;
+  v_total_employees integer;
+  v_groups jsonb;
 begin
   if not public.is_hr_admin() then
     raise exception 'Akses ditolak: hanya HRD/Super Admin yang dapat memeriksa recovery jadwal.';
@@ -26,51 +28,48 @@ begin
     raise exception 'Preview recovery dibatasi maksimal 367 hari per proses.';
   end if;
 
-  select jsonb_build_object(
-    'start_date', p_start_date,
-    'end_date', p_end_date,
-    'department_id', p_department_id,
-    'location_label', p_location_label,
-    'total_schedules', count(ws.id),
-    'total_employees', count(distinct ws.employee_id),
-    'groups', coalesce(jsonb_agg(
-      jsonb_build_object(
-        'department_id', g.department_id,
-        'department_name', g.department_name,
-        'location_label', g.location_label,
-        'schedule_count', g.schedule_count,
-        'employee_count', g.employee_count
-      ) order by g.department_name, g.location_label
-    ) filter (where g.department_id is not null or g.location_label is not null), '[]'::jsonb)
-  )
-  into v_result
+  select count(ws.id)::integer, count(distinct ws.employee_id)::integer
+    into v_total_schedules, v_total_employees
   from public.work_schedules ws
   join public.employees e on e.id = ws.employee_id
-  left join public.departments d on d.id = e.department_id
-  left join (
-    select e2.department_id,
-      coalesce(d2.name, 'Tanpa Departemen') as department_name,
-      coalesce(nullif(trim(e2.placement), ''), 'Lokasi Tidak Diisi') as location_label,
-      count(ws2.id) as schedule_count,
-      count(distinct ws2.employee_id) as employee_count
-    from public.work_schedules ws2
-    join public.employees e2 on e2.id = ws2.employee_id
-    left join public.departments d2 on d2.id = e2.department_id
-    where ws2.batch_id is null
-      and ws2.work_date between p_start_date and p_end_date
-      and (p_department_id is null or e2.department_id = p_department_id)
-      and (p_location_label is null or lower(trim(coalesce(e2.placement,''))) = lower(trim(p_location_label)))
-    group by e2.department_id, d2.name, coalesce(nullif(trim(e2.placement), ''), 'Lokasi Tidak Diisi')
-  ) g on true
   where ws.batch_id is null
     and ws.work_date between p_start_date and p_end_date
     and (p_department_id is null or e.department_id = p_department_id)
     and (p_location_label is null or lower(trim(coalesce(e.placement,''))) = lower(trim(p_location_label)));
 
-  return coalesce(v_result, jsonb_build_object(
+  select coalesce(jsonb_agg(
+    jsonb_build_object(
+      'department_id',g.department_id,
+      'department_name',g.department_name,
+      'location_label',g.location_label,
+      'schedule_count',g.schedule_count,
+      'employee_count',g.employee_count
+    ) order by g.department_name,g.location_label
+  ),'[]'::jsonb)
+  into v_groups
+  from (
+    select e.department_id,
+      coalesce(d.name,'Tanpa Departemen') as department_name,
+      coalesce(nullif(trim(e.placement),''),'Lokasi Tidak Diisi') as location_label,
+      count(ws.id)::integer as schedule_count,
+      count(distinct ws.employee_id)::integer as employee_count
+    from public.work_schedules ws
+    join public.employees e on e.id=ws.employee_id
+    left join public.departments d on d.id=e.department_id
+    where ws.batch_id is null
+      and ws.work_date between p_start_date and p_end_date
+      and (p_department_id is null or e.department_id=p_department_id)
+      and (p_location_label is null or lower(trim(coalesce(e.placement,'')))=lower(trim(p_location_label)))
+    group by e.department_id,d.name,coalesce(nullif(trim(e.placement),''),'Lokasi Tidak Diisi')
+  ) g;
+
+  return jsonb_build_object(
     'start_date',p_start_date,'end_date',p_end_date,
-    'total_schedules',0,'total_employees',0,'groups','[]'::jsonb
-  ));
+    'department_id',p_department_id,'location_label',p_location_label,
+    'total_schedules',coalesce(v_total_schedules,0),
+    'total_employees',coalesce(v_total_employees,0),
+    'groups',coalesce(v_groups,'[]'::jsonb)
+  );
 end;
 $$;
 
