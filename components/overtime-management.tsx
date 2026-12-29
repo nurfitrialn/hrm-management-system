@@ -147,29 +147,47 @@ export function OvertimeManagement() {
         employeeLogs.push(raw);logsByEmployee.set(employeeId,employeeLogs);
       }
       const maximumCandidateMinutes=24*60;
+      const millisecondsPerDay=24*60*60*1000;
+      const jakartaStartOfDay=(date:string)=>{
+        const [year,month,day]=date.split("-").map(Number);
+        return Date.UTC(year,month-1,day,0,0,0)-7*60*60*1000;
+      };
+      const direction=(r:any)=>String(r.raw_payload?.direction||r.raw_payload?.status||"").trim().toUpperCase();
+      const isIn=(r:any)=>["IN","C/MASUK","MASUK"].includes(direction(r))||/masuk/i.test(direction(r));
+      const isOut=(r:any)=>["OUT","C/KELUAR","KELUAR"].includes(direction(r))||/keluar/i.test(direction(r));
+      const usedOutLogIds=new Set<string>();
+      const scheduleScanGroups=new Map<string,{schedule:any;scans:any[]}>();
       for(const [employeeId,employeeLogs] of logsByEmployee.entries()){
         const ordered=[...employeeLogs].sort((a,b)=>new Date(a.scan_at).getTime()-new Date(b.scan_at).getTime());
-        for(const raw of ordered){
-          const scanDate=jakartaDateKey(raw.scan_at);
-          const sameDaySchedule=schedulesByEmployeeDate.get(employeeId+"|"+scanDate);
-          const priorDaySchedule=schedulesByEmployeeDate.get(employeeId+"|"+addDays(scanDate,-1));
-          // A next-calendar-day scan may belong to the previous DAY_OFF/HOLIDAY work date.
-          // This association is intentionally independent of the shift's is_overnight flag.
-          const priorCandidate=(priorDaySchedule?._overtimeCandidateEndAt||null);
-          let schedule=sameDaySchedule||priorDaySchedule;
-          if(!schedule)continue;
-          if(schedule===priorDaySchedule&&sameDaySchedule){
-            // The employee has a new DAY_OFF/HOLIDAY schedule today. Do not attach a scan to yesterday.
-            schedule=sameDaySchedule;
+        for(const schedule of schedulesByEmployeeDate.values()){
+          if(schedule.employee_id!==employeeId)continue;
+          const workStart=jakartaStartOfDay(schedule.work_date);
+          const workEnd=workStart+millisecondsPerDay;
+          // Include the full calendar work date plus the next calendar date for overnight return scans.
+          // The candidate is anchored by its first valid IN scan on the scheduled DAY_OFF/HOLIDAY date.
+          const windowEnd=workEnd+millisecondsPerDay;
+          const dayLogs=ordered.filter(raw=>{
+            const instant=new Date(raw.scan_at).getTime();
+            return Number.isFinite(instant)&&instant>=workStart&&instant<windowEnd;
+          });
+          const firstIn=dayLogs.find(raw=>isIn(raw)&&!usedOutLogIds.has(String(raw.id)));
+          if(!firstIn)continue;
+          const firstInTime=new Date(firstIn.scan_at).getTime();
+          const matchingOut=[...dayLogs].reverse().find(raw=>{
+            const id=String(raw.id);
+            const time=new Date(raw.scan_at).getTime();
+            return isOut(raw)&&!usedOutLogIds.has(id)&&time>firstInTime&&time-firstInTime<=maximumCandidateMinutes*60000;
+          });
+          const scheduleGroup=scheduleScanGroups.get(schedule.id)||{schedule,scans:[]};
+          scheduleGroup.scans.push(firstIn);
+          if(matchingOut){
+            scheduleGroup.scans.push(matchingOut);
+            usedOutLogIds.add(String(matchingOut.id));
           }
-          const timestamp=new Date(raw.scan_at).getTime();
-          const windowStart=Date.parse(schedule.work_date+"T00:00:00+07:00");
-          const windowEnd=windowStart+maximumCandidateMinutes*60000;
-          if(!Number.isFinite(timestamp)||timestamp<windowStart||timestamp>windowEnd)continue;
-          const group=scansBySchedule.get(schedule.id)||{schedule,scans:[]};
-          group.scans.push(raw);scansBySchedule.set(schedule.id,group);
+          scheduleScanGroups.set(schedule.id,scheduleGroup);
         }
       }
+      const scansBySchedule=scheduleScanGroups;
       const holidayRows:HolidayCandidate[]=[];
       for(const {schedule,scans} of scansBySchedule.values()){
         const emp=employeeById.get(schedule.employee_id) as any;if(!emp)continue;
