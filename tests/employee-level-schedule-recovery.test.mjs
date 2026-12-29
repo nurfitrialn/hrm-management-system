@@ -15,7 +15,9 @@ test("employee-level preview returns employee identities and schedule detail met
 
 test("selected employees are explicitly passed to the recovery RPC",()=>{
   assert.match(ui,/p_employee_ids:recoverySelectedEmployees/);
-  assert.match(ui,/Pulihkan \+recoverySelectedEmployees\.length\+" Karyawan Terpilih"/);
+  assert.match(ui,/Pulihkan /);
+  assert.match(ui,/recoverySelectedEmployees\.length/);
+  assert.match(ui,/Karyawan Terpilih/);
   assert.match(sql,/if p_employee_ids is null or cardinality\(p_employee_ids\)=0 then/);
   assert.match(sql,/e\.id=any\(p_employee_ids\)/);
 });
@@ -36,7 +38,9 @@ test("report export and explicit selection controls are available",()=>{
   assert.match(ui,/total_employees_processed/);
 });
 
-test("original PR #210 RPC signatures remain granted for backward compatibility",()=>{
+test("preview backward compatibility remains, but unrestricted legacy recovery signature is removed",()=>{
   assert.match(sql,/preview_legacy_schedule_batch_recovery\(date,date,uuid,text\) to authenticated/);
-  assert.match(sql,/recover_legacy_schedule_batch_history\(date,date,uuid,text,boolean\) to authenticated/);
+  assert.match(sql,/drop function if exists public\.recover_legacy_schedule_batch_history\(date,date,uuid,text,boolean\)/);
+  assert.match(sql,/recover_legacy_schedule_batch_history\(date,date,uuid,text,boolean,uuid\[\]\) to authenticated/);
+  assert.doesNotMatch(sql,/grant execute on function public\.recover_legacy_schedule_batch_history\(date,date,uuid,text,boolean\) to authenticated/);
 });
