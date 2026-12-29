@@ -217,10 +217,11 @@ end;
 $$;
 
 revoke all on function public.preview_legacy_schedule_batch_recovery(date,date,uuid,text) from public;
-revoke all on function public.recover_legacy_schedule_batch_history(date,date,uuid,text,boolean) from public;
+-- Remove the PR #210 unrestricted recovery signature. From this migration onward,
+-- every recovery must supply a non-empty explicit employee_id list.
+drop function if exists public.recover_legacy_schedule_batch_history(date,date,uuid,text,boolean);
 revoke all on function public.preview_legacy_schedule_batch_recovery(date,date,uuid,text,uuid[]) from public;
 revoke all on function public.recover_legacy_schedule_batch_history(date,date,uuid,text,boolean,uuid[]) from public;
 grant execute on function public.preview_legacy_schedule_batch_recovery(date,date,uuid,text) to authenticated;
 grant execute on function public.preview_legacy_schedule_batch_recovery(date,date,uuid,text,uuid[]) to authenticated;
-grant execute on function public.recover_legacy_schedule_batch_history(date,date,uuid,text,boolean) to authenticated;
 grant execute on function public.recover_legacy_schedule_batch_history(date,date,uuid,text,boolean,uuid[]) to authenticated;
