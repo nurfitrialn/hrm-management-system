@@ -18,6 +18,36 @@ type AttendanceCandidate = {id:string;employee_id:string;attendance_date:string;
 type HolidayCandidate = {id:string;employee_id:string;work_date:string;start_at:string;end_at:string;source_work_schedule_id:string;source_fingerprint_in_log_id:string|null;source_fingerprint_out_log_id:string|null;needs_review:boolean;detected_minutes:number;schedule_status:string;placement:string|null;employee?:{npk:string;full_name:string;departments?:OrgRelation;positions?:OrgRelation}|null};
 function scheduledEndForCandidate(row:AttendanceCandidate){const saturday=new Date(row.attendance_date+"T00:00:00").getDay()===6;const code=row.shift?.shift_code;if(saturday&&["S1","NS6"].includes(code||""))return {time:"13:00",overnight:false};if(saturday&&code==="S2")return {time:"21:00",overnight:false};return {time:String(row.shift?.end_time||"").slice(0,5),overnight:Boolean(row.shift?.is_overnight)};}
 function saturdayBreakDeduction(row:AttendanceCandidate){const saturday=new Date(row.attendance_date+"T00:00:00").getDay()===6;return saturday&&["NS6","S1","S2"].includes(row.shift?.shift_code||"")?50:0;}
+type HolidayFingerprintLog = {id:string;scan_at:string;raw_payload?:Record<string,unknown>|null};
+type HolidayFingerprintPair = {schedule:any;firstIn:HolidayFingerprintLog|null;lastOut:HolidayFingerprintLog|null;needsReview:boolean;detectedMinutes:number};
+function buildHolidayFingerprintPairs(
+  schedules:Array<any>,
+  logsByEmployee:Map<string,HolidayFingerprintLog[]>,
+  maximumMinutes=24*60
+):HolidayFingerprintPair[]{
+  const results:HolidayFingerprintPair[]=[];
+  const instant=(value:string)=>new Date(value).getTime();
+  const direction=(row:HolidayFingerprintLog)=>String(row.raw_payload?.direction||row.raw_payload?.status||"").trim().toUpperCase();
+  const isIn=(row:HolidayFingerprintLog)=>["IN","C/MASUK","MASUK"].includes(direction(row))||/masuk/i.test(direction(row));
+  const isOut=(row:HolidayFingerprintLog)=>["OUT","C/KELUAR","KELUAR"].includes(direction(row))||/keluar/i.test(direction(row));
+  const jakartaStart=(workDate:string)=>{
+    const [year,month,day]=workDate.split("-").map(Number);
+    return Date.UTC(year,month-1,day,0,0,0)-7*60*60*1000;
+  };
+  for(const schedule of schedules){
+    const employeeLogs=[...(logsByEmployee.get(schedule.employee_id)||[])].sort((a,b)=>instant(a.scan_at)-instant(b.scan_at));
+    const start=jakartaStart(schedule.work_date);
+    const end=start+2*24*60*60*1000;
+    const within=employeeLogs.filter(row=>instant(row.scan_at)>=start&&instant(row.scan_at)<end);
+    const firstIn=within.find(isIn)||null;
+    const firstTime=firstIn?instant(firstIn.scan_at):NaN;
+    const lastOut=firstIn?[...within].reverse().find(row=>isOut(row)&&instant(row.scan_at)>firstTime&&instant(row.scan_at)-firstTime<=maximumMinutes*60000)||null:null;
+    const minutes=firstIn&&lastOut?Math.floor((instant(lastOut.scan_at)-firstTime)/60000):0;
+    const valid=Boolean(firstIn&&lastOut&&minutes>0&&minutes<=maximumMinutes);
+    results.push({schedule,firstIn,lastOut,needsReview:!valid,detectedMinutes:valid?minutes:0});
+  }
+  return results;
+}
 function overtimeNetMinutes(row:AttendanceCandidate){if(!row.check_out)return 0;const actualEnd=new Date(row.check_out);const boundary=scheduledEndForCandidate(row);const [hour,minute]=boundary.time.split(":").map(Number);const scheduledEnd=new Date(row.attendance_date+"T00:00:00");scheduledEnd.setHours(hour,minute,0,0);if(boundary.overnight)scheduledEnd.setDate(scheduledEnd.getDate()+1);const gross=Math.max(0,Math.floor((actualEnd.getTime()-scheduledEnd.getTime())/60000));const deduct=saturdayBreakDeduction(row);if(deduct>0){const breakStart=scheduledEnd.getTime();const breakEnd=breakStart+deduct*60000;const overlap=Math.max(0,Math.min(actualEnd.getTime(),breakEnd)-Math.max(scheduledEnd.getTime(),breakStart));return Math.max(0,gross-Math.floor(overlap/60000));}return gross;}
 const labels: Record<Status, string> = { SUBMITTED: "Menunggu Persetujuan", APPROVED: "Disetujui", REJECTED: "Ditolak", PAID: "Dibayar" };
 const dayLabel = (v: string) => new Date(v + "T00:00:00").toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric" });
@@ -147,61 +177,22 @@ export function OvertimeManagement() {
         employeeLogs.push(raw);logsByEmployee.set(employeeId,employeeLogs);
       }
       const maximumCandidateMinutes=24*60;
-      const millisecondsPerDay=24*60*60*1000;
-      const jakartaStartOfDay=(date:string)=>{
-        const [year,month,day]=date.split("-").map(Number);
-        return Date.UTC(year,month-1,day,0,0,0)-7*60*60*1000;
-      };
-      const direction=(r:any)=>String(r.raw_payload?.direction||r.raw_payload?.status||"").trim().toUpperCase();
-      const isIn=(r:any)=>["IN","C/MASUK","MASUK"].includes(direction(r))||/masuk/i.test(direction(r));
-      const isOut=(r:any)=>["OUT","C/KELUAR","KELUAR"].includes(direction(r))||/keluar/i.test(direction(r));
-      const usedOutLogIds=new Set<string>();
-      const scheduleScanGroups=new Map<string,{schedule:any;scans:any[]}>();
-      for(const [employeeId,employeeLogs] of logsByEmployee.entries()){
-        const ordered=[...employeeLogs].sort((a,b)=>new Date(a.scan_at).getTime()-new Date(b.scan_at).getTime());
-        for(const schedule of schedulesByEmployeeDate.values()){
-          if(schedule.employee_id!==employeeId)continue;
-          const workStart=jakartaStartOfDay(schedule.work_date);
-          const workEnd=workStart+millisecondsPerDay;
-          // Include the full calendar work date plus the next calendar date for overnight return scans.
-          // The candidate is anchored by its first valid IN scan on the scheduled DAY_OFF/HOLIDAY date.
-          const windowEnd=workEnd+millisecondsPerDay;
-          const dayLogs=ordered.filter(raw=>{
-            const instant=new Date(raw.scan_at).getTime();
-            return Number.isFinite(instant)&&instant>=workStart&&instant<windowEnd;
-          });
-          const firstIn=dayLogs.find(raw=>isIn(raw)&&!usedOutLogIds.has(String(raw.id)));
-          if(!firstIn)continue;
-          const firstInTime=new Date(firstIn.scan_at).getTime();
-          const matchingOut=[...dayLogs].reverse().find(raw=>{
-            const id=String(raw.id);
-            const time=new Date(raw.scan_at).getTime();
-            return isOut(raw)&&!usedOutLogIds.has(id)&&time>firstInTime&&time-firstInTime<=maximumCandidateMinutes*60000;
-          });
-          const scheduleGroup=scheduleScanGroups.get(schedule.id)||{schedule,scans:[]};
-          scheduleGroup.scans.push(firstIn);
-          if(matchingOut){
-            scheduleGroup.scans.push(matchingOut);
-            usedOutLogIds.add(String(matchingOut.id));
-          }
-          scheduleScanGroups.set(schedule.id,scheduleGroup);
-        }
-      }
-      const scansBySchedule=scheduleScanGroups;
+      const holidayPairs=buildHolidayFingerprintPairs([...schedulesByEmployeeDate.values()],logsByEmployee,maximumCandidateMinutes);
       const holidayRows:HolidayCandidate[]=[];
-      for(const {schedule,scans} of scansBySchedule.values()){
-        const emp=employeeById.get(schedule.employee_id) as any;if(!emp)continue;
-        const ordered=[...scans].sort((x,y)=>new Date(x.scan_at).getTime()-new Date(y.scan_at).getTime());
-        const direction=(r:any)=>String(r.raw_payload?.direction||r.raw_payload?.status||"").trim().toUpperCase();
-        const isIn=(r:any)=>["IN","C/MASUK","MASUK"].includes(direction(r))||/masuk/i.test(direction(r));
-        const isOut=(r:any)=>["OUT","C/KELUAR","KELUAR"].includes(direction(r))||/keluar/i.test(direction(r));
-        const firstIn=ordered.find(isIn);
-        const lastOut=[...ordered].reverse().find(r=>isOut(r)&&(!firstIn||new Date(r.scan_at)>new Date(firstIn.scan_at)));
-        const first=firstIn||ordered[0];
-        const last=lastOut||ordered[ordered.length-1];
-        const detectedMinutes=firstIn&&lastOut?Math.floor((new Date(lastOut.scan_at).getTime()-new Date(firstIn.scan_at).getTime())/60000):0;
-        const validPair=Boolean(firstIn&&lastOut&&detectedMinutes>0&&detectedMinutes<=maximumCandidateMinutes);
-        holidayRows.push({id:schedule.id,employee_id:schedule.employee_id,work_date:schedule.work_date,start_at:first.scan_at,end_at:last.scan_at,source_work_schedule_id:schedule.id,source_fingerprint_in_log_id:firstIn?.id||null,source_fingerprint_out_log_id:lastOut?.id||null,needs_review:!validPair,detected_minutes:validPair?detectedMinutes:0,schedule_status:schedule.schedule_status,placement:emp.placement||null,employee:{npk:emp.npk,full_name:emp.full_name}});
+      for(const pair of holidayPairs){
+        const {schedule,firstIn,lastOut,needsReview,detectedMinutes}=pair;
+        const emp=employeeById.get(schedule.employee_id) as any;
+        if(!emp)continue;
+        const fallback=[...(logsByEmployee.get(schedule.employee_id)||[])].filter(raw=>{
+          const at=new Date(raw.scan_at).getTime();
+          const [year,month,day]=schedule.work_date.split("-").map(Number);
+          const start=Date.UTC(year,month-1,day)-7*60*60*1000;
+          return at>=start&&at<start+2*24*60*60*1000;
+        }).sort((a,b)=>new Date(a.scan_at).getTime()-new Date(b.scan_at).getTime());
+        const first=firstIn||fallback[0];
+        const last=lastOut||fallback[fallback.length-1]||first;
+        if(!first)continue;
+        holidayRows.push({id:schedule.id,employee_id:schedule.employee_id,work_date:schedule.work_date,start_at:first.scan_at,end_at:last?.scan_at||first.scan_at,source_work_schedule_id:schedule.id,source_fingerprint_in_log_id:firstIn?.id||null,source_fingerprint_out_log_id:lastOut?.id||null,needs_review,detected_minutes:detectedMinutes,schedule_status:schedule.schedule_status,placement:emp.placement||null,employee:{npk:emp.npk,full_name:emp.full_name}});
       }
       setHolidayCandidates(holidayRows);
     } catch (e) { setError(errText(e)); setRows([]); }
