@@ -103,3 +103,14 @@ test("holiday date rollover detector uses Jakarta timezone and preserves HRD app
   assert.ok(overtimeSource.includes("source_fingerprint_out_log_id:lastOut?.id"));
   assert.ok(overtimeSource.includes('status:"SUBMITTED"'));
 });
+
+test("already-submitted holiday overtime schedules are excluded from regenerated candidates", () => {
+  assert.ok(overtimeSource.includes('filter(x=>x.source_type==="HOLIDAY_FINGERPRINT")'));
+  assert.ok(overtimeSource.includes("savedHolidayScheduleIds.has(sch.id)||savedHolidayEmployeeDates.has(employeeDate)"));
+  assert.ok(overtimeSource.includes("source_work_schedule_id:row.source_work_schedule_id"));
+});
+
+test("holiday candidates are deduplicated by employee and work date before fingerprint pairing", () => {
+  assert.ok(overtimeSource.includes('schedulesByEmployeeDate.set(employeeDate,sch)'));
+  assert.ok(overtimeSource.includes('if(sch.schedule_status!=="DAY_OFF"&&sch.schedule_status!=="HOLIDAY")continue'));
+});
