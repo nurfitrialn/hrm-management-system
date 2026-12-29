@@ -268,7 +268,7 @@ export function ShiftSchedule(){
  function holidayScheduleStatus(date:string){const h=holidayByDate.get(date);return h?.kind==="NATIONAL"?"HOLIDAY":includeJointLeave&&h?.kind==="JOINT_LEAVE"?"HOLIDAY":null;}
  function editScheduleCell(employeeId:string,date:string,status:"SCHEDULED"|"DAY_OFF"|"HOLIDAY",shiftId:string|null){
   setScheduleRows(old=>{const found=old.find(r=>r.employee_id===employeeId&&r.work_date===date);
-   if(found)return old.map(r=>r.id===found.id?{...r,schedule_status:status,shift_id:status==="SCHEDULED"?shiftId:null}:r);
+   if(found)return old.map(r=>r.id===found.id?{...r,schedule_status:status,shift_id:status==="SCHEDULED"?shiftId:null,_dirty:true}:r);
    return [...old,{id:"new:"+employeeId+":"+date,employee_id:employeeId,work_date:date,schedule_status:status,shift_id:status==="SCHEDULED"?shiftId:null,notes:"Penyesuaian HRD."}];});
  }
  async function generateSchedule(){
