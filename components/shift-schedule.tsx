@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Search, History, Eye, Pencil, Ban, X, Filter } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { DayOffManagement } from "@/components/day-off-management";
 import { Clock3, RefreshCw, Save, AlertCircle, CheckCircle2, CalendarDays } from "lucide-react";
 
 type Rule = { employee_group:"OPERATOR"|"LEADER"|"MANAGEMENT"; workdays_per_week:number; effective_minutes_per_day:number; saturday_effective_minutes:number; break_minutes:number; short_break_minutes:number };
@@ -544,11 +545,12 @@ export function ShiftSchedule(){
  const field="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800";
  const [activeScheduleTab,setActiveScheduleTab]=useState<"rules"|"planner"|"history">("rules");
  return <div className="space-y-6">
-  <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold tracking-[0.18em] text-emerald-700">TIME MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold text-slate-900">Aturan Kerja & Shift</h1><p className="mt-2 text-sm text-slate-500">Atur standar kerja per kelompok dan parameter identifikasi shift dari fingerprint.</p></div><button onClick={()=>void load()} className="inline-flex h-10 items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600"><RefreshCw size={15}/> Muat Ulang</button></header>
-  <nav className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2">
-   <button type="button" onClick={()=>setActiveScheduleTab("rules")} className={activeScheduleTab==="rules"?"rounded-lg bg-[#176044] px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-sm":"rounded-lg px-4 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-white hover:text-slate-900"}>1. Aturan Kerja & Shift</button>
-   <button type="button" onClick={()=>{setActiveScheduleTab("planner");void loadScheduleData();}} className={activeScheduleTab==="planner"?"rounded-lg bg-[#176044] px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-sm":"rounded-lg px-4 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-white hover:text-slate-900"}>2. Jadwal Kerja</button>
-   <button type="button" onClick={()=>{setActiveScheduleTab("history");void loadScheduleBatches();}} className={activeScheduleTab==="history"?"rounded-lg bg-[#176044] px-4 py-2.5 text-sm font-semibold text-white shadow-sm":"rounded-lg px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-white"}>3. Riwayat Pembuatan Jadwal</button>
+  <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold tracking-[0.18em] text-emerald-700">TIME MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold text-slate-900">Shift & Jadwal</h1><p className="mt-2 text-sm text-slate-500">Kelola aturan kerja, jadwal karyawan, hari OFF, dan riwayat pembuatan jadwal.</p></div><button onClick={()=>void load()} className="inline-flex h-10 items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600"><RefreshCw size={15}/> Muat Ulang</button></header>
+  <nav aria-label="Tab Shift dan Jadwal" className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2">
+   <button type="button" onClick={()=>selectScheduleTab("rules")} className={activeScheduleTab==="rules"?"rounded-lg bg-[#176044] px-4 py-2.5 text-sm font-semibold text-white shadow-sm":"rounded-lg px-4 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-white hover:text-slate-900"}>1. Aturan Kerja & Shift</button>
+   <button type="button" onClick={()=>{selectScheduleTab("planner");void loadScheduleData();}} className={activeScheduleTab==="planner"?"rounded-lg bg-[#176044] px-4 py-2.5 text-sm font-semibold text-white shadow-sm":"rounded-lg px-4 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-white hover:text-slate-900"}>2. Jadwal Kerja</button>
+   <button type="button" onClick={()=>selectScheduleTab("dayoff")} className={activeScheduleTab==="dayoff"?"rounded-lg bg-[#176044] px-4 py-2.5 text-sm font-semibold text-white shadow-sm":"rounded-lg px-4 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-white hover:text-slate-900"}>3. Jadwal OFF</button>
+   <button type="button" onClick={()=>{selectScheduleTab("history");void loadScheduleBatches();}} className={activeScheduleTab==="history"?"rounded-lg bg-[#176044] px-4 py-2.5 text-sm font-semibold text-white shadow-sm":"rounded-lg px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-white"}>4. Riwayat Pembuatan Jadwal</button>
   </nav>
   {error&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"><AlertCircle size={16} className="mr-2 inline"/>{error}</div>}
   {notice&&<div role="status" className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 size={16} className="mr-2 inline"/>{notice}</div>}
@@ -571,6 +573,7 @@ export function ShiftSchedule(){
    <p className="mt-3 text-xs leading-5 text-slate-500">Lokasi diambil dari kolom Penempatan pada master karyawan; master data dan template import tidak diubah. Plant 1 menggunakan pola PLANT1 (08.00–17.00 Senin–Sabtu). Hari Minggu default OFF; Kepala Produksi dapat mengubah karyawan tertentu menjadi Kerja (SCHEDULED) melalui kalender, menggunakan shift PLANT1. Plant 2 menggunakan pilihan shift yang tersedia (NS5, NS6, S1, S2). Pilihan lokasi hanya memfilter karyawan, tidak mengubah penempatan master. Jadwal yang sudah ada tidak ditimpa oleh pembentukan otomatis biasa. Maksimal 62 hari per proses.</p>
   </section>
   </>}
+  {activeScheduleTab==="dayoff"&&<section className="rounded-2xl border border-slate-200 bg-white p-2 sm:p-4"><DayOffManagement/></section>}
   {activeScheduleTab==="history"&&<section className="space-y-4">
    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold text-slate-900">Riwayat Pembuatan Jadwal</h2><p className="text-xs text-slate-500">Batch jadwal baru tercatat di sini. Jadwal lama tanpa batch tetap berada di kalender dan tidak diberi identitas batch secara asumtif.</p></div><button onClick={()=>void loadScheduleBatches()} className="rounded-lg border px-3 py-2 text-xs"><RefreshCw size={13} className="mr-1 inline"/> Muat Ulang</button></div>
