@@ -543,7 +543,19 @@ export function ShiftSchedule(){
   }catch(e){setError(errorText(e));}finally{setSaving(false);}
  }
  const field="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800";
- const [activeScheduleTab,setActiveScheduleTab]=useState<"rules"|"planner"|"history">("rules");
+ const [activeScheduleTab,setActiveScheduleTab]=useState<"rules"|"planner"|"dayoff"|"history">("rules");
+  useEffect(()=>{
+   const requested=new URLSearchParams(window.location.search).get("tab");
+   if(requested==="day-off")setActiveScheduleTab("dayoff");
+   else if(requested==="planner"||requested==="history"||requested==="rules")setActiveScheduleTab(requested);
+  },[]);
+  function selectScheduleTab(tab:"rules"|"planner"|"dayoff"|"history"){
+   setActiveScheduleTab(tab);
+   const url=new URL(window.location.href);
+   if(tab==="rules")url.searchParams.delete("tab");
+   else url.searchParams.set("tab",tab==="dayoff"?"day-off":tab);
+   window.history.replaceState(window.history.state,"",url.pathname+url.search+url.hash);
+  }
  return <div className="space-y-6">
   <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><p className="text-xs font-semibold tracking-[0.18em] text-emerald-700">TIME MANAGEMENT</p><h1 className="mt-1 text-3xl font-semibold text-slate-900">Shift & Jadwal</h1><p className="mt-2 text-sm text-slate-500">Kelola aturan kerja, jadwal karyawan, hari OFF, dan riwayat pembuatan jadwal.</p></div><button onClick={()=>void load()} className="inline-flex h-10 items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600"><RefreshCw size={15}/> Muat Ulang</button></header>
   <nav aria-label="Tab Shift dan Jadwal" className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2">
