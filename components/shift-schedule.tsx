@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Search, History, Eye, Pencil, Ban, X, Filter } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { DayOffManagement } from "@/components/day-off-management";
@@ -70,6 +70,12 @@ export function ShiftSchedule(){
  const [recoveryLoading,setRecoveryLoading]=useState(false);
  const [recoveryError,setRecoveryError]=useState("");
  const [recoveryResult,setRecoveryResult]=useState<any|null>(null);
+ const [recoveryEmployeeSearch,setRecoveryEmployeeSearch]=useState("");
+ const [recoveryStatusFilter,setRecoveryStatusFilter]=useState("ALL");
+ const [recoverySelectedEmployees,setRecoverySelectedEmployees]=useState<string[]>([]);
+ const [recoveryExpandedEmployees,setRecoveryExpandedEmployees]=useState<string[]>([]);
+ const [recoveryDetailRows,setRecoveryDetailRows]=useState<any[]>([]);
+ const [recoveryExporting,setRecoveryExporting]=useState(false);
  const [batchEditRows,setBatchEditRows]=useState<Record<string,{status:"SCHEDULED"|"DAY_OFF"|"HOLIDAY";shift_id:string|null}>>({});
  const [showBatchEditor,setShowBatchEditor]=useState(false);
  const [cleanupTarget,setCleanupTarget]=useState<any|null>(null);
@@ -85,25 +91,53 @@ export function ShiftSchedule(){
   catch(e){setBatchError(errorText(e));}
   finally{setBatchLoading(false);}
  }
+ function recoveryEmployeeMatchesFilter(employee:any){
+  const q=recoveryEmployeeSearch.trim().toLowerCase();
+  const nameMatch=!q||String(employee.npk||"").toLowerCase().includes(q)||String(employee.full_name||"").toLowerCase().includes(q);
+  const rows=recoveryDetailRows.filter((row:any)=>row.employee_id===employee.employee_id);
+  const statusMatch=recoveryStatusFilter==="ALL"||rows.some((row:any)=>row.schedule_status===recoveryStatusFilter);
+  return nameMatch&&statusMatch;
+ }
  async function previewLegacyScheduleRecovery(){
   setRecoveryLoading(true);setRecoveryError("");setRecoveryResult(null);setRecoveryPreview(null);
+  setRecoverySelectedEmployees([]);setRecoveryExpandedEmployees([]);setRecoveryDetailRows([]);
   try{
    if(!recoveryFrom||!recoveryTo||recoveryTo<recoveryFrom)throw new Error("Rentang tanggal recovery tidak valid.");
    const db=createClient();
    const {data,error}=await db.rpc("preview_legacy_schedule_batch_recovery",{
     p_start_date:recoveryFrom,p_end_date:recoveryTo,
     p_department_id:recoveryDepartment==="ALL"?null:recoveryDepartment,
-    p_location_label:recoveryLocation==="ALL"?null:recoveryLocation
+    p_location_label:recoveryLocation==="ALL"?null:recoveryLocation,
+    p_employee_ids:null
    });
    if(error)throw error;
-   setRecoveryPreview(data);
+   const employees=Array.isArray((data as any)?.employees)?(data as any).employees:[];
+   const ids=employees.map((e:any)=>e.employee_id).filter(Boolean);
+   const allRows:any[]=[];
+   const pageSize=150;
+   for(let offset=0;offset<ids.length;offset+=pageSize){
+    const page=ids.slice(offset,offset+pageSize);
+    const {data:rows,error:rowsError}=await db.from("work_schedules")
+     .select("id,employee_id,work_date,shift_id,schedule_status,batch_id,notes,shifts:shift_id(shift_code,shift_name,start_time,end_time),employees:employee_id(npk,full_name,department_id,placement,departments:department_id(name))")
+     .in("employee_id",page).is("batch_id",null)
+     .gte("work_date",recoveryFrom).lte("work_date",recoveryTo)
+     .order("work_date",{ascending:true}).range(0,9999);
+    if(rowsError)throw rowsError;
+    allRows.push(...(rows||[]));
+   }
+   const uniqueRows=allRows.filter((row:any)=>ids.includes(row.employee_id));
+   setRecoveryDetailRows(uniqueRows);
+   setRecoveryPreview({...data,employees:employees.map((e:any)=>({...e,schedule_count:uniqueRows.filter((row:any)=>row.employee_id===e.employee_id).length})).filter((e:any)=>e.schedule_count>0),total_schedules:uniqueRows.length,total_employees:new Set(uniqueRows.map((r:any)=>r.employee_id)).size});
   }catch(e){setRecoveryError(errorText(e));}
   finally{setRecoveryLoading(false);}
  }
  async function executeLegacyScheduleRecovery(){
-  if(!recoveryPreview||Number(recoveryPreview.total_schedules||0)<=0)return;
-  const total=Number(recoveryPreview.total_schedules||0);
-  if(!window.confirm("Pulihkan riwayat untuk "+total+" jadwal lama yang belum memiliki batch? Sistem hanya mengisi batch_id pada jadwal yang masih orphan. Nilai tanggal, shift, status, catatan, absensi, fingerprint, lembur, dan payroll tidak diubah."))return;
+  if(!recoveryPreview||recoverySelectedEmployees.length===0)return;
+  const selectedRows=recoveryDetailRows.filter((row:any)=>recoverySelectedEmployees.includes(row.employee_id)&&!row.batch_id);
+  const total=selectedRows.length;
+  if(total===0)throw new Error("Pilihan tidak memiliki jadwal tanpa batch.");
+  const selectedNames=(recoveryPreview.employees||[]).filter((e:any)=>recoverySelectedEmployees.includes(e.employee_id)).map((e:any)=>e.full_name+" ("+e.npk+")").join(", ");
+  if(!window.confirm("Pulihkan "+recoverySelectedEmployees.length+" karyawan dan "+total+" record jadwal?\n"+selectedNames+"\n\nHanya batch_id jadwal yang masih kosong yang akan diisi. Jadwal aktual tidak diubah."))return;
   setRecoveryLoading(true);setRecoveryError("");
   try{
    const db=createClient();
@@ -111,15 +145,35 @@ export function ShiftSchedule(){
     p_start_date:recoveryFrom,p_end_date:recoveryTo,
     p_department_id:recoveryDepartment==="ALL"?null:recoveryDepartment,
     p_location_label:recoveryLocation==="ALL"?null:recoveryLocation,
-    p_confirm:true
+    p_confirm:true,p_employee_ids:recoverySelectedEmployees
    });
    if(error)throw error;
    if(!(data as any)?.success)throw new Error("Recovery tidak dapat dikonfirmasi oleh database.");
-   setRecoveryResult(data);setRecoveryPreview(null);
+   setRecoveryResult(data);setRecoveryPreview(null);setRecoverySelectedEmployees([]);
    await loadScheduleBatches();
-   setNotice("Recovery selesai: "+Number((data as any).total_schedules_linked||0)+" jadwal lama ditautkan ke "+Number((data as any).total_batches||0)+" batch riwayat. Jadwal aktual tidak diubah.");
+   setNotice("Recovery selesai: "+Number((data as any).total_schedules_linked||0)+" jadwal milik "+Number((data as any).total_employees_processed||0)+" karyawan ditautkan ke "+Number((data as any).total_batches||0)+" batch. Jadwal aktual tidak diubah.");
   }catch(e){setRecoveryError(errorText(e));}
   finally{setRecoveryLoading(false);}
+ }
+ async function exportLegacyRecoveryReport(){
+  if(!recoveryPreview)return;
+  setRecoveryExporting(true);
+  try{
+   const XLSX=await import("xlsx");
+   const employees=(recoveryPreview.employees||[]) as any[];
+   const rows=recoveryDetailRows.map((row:any)=>({
+    NPK:row.employees?.npk||"",Nama:row.employees?.full_name||"",
+    Departemen:row.employees?.departments?.name||"",
+    Lokasi:row.employees?.placement||"",
+    Tanggal:row.work_date,Shift:row.shifts?.shift_code||"—",
+    Status:row.schedule_status,Batch:row.batch_id||"BELUM ADA"
+   }));
+   const wb=XLSX.utils.book_new();
+   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),"Detail Jadwal");
+   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(employees.map((e:any)=>({NPK:e.npk,Nama:e.full_name,Departemen:e.department_name,Lokasi:e.location_label,Jumlah_Jadwal:e.schedule_count}))),"Per Karyawan");
+   XLSX.writeFile(wb,"preview-legacy-schedule-recovery.xlsx");
+  }catch(e){setRecoveryError(errorText(e));}
+  finally{setRecoveryExporting(false);}
  }
 
  async function openBatchDetail(batch:any){
@@ -710,10 +764,16 @@ export function ShiftSchedule(){
       <label className="text-xs text-slate-700">Departemen<select value={recoveryDepartment} onChange={e=>{setRecoveryDepartment(e.target.value);setRecoveryPreview(null);}} className={field}><option value="ALL">Semua Departemen</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
       <label className="text-xs text-slate-700">Lokasi<select value={recoveryLocation} onChange={e=>{setRecoveryLocation(e.target.value);setRecoveryPreview(null);}} className={field}><option value="ALL">Semua Lokasi</option><option value="Plant 1">Plant 1</option><option value="Plant 2">Plant 2</option></select></label>
      </div>
-     <div className="mt-3 flex flex-wrap gap-2"><button onClick={()=>void previewLegacyScheduleRecovery()} disabled={recoveryLoading} className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-950">{recoveryLoading?"Memeriksa...":"Preview Jadwal Tanpa Batch"}</button>{recoveryPreview&&Number(recoveryPreview.total_schedules||0)>0&&<button onClick={()=>void executeLegacyScheduleRecovery()} disabled={recoveryLoading} className="rounded-lg bg-[#176044] px-3 py-2 text-xs font-semibold text-white">{recoveryLoading?"Memproses...":"Pulihkan Riwayat yang Ditampilkan"}</button>}</div>
+     <div className="mt-3 flex flex-wrap gap-2"><button onClick={()=>void previewLegacyScheduleRecovery()} disabled={recoveryLoading} className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-950">{recoveryLoading?"Memeriksa...":"Preview Jadwal Tanpa Batch"}</button>{recoveryPreview&&<button onClick={()=>void exportLegacyRecoveryReport()} disabled={recoveryExporting} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700">{recoveryExporting?"Menyiapkan...":"Export Detail Excel"}</button>}{recoveryPreview&&recoverySelectedEmployees.length>0&&<button onClick={()=>void executeLegacyScheduleRecovery()} disabled={recoveryLoading} className="rounded-lg bg-[#176044] px-3 py-2 text-xs font-semibold text-white">{recoveryLoading?"Memproses...":"Pulihkan "+recoverySelectedEmployees.length+" Karyawan Terpilih"}</button>}</div>
      {recoveryError&&<p role="alert" className="mt-3 rounded-lg border border-rose-200 bg-white p-3 text-xs text-rose-700">{recoveryError}</p>}
-     {recoveryPreview&&<div className="mt-3 rounded-lg border border-amber-200 bg-white p-3"><div className="grid grid-cols-2 gap-2 sm:grid-cols-3"><div><p className="text-[11px] text-slate-500">Jadwal tanpa batch</p><b className="text-xl">{recoveryPreview.total_schedules||0}</b></div><div><p className="text-[11px] text-slate-500">Karyawan terdampak</p><b className="text-xl">{recoveryPreview.total_employees||0}</b></div><div><p className="text-[11px] text-slate-500">Kelompok batch</p><b className="text-xl">{Array.isArray(recoveryPreview.groups)?recoveryPreview.groups.length:0}</b></div></div>{Array.isArray(recoveryPreview.groups)&&recoveryPreview.groups.length>0&&<div className="mt-3 overflow-x-auto"><table className="w-full text-left text-xs"><thead className="bg-slate-50"><tr><th className="p-2">Departemen</th><th className="p-2">Lokasi</th><th className="p-2">Karyawan</th><th className="p-2">Jadwal</th></tr></thead><tbody>{recoveryPreview.groups.map((g:any,i:number)=><tr key={String(g.department_id||"none")+"|"+g.location_label+"|"+i} className="border-t"><td className="p-2">{g.department_name||"Tanpa Departemen"}</td><td className="p-2">{g.location_label}</td><td className="p-2">{g.employee_count}</td><td className="p-2">{g.schedule_count}</td></tr>)}</tbody></table></div>}{Number(recoveryPreview.total_schedules||0)===0&&<p className="mt-2 text-xs text-slate-600">Tidak ada jadwal tanpa batch pada filter ini.</p>}<p className="mt-2 text-[11px] text-slate-500">Batas satu proses: maksimal 367 hari. Proses dapat dijalankan berulang untuk periode/filter lain; jadwal yang sudah tertaut otomatis dilewati.</p></div>}
-     {recoveryResult&&<p className="mt-3 rounded-lg border border-emerald-200 bg-white p-3 text-xs text-emerald-800">Recovery terakhir: {recoveryResult.total_schedules_linked||0} jadwal · {recoveryResult.total_batches||0} batch.</p>}
+     {recoveryPreview&&<div className="mt-3 rounded-lg border border-amber-200 bg-white p-3">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3"><div><p className="text-[11px] text-slate-500">Jadwal tanpa batch</p><b className="text-xl">{recoveryPreview.total_schedules||0}</b></div><div><p className="text-[11px] text-slate-500">Karyawan terdampak</p><b className="text-xl">{recoveryPreview.total_employees||0}</b></div><div><p className="text-[11px] text-slate-500">Kelompok batch</p><b className="text-xl">{Array.isArray(recoveryPreview.groups)?recoveryPreview.groups.length:0}</b></div></div>
+      <div className="mt-3 grid gap-2 md:grid-cols-3"><input value={recoveryEmployeeSearch} onChange={e=>setRecoveryEmployeeSearch(e.target.value)} placeholder="Cari NPK / nama karyawan" className={field}/><select value={recoveryStatusFilter} onChange={e=>setRecoveryStatusFilter(e.target.value)} className={field}><option value="ALL">Semua Status Jadwal</option><option value="SCHEDULED">Kerja / SCHEDULED</option><option value="DAY_OFF">OFF / DAY_OFF</option><option value="HOLIDAY">Libur / HOLIDAY</option></select><div className="flex gap-2"><button onClick={()=>setRecoverySelectedEmployees((recoveryPreview.employees||[]).filter((e:any)=>recoveryEmployeeMatchesFilter(e)).map((e:any)=>e.employee_id))} className="flex-1 rounded-lg border px-2 py-2 text-[11px]">Pilih Ditampilkan</button><button onClick={()=>setRecoverySelectedEmployees([])} className="flex-1 rounded-lg border px-2 py-2 text-[11px]">Batalkan Pilihan</button></div></div>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs"><span className="font-semibold">{recoverySelectedEmployees.length} karyawan dipilih · {recoveryDetailRows.filter((r:any)=>recoverySelectedEmployees.includes(r.employee_id)&&!r.batch_id).length} jadwal akan dipulihkan</span><button onClick={()=>{const ids=(recoveryPreview.employees||[]).map((e:any)=>e.employee_id);setRecoverySelectedEmployees(ids);}} className="rounded-lg border px-3 py-1.5">Pilih Semua Hasil Preview</button></div>
+      <div className="mt-3 max-h-[480px] overflow-auto rounded-lg border"><table className="w-full min-w-[920px] text-left text-xs"><thead className="sticky top-0 bg-slate-50"><tr><th className="p-2">Pilih</th><th className="p-2">NPK</th><th className="p-2">Nama Karyawan</th><th className="p-2">Departemen / Lokasi</th><th className="p-2">Jumlah Jadwal</th><th className="p-2">Rincian</th></tr></thead><tbody>{(recoveryPreview.employees||[]).filter((e:any)=>recoveryEmployeeMatchesFilter(e)).map((employee:any)=><React.Fragment key={employee.employee_id}><tr className="border-t"><td className="p-2"><input type="checkbox" checked={recoverySelectedEmployees.includes(employee.employee_id)} onChange={e=>setRecoverySelectedEmployees(old=>e.target.checked?Array.from(new Set([...old,employee.employee_id])):old.filter(id=>id!==employee.employee_id))}/></td><td className="p-2 font-medium">{employee.npk}</td><td className="p-2">{employee.full_name}</td><td className="p-2">{employee.department_name} / {employee.location_label}</td><td className="p-2">{employee.schedule_count}</td><td className="p-2"><button onClick={()=>setRecoveryExpandedEmployees(old=>old.includes(employee.employee_id)?old.filter(id=>id!==employee.employee_id):[...old,employee.employee_id])} className="rounded border px-2 py-1">{recoveryExpandedEmployees.includes(employee.employee_id)?"Tutup":"Lihat jadwal"}</button></td></tr>{recoveryExpandedEmployees.includes(employee.employee_id)&&recoveryDetailRows.filter((row:any)=>row.employee_id===employee.employee_id&&(recoveryStatusFilter==="ALL"||row.schedule_status===recoveryStatusFilter)).map((row:any)=><tr key={row.id} className="bg-slate-50 border-t"><td className="p-2"/><td className="p-2" colSpan={2}>{row.work_date}</td><td className="p-2">{row.shifts?.shift_code||"—"}</td><td className="p-2">{row.schedule_status}</td><td className="p-2">{row.batch_id?"Sudah tertaut":"Belum memiliki batch"}</td></tr>)}</React.Fragment>)}{!recoveryPreview.employees?.length&&<tr><td colSpan={6} className="p-6 text-center text-slate-500">Tidak ada jadwal tanpa batch pada filter ini.</td></tr>}</tbody></table></div>
+      <p className="mt-2 text-[11px] text-slate-500">Filter dan pencarian hanya mengatur tampilan. Pilihan recovery dikirim kembali ke RPC database sebagai daftar employee_id. Jadwal yang sudah tertaut otomatis dilewati.</p>
+     </div>}
+     {recoveryResult&&<div className="mt-3 rounded-lg border border-emerald-200 bg-white p-3 text-xs text-emerald-800"><b>Recovery selesai</b><p>{recoveryResult.total_employees_processed||0} karyawan · {recoveryResult.total_schedules_linked||0} jadwal · {recoveryResult.total_batches||0} batch.</p>{(recoveryResult.batches||[]).map((b:any)=><p key={b.batch_id}>{b.batch_code} — {b.department_name} / {b.location_label}: {b.schedule_count} jadwal</p>)}</div>}
     </div>
     <div className="mt-4 grid gap-3 sm:grid-cols-3"><div className="rounded-xl bg-emerald-50 p-3"><p className="text-xs text-emerald-700">Batch aktif</p><b className="text-2xl">{scheduleBatches.filter(x=>x.status==="ACTIVE").length}</b></div><div className="rounded-xl bg-amber-50 p-3"><p className="text-xs text-amber-700">Batch direvisi</p><b className="text-2xl">{scheduleBatches.filter(x=>x.status==="REVISED").length}</b></div><div className="rounded-xl bg-slate-100 p-3"><p className="text-xs text-slate-600">Batch dibatalkan</p><b className="text-2xl">{scheduleBatches.filter(x=>x.status==="CANCELLED").length}</b></div></div>
     <div className="mt-4 grid gap-3 md:grid-cols-4"><select value={batchDepartment} onChange={e=>setBatchDepartment(e.target.value)} className={field}><option value="ALL">Semua Departemen</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select><select value={batchLocation} onChange={e=>setBatchLocation(e.target.value)} className={field}><option value="ALL">Semua Lokasi</option><option>Plant 1</option><option>Plant 2</option></select><select value={batchStatus} onChange={e=>setBatchStatus(e.target.value)} className={field}><option value="ALL">Semua Status</option><option value="ACTIVE">AKTIF</option><option value="REVISED">DIREVISI</option><option value="CANCELLED">DIBATALKAN</option></select><div className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={batchSearch} onChange={e=>setBatchSearch(e.target.value)} placeholder="Cari batch / departemen" className={field+" pl-9"}/></div></div>

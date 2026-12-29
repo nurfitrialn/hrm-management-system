@@ -31,7 +31,8 @@ test("recovery is admin-only, requires explicit confirmation, and is atomic with
   assert.match(migration, /pg_advisory_xact_lock/);
   assert.match(migration, /grant execute on function public\.recover_legacy_schedule_batch_history/);
   assert.match(component, /p_confirm:true/);
-  assert.match(component, /Pulihkan Riwayat yang Ditampilkan/);
+  assert.match(component, /p_employee_ids:recoverySelectedEmployees/);
+  assert.match(component, /Pulihkan .* Karyawan Terpilih/);
 });
 
 test("recovery is reusable and does not hard-code the initial 14-employee incident", () => {
