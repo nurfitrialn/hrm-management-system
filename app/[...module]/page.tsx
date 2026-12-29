@@ -54,9 +54,6 @@ export default async function ModulePage({ params }: { params: Promise<{ module:
   if (path === "/schedules") {
     return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses HRM" userRole="Verifikasi akun" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><ShiftSchedule/></div></main></div>;
   }
-  if (path === "/day-off") {
-    return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses HRM" userRole="Verifikasi akun" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><DayOffManagement/></div></main></div>;
-  }
   if (path === "/attendance/import") {
     return <div className="min-h-screen bg-[#f5f7fb]"><Sidebar userName="Akses HRM" userRole="Verifikasi akun" authenticated={false}/><main className="min-h-screen px-5 py-8 lg:pl-[304px] lg:pr-10"><div className="mx-auto max-w-[1500px]"><FingerprintImport/></div></main></div>;
   }
