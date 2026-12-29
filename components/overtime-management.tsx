@@ -117,40 +117,73 @@ export function OvertimeManagement() {
       const schedulesByEmployeeDate=new Map<string,any>();
       for(const sch of scheduleData||[])if(sch.schedule_status==="DAY_OFF"||sch.schedule_status==="HOLIDAY")schedulesByEmployeeDate.set(sch.employee_id+"|"+sch.work_date,sch);
       const scansBySchedule=new Map<string,{schedule:any;scans:any[]}>();
-      const dateKey=(d:Date)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
+      // Always derive the scan's calendar date in Asia/Jakarta, never from the browser/server local timezone.
+      const jakartaDateKey=(value:string|Date)=>{
+        const instant=value instanceof Date?value:new Date(value);
+        if(!Number.isFinite(instant.getTime()))return "";
+        const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(instant);
+        const part=(type:string)=>parts.find(x=>x.type===type)?.value||"";
+        return part("year")+"-"+part("month")+"-"+part("day");
+      };
+      const addDays=(date:string,days:number)=>{
+        const [year,month,day]=date.split("-").map(Number);
+        const utc=new Date(Date.UTC(year,month-1,day+days));
+        return utc.getUTCFullYear()+"-"+String(utc.getUTCMonth()+1).padStart(2,"0")+"-"+String(utc.getUTCDate()).padStart(2,"0");
+      };
       const mappings=(mappingData||[]) as Array<{source_device:string;device_user_id:string;employee_id:string;effective_from:string;effective_to:string|null;is_active:boolean}>;
+      const logsByEmployee=new Map<string,any[]>();
       for(const raw of rawData||[]){
         const deviceId=String(raw.device_user_id||raw.raw_payload?.no_id||"").trim();
-        const ts=new Date(raw.scan_at);
-        const scanDate=dateKey(ts);
+        const scanDate=jakartaDateKey(raw.scan_at);
         const matching=mappings.filter(m=>m.device_user_id.trim()===deviceId&&m.effective_from<=scanDate&&(!m.effective_to||m.effective_to>=scanDate));
         const active=matching.filter(m=>m.is_active);
-        // Follow the same explicit, date-effective device mapping as attendance.
-        // Do not silently identify a device by imported NPK or stale payload metadata.
-        if(!deviceId||active.length!==1)continue;
+        // Do not guess identity from imported NPK when the effective device mapping is missing or ambiguous.
+        if(!deviceId||!scanDate||active.length!==1)continue;
         const employeeId=active[0].employee_id;
-        if(raw.npk&&String(raw.npk).trim()!==String((employeeById.get(employeeId) as any)?.npk||""))continue;
-        let schedule=schedulesByEmployeeDate.get(employeeId+"|"+dateKey(ts));
-        if(!schedule){
-          const prior=new Date(ts);prior.setDate(prior.getDate()-1);
-          const possible=schedulesByEmployeeDate.get(employeeId+"|"+dateKey(prior));
-          const sh=possible?(Array.isArray(possible.shifts)?possible.shifts[0]:possible.shifts):null;
-          if(possible&&sh?.is_overnight)schedule=possible;
+        const employee=employeeById.get(employeeId) as any;
+        if(!employee)continue;
+        if(raw.npk&&String(raw.npk).trim()!==String(employee.npk||""))continue;
+        const employeeLogs=logsByEmployee.get(employeeId)||[];
+        employeeLogs.push(raw);logsByEmployee.set(employeeId,employeeLogs);
+      }
+      const maximumCandidateMinutes=24*60;
+      for(const [employeeId,employeeLogs] of logsByEmployee.entries()){
+        const ordered=[...employeeLogs].sort((a,b)=>new Date(a.scan_at).getTime()-new Date(b.scan_at).getTime());
+        for(const raw of ordered){
+          const scanDate=jakartaDateKey(raw.scan_at);
+          const sameDaySchedule=schedulesByEmployeeDate.get(employeeId+"|"+scanDate);
+          const priorDaySchedule=schedulesByEmployeeDate.get(employeeId+"|"+addDays(scanDate,-1));
+          // A next-calendar-day scan may belong to the previous DAY_OFF/HOLIDAY work date.
+          // This association is intentionally independent of the shift's is_overnight flag.
+          const priorCandidate=(priorDaySchedule?._overtimeCandidateEndAt||null);
+          let schedule=sameDaySchedule||priorDaySchedule;
+          if(!schedule)continue;
+          if(schedule===priorDaySchedule&&sameDaySchedule){
+            // The employee has a new DAY_OFF/HOLIDAY schedule today. Do not attach a scan to yesterday.
+            schedule=sameDaySchedule;
+          }
+          const timestamp=new Date(raw.scan_at).getTime();
+          const windowStart=Date.parse(schedule.work_date+"T00:00:00+07:00");
+          const windowEnd=windowStart+maximumCandidateMinutes*60000;
+          if(!Number.isFinite(timestamp)||timestamp<windowStart||timestamp>windowEnd)continue;
+          const group=scansBySchedule.get(schedule.id)||{schedule,scans:[]};
+          group.scans.push(raw);scansBySchedule.set(schedule.id,group);
         }
-        if(!schedule||savedHolidayScheduleIds.has(schedule.id))continue;
-        const group=scansBySchedule.get(schedule.id)||{schedule,scans:[]};
-        group.scans.push(raw);scansBySchedule.set(schedule.id,group);
       }
       const holidayRows:HolidayCandidate[]=[];
       for(const {schedule,scans} of scansBySchedule.values()){
         const emp=employeeById.get(schedule.employee_id) as any;if(!emp)continue;
         const ordered=[...scans].sort((x,y)=>new Date(x.scan_at).getTime()-new Date(y.scan_at).getTime());
-        const isIn=(r:any)=>["IN","C/MASUK","MASUK"].includes(String(r.raw_payload?.direction||"").toUpperCase())||/masuk/i.test(String(r.raw_payload?.status||""));
-        const isOut=(r:any)=>["OUT","C/KELUAR","KELUAR"].includes(String(r.raw_payload?.direction||"").toUpperCase())||/keluar/i.test(String(r.raw_payload?.status||""));
-        const firstIn=ordered.find(isIn),lastOut=[...ordered].reverse().find(isOut);
-        const complete=Boolean(firstIn&&lastOut&&new Date(lastOut.scan_at)>new Date(firstIn.scan_at));
-        const first=firstIn||ordered[0],last=lastOut||ordered[ordered.length-1];
-        holidayRows.push({id:schedule.id,employee_id:schedule.employee_id,work_date:schedule.work_date,start_at:first.scan_at,end_at:last.scan_at,source_work_schedule_id:schedule.id,source_fingerprint_in_log_id:firstIn?.id||null,source_fingerprint_out_log_id:lastOut?.id||null,needs_review:!complete,detected_minutes:complete?Math.floor((new Date(last.scan_at).getTime()-new Date(first.scan_at).getTime())/60000):0,schedule_status:schedule.schedule_status,placement:emp.placement||null,employee:{npk:emp.npk,full_name:emp.full_name}});
+        const direction=(r:any)=>String(r.raw_payload?.direction||r.raw_payload?.status||"").trim().toUpperCase();
+        const isIn=(r:any)=>["IN","C/MASUK","MASUK"].includes(direction(r))||/masuk/i.test(direction(r));
+        const isOut=(r:any)=>["OUT","C/KELUAR","KELUAR"].includes(direction(r))||/keluar/i.test(direction(r));
+        const firstIn=ordered.find(isIn);
+        const lastOut=[...ordered].reverse().find(r=>isOut(r)&&(!firstIn||new Date(r.scan_at)>new Date(firstIn.scan_at)));
+        const first=firstIn||ordered[0];
+        const last=lastOut||ordered[ordered.length-1];
+        const detectedMinutes=firstIn&&lastOut?Math.floor((new Date(lastOut.scan_at).getTime()-new Date(firstIn.scan_at).getTime())/60000):0;
+        const validPair=Boolean(firstIn&&lastOut&&detectedMinutes>0&&detectedMinutes<=maximumCandidateMinutes);
+        holidayRows.push({id:schedule.id,employee_id:schedule.employee_id,work_date:schedule.work_date,start_at:first.scan_at,end_at:last.scan_at,source_work_schedule_id:schedule.id,source_fingerprint_in_log_id:firstIn?.id||null,source_fingerprint_out_log_id:lastOut?.id||null,needs_review:!validPair,detected_minutes:validPair?detectedMinutes:0,schedule_status:schedule.schedule_status,placement:emp.placement||null,employee:{npk:emp.npk,full_name:emp.full_name}});
       }
       setHolidayCandidates(holidayRows);
     } catch (e) { setError(errText(e)); setRows([]); }
