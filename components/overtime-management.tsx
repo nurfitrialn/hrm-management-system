@@ -127,7 +127,11 @@ export function OvertimeManagement() {
       setEmployees((employeeResult.data || []) as Employee[]);
       if(candidateFrom>candidateTo)throw new Error("Tanggal awal periode tidak boleh melewati tanggal akhir.");
       const savedSourceIds=new Set(((overtime.data||[]) as any[]).map(x=>x.source_attendance_id).filter(Boolean));
-      const savedHolidayScheduleIds=new Set(((overtime.data||[]) as any[]).map(x=>x.source_work_schedule_id).filter(Boolean));
+      // Do not regenerate a holiday schedule that already has an overtime record.
+      // The employee/date fallback covers older records missing source_work_schedule_id.
+      const savedHolidayRecords=((overtime.data||[]) as any[]).filter(x=>x.source_type==="HOLIDAY_FINGERPRINT");
+      const savedHolidayScheduleIds=new Set(savedHolidayRecords.map(x=>x.source_work_schedule_id).filter(Boolean));
+      const savedHolidayEmployeeDates=new Set(savedHolidayRecords.map(x=>String(x.employee_id)+"|"+String(x.work_date)));
       const [{data:attendanceData,error:attendanceError},{data:scheduleData,error:scheduleError},{data:rawData,error:rawError},{data:mappingData,error:mappingError}]=await Promise.all([
         db.from("attendance_records").select("id,work_schedule_id,employee_id,attendance_date,check_in,check_out,verification_status,status,employee:employees(npk,full_name,placement,departments(name),positions(name))").in("verification_status",["VERIFIED","LOCKED"]).gte("attendance_date",candidateFrom).lte("attendance_date",candidateTo).order("attendance_date",{ascending:false}).limit(3000),
         db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shift_id,shifts:shifts(shift_code,start_time,end_time,is_overnight)").gte("work_date",new Date(new Date(candidateFrom+"T00:00:00").getTime()-86400000).toISOString().slice(0,10)).lte("work_date",candidateTo),
@@ -145,7 +149,12 @@ export function OvertimeManagement() {
 
       const employeeById=new Map((employeeResult.data||[]).map((e:any)=>[e.id,e]));
       const schedulesByEmployeeDate=new Map<string,any>();
-      for(const sch of scheduleData||[])if(sch.schedule_status==="DAY_OFF"||sch.schedule_status==="HOLIDAY")schedulesByEmployeeDate.set(sch.employee_id+"|"+sch.work_date,sch);
+      for(const sch of scheduleData||[]){
+        if(sch.schedule_status!=="DAY_OFF"&&sch.schedule_status!=="HOLIDAY")continue;
+        const employeeDate=String(sch.employee_id)+"|"+String(sch.work_date);
+        if(savedHolidayScheduleIds.has(sch.id)||savedHolidayEmployeeDates.has(employeeDate))continue;
+        schedulesByEmployeeDate.set(employeeDate,sch);
+      }
       const scansBySchedule=new Map<string,{schedule:any;scans:any[]}>();
       // Always derive the scan's calendar date in Asia/Jakarta, never from the browser/server local timezone.
       const jakartaDateKey=(value:string|Date)=>{
