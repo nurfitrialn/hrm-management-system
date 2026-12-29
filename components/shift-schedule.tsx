@@ -62,6 +62,14 @@ export function ShiftSchedule(){
  const [batchDetailSearch,setBatchDetailSearch]=useState("");
  const [batchReason,setBatchReason]=useState("");
  const [batchActionLoading,setBatchActionLoading]=useState(false);
+ const [recoveryFrom,setRecoveryFrom]=useState(new Date(Date.now()-30*86400000).toISOString().slice(0,10));
+ const [recoveryTo,setRecoveryTo]=useState(new Date().toISOString().slice(0,10));
+ const [recoveryDepartment,setRecoveryDepartment]=useState("ALL");
+ const [recoveryLocation,setRecoveryLocation]=useState("ALL");
+ const [recoveryPreview,setRecoveryPreview]=useState<any|null>(null);
+ const [recoveryLoading,setRecoveryLoading]=useState(false);
+ const [recoveryError,setRecoveryError]=useState("");
+ const [recoveryResult,setRecoveryResult]=useState<any|null>(null);
  const [batchEditRows,setBatchEditRows]=useState<Record<string,{status:"SCHEDULED"|"DAY_OFF"|"HOLIDAY";shift_id:string|null}>>({});
  const [showBatchEditor,setShowBatchEditor]=useState(false);
  const [cleanupTarget,setCleanupTarget]=useState<any|null>(null);
@@ -77,6 +85,43 @@ export function ShiftSchedule(){
   catch(e){setBatchError(errorText(e));}
   finally{setBatchLoading(false);}
  }
+ async function previewLegacyScheduleRecovery(){
+  setRecoveryLoading(true);setRecoveryError("");setRecoveryResult(null);setRecoveryPreview(null);
+  try{
+   if(!recoveryFrom||!recoveryTo||recoveryTo<recoveryFrom)throw new Error("Rentang tanggal recovery tidak valid.");
+   const db=createClient();
+   const {data,error}=await db.rpc("preview_legacy_schedule_batch_recovery",{
+    p_start_date:recoveryFrom,p_end_date:recoveryTo,
+    p_department_id:recoveryDepartment==="ALL"?null:recoveryDepartment,
+    p_location_label:recoveryLocation==="ALL"?null:recoveryLocation
+   });
+   if(error)throw error;
+   setRecoveryPreview(data);
+  }catch(e){setRecoveryError(errorText(e));}
+  finally{setRecoveryLoading(false);}
+ }
+ async function executeLegacyScheduleRecovery(){
+  if(!recoveryPreview||Number(recoveryPreview.total_schedules||0)<=0)return;
+  const total=Number(recoveryPreview.total_schedules||0);
+  if(!window.confirm("Pulihkan riwayat untuk "+total+" jadwal lama yang belum memiliki batch? Sistem hanya mengisi batch_id pada jadwal yang masih orphan. Nilai tanggal, shift, status, catatan, absensi, fingerprint, lembur, dan payroll tidak diubah."))return;
+  setRecoveryLoading(true);setRecoveryError("");
+  try{
+   const db=createClient();
+   const {data,error}=await db.rpc("recover_legacy_schedule_batch_history",{
+    p_start_date:recoveryFrom,p_end_date:recoveryTo,
+    p_department_id:recoveryDepartment==="ALL"?null:recoveryDepartment,
+    p_location_label:recoveryLocation==="ALL"?null:recoveryLocation,
+    p_confirm:true
+   });
+   if(error)throw error;
+   if(!(data as any)?.success)throw new Error("Recovery tidak dapat dikonfirmasi oleh database.");
+   setRecoveryResult(data);setRecoveryPreview(null);
+   await loadScheduleBatches();
+   setNotice("Recovery selesai: "+Number((data as any).total_schedules_linked||0)+" jadwal lama ditautkan ke "+Number((data as any).total_batches||0)+" batch riwayat. Jadwal aktual tidak diubah.");
+  }catch(e){setRecoveryError(errorText(e));}
+  finally{setRecoveryLoading(false);}
+ }
+
  async function openBatchDetail(batch:any){
   setSelectedBatch(batch);setBatchDetailRows([]);setBatchDetailSearch("");setBatchReason("");setBatchEditRows({});setBatchDependencies(null);
   setBatchDetailLoading(true);setBatchError("");
@@ -657,6 +702,19 @@ export function ShiftSchedule(){
   {activeScheduleTab==="history"&&<section className="space-y-4">
    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold text-slate-900">Riwayat Pembuatan Jadwal</h2><p className="text-xs text-slate-500">Batch jadwal baru tercatat di sini. Jadwal lama tanpa batch tetap berada di kalender dan tidak diberi identitas batch secara asumtif.</p></div><button onClick={()=>void loadScheduleBatches()} className="rounded-lg border px-3 py-2 text-xs"><RefreshCw size={13} className="mr-1 inline"/> Muat Ulang</button></div>
+    <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
+     <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-semibold text-amber-950">Pemulihan Riwayat Jadwal Lama</h3><p className="mt-1 text-xs text-amber-900">Fungsi umum untuk semua departemen, lokasi, dan periode. Hanya jadwal yang belum memiliki batch (batch_id kosong) yang dapat ditautkan; jadwal aktual tidak dibuat ulang atau diubah.</p></div><span className="rounded-full bg-white px-2 py-1 text-[11px] font-semibold text-amber-900">HRD / Super Admin</span></div>
+     <div className="mt-3 grid gap-3 md:grid-cols-4">
+      <label className="text-xs text-slate-700">Tanggal awal<input type="date" value={recoveryFrom} onChange={e=>{setRecoveryFrom(e.target.value);setRecoveryPreview(null);}} className={field}/></label>
+      <label className="text-xs text-slate-700">Tanggal akhir<input type="date" value={recoveryTo} onChange={e=>{setRecoveryTo(e.target.value);setRecoveryPreview(null);}} className={field}/></label>
+      <label className="text-xs text-slate-700">Departemen<select value={recoveryDepartment} onChange={e=>{setRecoveryDepartment(e.target.value);setRecoveryPreview(null);}} className={field}><option value="ALL">Semua Departemen</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+      <label className="text-xs text-slate-700">Lokasi<select value={recoveryLocation} onChange={e=>{setRecoveryLocation(e.target.value);setRecoveryPreview(null);}} className={field}><option value="ALL">Semua Lokasi</option><option value="Plant 1">Plant 1</option><option value="Plant 2">Plant 2</option></select></label>
+     </div>
+     <div className="mt-3 flex flex-wrap gap-2"><button onClick={()=>void previewLegacyScheduleRecovery()} disabled={recoveryLoading} className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-950">{recoveryLoading?"Memeriksa...":"Preview Jadwal Tanpa Batch"}</button>{recoveryPreview&&Number(recoveryPreview.total_schedules||0)>0&&<button onClick={()=>void executeLegacyScheduleRecovery()} disabled={recoveryLoading} className="rounded-lg bg-[#176044] px-3 py-2 text-xs font-semibold text-white">{recoveryLoading?"Memproses...":"Pulihkan Riwayat yang Ditampilkan"}</button>}</div>
+     {recoveryError&&<p role="alert" className="mt-3 rounded-lg border border-rose-200 bg-white p-3 text-xs text-rose-700">{recoveryError}</p>}
+     {recoveryPreview&&<div className="mt-3 rounded-lg border border-amber-200 bg-white p-3"><div className="grid grid-cols-2 gap-2 sm:grid-cols-3"><div><p className="text-[11px] text-slate-500">Jadwal tanpa batch</p><b className="text-xl">{recoveryPreview.total_schedules||0}</b></div><div><p className="text-[11px] text-slate-500">Karyawan terdampak</p><b className="text-xl">{recoveryPreview.total_employees||0}</b></div><div><p className="text-[11px] text-slate-500">Kelompok batch</p><b className="text-xl">{Array.isArray(recoveryPreview.groups)?recoveryPreview.groups.length:0}</b></div></div>{Array.isArray(recoveryPreview.groups)&&recoveryPreview.groups.length>0&&<div className="mt-3 overflow-x-auto"><table className="w-full text-left text-xs"><thead className="bg-slate-50"><tr><th className="p-2">Departemen</th><th className="p-2">Lokasi</th><th className="p-2">Karyawan</th><th className="p-2">Jadwal</th></tr></thead><tbody>{recoveryPreview.groups.map((g:any,i:number)=><tr key={String(g.department_id||"none")+"|"+g.location_label+"|"+i} className="border-t"><td className="p-2">{g.department_name||"Tanpa Departemen"}</td><td className="p-2">{g.location_label}</td><td className="p-2">{g.employee_count}</td><td className="p-2">{g.schedule_count}</td></tr>)}</tbody></table></div>}{Number(recoveryPreview.total_schedules||0)===0&&<p className="mt-2 text-xs text-slate-600">Tidak ada jadwal tanpa batch pada filter ini.</p>}<p className="mt-2 text-[11px] text-slate-500">Batas satu proses: maksimal 367 hari. Proses dapat dijalankan berulang untuk periode/filter lain; jadwal yang sudah tertaut otomatis dilewati.</p></div>}
+     {recoveryResult&&<p className="mt-3 rounded-lg border border-emerald-200 bg-white p-3 text-xs text-emerald-800">Recovery terakhir: {recoveryResult.total_schedules_linked||0} jadwal · {recoveryResult.total_batches||0} batch.</p>}
+    </div>
     <div className="mt-4 grid gap-3 sm:grid-cols-3"><div className="rounded-xl bg-emerald-50 p-3"><p className="text-xs text-emerald-700">Batch aktif</p><b className="text-2xl">{scheduleBatches.filter(x=>x.status==="ACTIVE").length}</b></div><div className="rounded-xl bg-amber-50 p-3"><p className="text-xs text-amber-700">Batch direvisi</p><b className="text-2xl">{scheduleBatches.filter(x=>x.status==="REVISED").length}</b></div><div className="rounded-xl bg-slate-100 p-3"><p className="text-xs text-slate-600">Batch dibatalkan</p><b className="text-2xl">{scheduleBatches.filter(x=>x.status==="CANCELLED").length}</b></div></div>
     <div className="mt-4 grid gap-3 md:grid-cols-4"><select value={batchDepartment} onChange={e=>setBatchDepartment(e.target.value)} className={field}><option value="ALL">Semua Departemen</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select><select value={batchLocation} onChange={e=>setBatchLocation(e.target.value)} className={field}><option value="ALL">Semua Lokasi</option><option>Plant 1</option><option>Plant 2</option></select><select value={batchStatus} onChange={e=>setBatchStatus(e.target.value)} className={field}><option value="ALL">Semua Status</option><option value="ACTIVE">AKTIF</option><option value="REVISED">DIREVISI</option><option value="CANCELLED">DIBATALKAN</option></select><div className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={batchSearch} onChange={e=>setBatchSearch(e.target.value)} placeholder="Cari batch / departemen" className={field+" pl-9"}/></div></div>
     {batchError&&<p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{batchError}</p>}
