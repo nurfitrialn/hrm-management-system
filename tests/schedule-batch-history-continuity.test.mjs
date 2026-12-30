@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const schedules = readFileSync(new URL("../components/shift-schedule.tsx", import.meta.url), "utf8");
 const migration = readFileSync(new URL("../supabase/migrations/101_work_schedule_batch_membership_history.sql", import.meta.url), "utf8");
+const lifecycle = readFileSync(new URL("../supabase/migrations/102_atomic_schedule_lifecycle.sql", import.meta.url), "utf8");
 
 test("Planner loads source batch id with every schedule row", () => {
   const load = schedules.slice(schedules.indexOf("async function loadScheduleData"), schedules.indexOf("useEffect(()=>{void loadScheduleData"));
@@ -28,7 +29,7 @@ test("referenced and legacy rows remain read-only in selected batch detail", () 
 
 test("manual planner changes use atomic RPC and do not rewrite original batch_id", () => {
   const save = schedules.slice(schedules.indexOf("async function saveScheduleChanges"), schedules.indexOf("async function deleteScheduleCell"));
-  assert.match(save, /save_manual_work_schedule_batch/);
+  assert.match(save, /apply_work_schedule_batch_changes/);
   assert.doesNotMatch(save, /\.update\(\{[\s\S]*batch_id/);
   assert.match(migration, /create or replace function public\.save_manual_work_schedule_batch/);
   assert.match(migration, /insert into public\.work_schedule_batch_items/);
@@ -37,7 +38,8 @@ test("manual planner changes use atomic RPC and do not rewrite original batch_id
 test("membership references preserve schedule ownership and append-only history", () => {
   assert.match(migration, /work_schedule_batch_items/);
   assert.match(migration, /unique \(batch_id, work_schedule_id\)/);
-  assert.match(migration, /ownership_preserved/);
+  assert.match(lifecycle, /ownership_preserved/);
+  assert.match(lifecycle, /Batch asal jadwal tidak boleh dipindahkan/);
   assert.match(migration, /create or replace function public\.reference_existing_work_schedules_to_batch/);
   assert.match(migration, /create or replace function public\.get_work_schedule_batch_history/);
   assert.doesNotMatch(migration, /grant\s+(update|delete).*work_schedule_batch_items/i);
