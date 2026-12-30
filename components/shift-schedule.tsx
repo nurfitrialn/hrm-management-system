@@ -181,54 +181,32 @@ export function ShiftSchedule(){
   setBatchDetailLoading(true);setBatchError("");
   try{
    const db=createClient();
-   // The batch relation identifies the employees included in that batch.
-   // Then load every work_schedule for those employees inside the batch date range,
-   // regardless of which batch originally created or last revised the row.
-   const {data:batchRows,error:batchRowsError}=await db.from("work_schedules")
-    .select("employee_id")
+   // A manual batch contains only cells that were actually changed. Do not infer
+   // its employee scope from existing schedule rows: that would hide employees
+   // whose changed cells were not linked and would mix records from other batches.
+   const {data:linkedRows,error:linkedError}=await db.from("work_schedules")
+    .select("id,batch_id,employee_id,work_date,schedule_status,shift_id,notes,employees:employee_id(id,npk,full_name,department_id,placement,departments:department_id(name),positions:position_id(name)),shifts:shift_id(shift_code,shift_name,start_time,end_time)")
     .eq("batch_id",batch.id)
     .gte("work_date",batch.start_date)
     .lte("work_date",batch.end_date)
-    .order("employee_id")
-    .limit(10000);
-   if(batchRowsError)throw batchRowsError;
-   const employeeIds=Array.from(new Set((batchRows||[]).map((row:any)=>row.employee_id).filter(Boolean)));
-   if(!employeeIds.length){
-    setBatchDetailRows([]);
-   }else{
-    const pageSize=1000;
-    const allRows:any[]=[];
-    for(let offset=0;offset<employeeIds.length;offset+=pageSize){
-     const employeePage=employeeIds.slice(offset,offset+pageSize);
-     const {data,error}=await db.from("work_schedules")
-      .select("id,batch_id,employee_id,work_date,schedule_status,shift_id,notes,employees:employee_id(id,npk,full_name,department_id,placement,departments:department_id(name),positions:position_id(name)),shifts:shift_id(shift_code,shift_name,start_time,end_time)")
-      .in("employee_id",employeePage)
-      .gte("work_date",batch.start_date)
-      .lte("work_date",batch.end_date)
-      .order("work_date",{ascending:true})
-      .order("employee_id",{ascending:true})
-      .range(0,9999);
-     if(error)throw error;
-     allRows.push(...(data||[]));
-    }
-    const sortedRows=allRows.sort((a,b)=>String(a.work_date).localeCompare(String(b.work_date))||String(a.employees?.full_name||"").localeCompare(String(b.employees?.full_name||""))||String(a.employee_id).localeCompare(String(b.employee_id)));
-    const seen=new Map<string,number>();
-    for(const row of sortedRows){
-     const key=String(row.employee_id)+"|"+String(row.work_date);
-     seen.set(key,(seen.get(key)||0)+1);
-    }
-    const duplicateKeys=new Set(Array.from(seen.entries()).filter(([,count])=>count>1).map(([key])=>key));
-    const annotatedRows=sortedRows.map((row:any)=>{
-     const key=String(row.employee_id)+"|"+String(row.work_date);
-     const sourceBatch=(row.batch_id&&row.batch_id===batch.id)?"Batch ini":row.batch_id?"Batch lain":"Legacy / Tidak diketahui";
-     const protectedStatus=Boolean(row.notes&&/protected|terlindungi/i.test(String(row.notes)));
-     const changeStatus=duplicateKeys.has(key)?"ANOMALI — DUPLIKAT":(sourceBatch==="Batch ini"?"BARU / TERKAIT BATCH INI":sourceBatch==="Batch lain"?"TIDAK BERUBAH (BATCH SEBELUMNYA)":"LEGACY / TIDAK DIKETAHUI");
-     return {...row,history_source_batch:sourceBatch,history_change_status:protectedStatus?"TERLINDUNGI":changeStatus,history_duplicate:duplicateKeys.has(key)};
-    });
-    setBatchDetailRows(annotatedRows);
+    .order("work_date",{ascending:true})
+    .order("employee_id",{ascending:true})
+    .range(0,9999);
+   if(linkedError)throw linkedError;
+   const sortedRows=(linkedRows||[]).sort((a:any,b:any)=>String(a.work_date).localeCompare(String(b.work_date))||String(a.employees?.full_name||"").localeCompare(String(b.employees?.full_name||""))||String(a.employee_id).localeCompare(String(b.employee_id)));
+   const seen=new Map<string,number>();
+   for(const row of sortedRows){
+    const key=String(row.employee_id)+"|"+String(row.work_date);
+    seen.set(key,(seen.get(key)||0)+1);
    }
-   // Read-only audit of legacy schedule/shift mismatches for the employees represented by this batch.
-   const batchEmployeeIds=Array.from(new Set((batchRows||[]).map((row:any)=>row.employee_id).filter(Boolean)));
+   const duplicateKeys=new Set(Array.from(seen.entries()).filter(([,count])=>count>1).map(([key])=>key));
+   const annotatedRows=sortedRows.map((row:any)=>{
+    const key=String(row.employee_id)+"|"+String(row.work_date);
+    const protectedStatus=Boolean(row.notes&&/protected|terlindungi/i.test(String(row.notes)));
+    return {...row,history_source_batch:"Batch ini",history_change_status:protectedStatus?"TERLINDUNGI":duplicateKeys.has(key)?"ANOMALI — DUPLIKAT":"TERKAIT BATCH INI",history_duplicate:duplicateKeys.has(key)};
+   });
+   setBatchDetailRows(annotatedRows);
+   const batchEmployeeIds=Array.from(new Set(sortedRows.map((row:any)=>row.employee_id).filter(Boolean)));
    if(batchEmployeeIds.length){
     const {data:anomalyRows,error:anomalyError}=await db.from("work_schedules")
      .select("id,employee_id,work_date,schedule_status,shift_id,shifts:shift_id(shift_code,start_time,end_time),employees:employee_id(id,npk,full_name,placement)")
@@ -244,7 +222,6 @@ export function ShiftSchedule(){
      const shift=Array.isArray(row.shifts)?row.shifts[0]:row.shifts;
      return placement.includes("plant 1")&&row.schedule_status==="SCHEDULED"&&Boolean(shift?.shift_code)&&shift.shift_code!=="PLANT1";
     });
-    // Keep audit summary separately from schedule records; never mutate historical rows here.
     setBatchPlantOneShiftAnomalies(plantOneAnomalies);
    }else setBatchPlantOneShiftAnomalies([]);
    const {data:dependencies,error:dependencyError}=await db.rpc("get_work_schedule_batch_dependencies",{p_batch_id:batch.id});
