@@ -15,12 +15,13 @@ test("standalone day-off item is removed from sidebar and module navigation", ()
   assert.doesNotMatch(navigation, /href: \"\/day-off\"/);
 });
 
-test("Shift & Jadwal renders the existing day-off management component as a tab", () => {
-  assert.match(schedule, /activeScheduleTab===\"dayoff\"/);
-  assert.match(schedule, /<DayOffManagement\/>/);
-  assert.match(schedule, /3\. Jadwal OFF/);
-  assert.ok(schedule.includes('url.searchParams.set("tab",tab==="dayoff"?"day-off":tab)'));
-  assert.match(schedule, /requested===\"day-off\"/);
+test("Shift & Jadwal integrates day-off status editing into the main work calendar", () => {
+  assert.doesNotMatch(schedule, /<DayOffManagement\/>/);
+  assert.doesNotMatch(schedule, />3\. Jadwal OFF<\/button>/);
+  assert.match(schedule, /Kalender Jadwal Kerja/);
+  assert.match(schedule, /<option value="DAY_OFF">OFF \/ Libur<\/option>/);
+  assert.match(schedule, /<option value="HOLIDAY">Libur Nasional \/ Libur Khusus<\/option>/);
+  assert.match(schedule, />Riwayat Perubahan<\/button>/);
 });
 
 test("legacy /day-off route is still statically generated and redirected to the new tab", () => {
