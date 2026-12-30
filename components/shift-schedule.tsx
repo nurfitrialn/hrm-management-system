@@ -91,6 +91,19 @@ export function ShiftSchedule(){
   catch(e){setBatchError(errorText(e));}
   finally{setBatchLoading(false);}
  }
+
+ async function fetchPagedRows<T=any>(buildPage:(from:number,to:number)=>any):Promise<T[]>{
+  const result:T[]=[];
+  const pageSize=1000;
+  for(let from=0;from<50000;from+=pageSize){
+   const {data,error}=await buildPage(from,from+pageSize-1);
+   if(error)throw error;
+   const page=(data||[]) as T[];
+   result.push(...page);
+   if(page.length<pageSize)return result;
+  }
+  throw new Error("Data jadwal melebihi batas 50.000 baris. Persempit periode atau filter sebelum melanjutkan.");
+ }
  function recoveryEmployeeMatchesFilter(employee:any){
   const q=recoveryEmployeeSearch.trim().toLowerCase();
   const nameMatch=!q||String(employee.npk||"").toLowerCase().includes(q)||String(employee.full_name||"").toLowerCase().includes(q);
