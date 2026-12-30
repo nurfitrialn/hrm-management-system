@@ -1038,7 +1038,7 @@ export function PayrollManagement() {
               bpjsHealthAmount+=(cap>0?Math.min(wageBase,cap):wageBase)*Number(assignment.amount||0)/100;
             }else if(component.code==="BPJS_KETENAGAKERJAAN"){
               const employmentSettings=bpjsSettings.employment||{};
-              const employmentResult=calculateBpjsEmploymentEmployeeDeduction(wageBase,employmentSettings);
+              const employmentResult=calculateBpjsEmploymentEmployeeDeduction(wageBase,employmentSettings,assignment.amount);
               if(employmentResult.status==="KNOWN")bpjsEmploymentAmount+=Number(employmentResult.amount||0);
               else{
                 bpjsStatus="PENDING";
@@ -1942,7 +1942,7 @@ export function PayrollManagement() {
     else if(component?.calculation_method==="PERCENTAGE"){
       const setting=type==="HEALTH"?effectiveBpjsSettings.health:type==="EMPLOYMENT"?effectiveBpjsSettings.employment:null;
       if(!preview||preview.bpjsStatus!=="KNOWN"||preview.basePay===null||!setting?.wage_base){
-        amountNote="Nominal tersedia setelah Pratinjau Payroll berhasil menghitung dasar upah.";
+        amountNote="Nominal tersedia setelah Pratinjau Payroll berhasil menghitung dasar upah dan status perhitungan BPJS tervalidasi.";
       }else{
         const roleAllowance=preview.items.filter(row=>row.code==="TUNJ_JABATAN"&&row.method==="FIXED").reduce((sum,row)=>sum+Number(row.amount||0),0);
         const wageBase=setting.wage_base==="BASIC_PLUS_FIXED"?preview.basePay+roleAllowance:preview.basePay;
