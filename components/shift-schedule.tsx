@@ -181,47 +181,66 @@ export function ShiftSchedule(){
   setBatchDetailLoading(true);setBatchError("");
   try{
    const db=createClient();
-   // A manual batch contains only cells that were actually changed. Do not infer
-   // its employee scope from existing schedule rows: that would hide employees
-   // whose changed cells were not linked and would mix records from other batches.
-   const {data:linkedRows,error:linkedError}=await db.from("work_schedules")
+   // Primary membership comes from append-only membership history.
+   const {data:history,error:historyError}=await db.rpc("get_work_schedule_batch_history",{p_batch_id:batch.id});
+   if(historyError)throw historyError;
+   const historyItems=(history?.items||[]) as any[];
+   const scheduleIds=Array.from(new Set(historyItems.map((item:any)=>item.work_schedule_id).filter(Boolean)));
+   // Legacy batches created before migration 101 still use their original batch_id.
+   const {data:ownedRows,error:ownedError}=await db.from("work_schedules")
     .select("id,batch_id,employee_id,work_date,schedule_status,shift_id,notes,employees:employee_id(id,npk,full_name,department_id,placement,departments:department_id(name),positions:position_id(name)),shifts:shift_id(shift_code,shift_name,start_time,end_time)")
     .eq("batch_id",batch.id)
-    .gte("work_date",batch.start_date)
-    .lte("work_date",batch.end_date)
-    .order("work_date",{ascending:true})
-    .order("employee_id",{ascending:true})
-    .range(0,9999);
-   if(linkedError)throw linkedError;
-   const sortedRows=(linkedRows||[]).sort((a:any,b:any)=>String(a.work_date).localeCompare(String(b.work_date))||String(a.employees?.full_name||"").localeCompare(String(b.employees?.full_name||""))||String(a.employee_id).localeCompare(String(b.employee_id)));
-   const seen=new Map<string,number>();
-   for(const row of sortedRows){
-    const key=String(row.employee_id)+"|"+String(row.work_date);
-    seen.set(key,(seen.get(key)||0)+1);
+    .gte("work_date",batch.start_date).lte("work_date",batch.end_date)
+    .order("work_date",{ascending:true}).order("employee_id",{ascending:true}).range(0,9999);
+   if(ownedError)throw ownedError;
+   let referencedRows:any[]=[];
+   if(scheduleIds.length){
+    const {data,error}=await db.from("work_schedules")
+     .select("id,batch_id,employee_id,work_date,schedule_status,shift_id,notes,employees:employee_id(id,npk,full_name,department_id,placement,departments:department_id(name),positions:position_id(name)),shifts:shift_id(shift_code,shift_name,start_time,end_time)")
+     .in("id",scheduleIds)
+     .gte("work_date",batch.start_date).lte("work_date",batch.end_date)
+     .range(0,9999);
+    if(error)throw error;
+    referencedRows=data||[];
    }
+   const rowsById=new Map<string,any>();
+   for(const row of [...(ownedRows||[]),...referencedRows])rowsById.set(row.id,row);
+   const sourceById=new Map<string,any>();
+   for(const item of historyItems)sourceById.set(item.work_schedule_id,item);
+   const sortedRows=Array.from(rowsById.values()).sort((a:any,b:any)=>
+    String(a.work_date).localeCompare(String(b.work_date))||
+    String(a.employees?.full_name||"").localeCompare(String(b.employees?.full_name||""))||
+    String(a.employee_id).localeCompare(String(b.employee_id))
+   );
+   const seen=new Map<string,number>();
+   for(const row of sortedRows){const key=String(row.employee_id)+"|"+String(row.work_date);seen.set(key,(seen.get(key)||0)+1);}
    const duplicateKeys=new Set(Array.from(seen.entries()).filter(([,count])=>count>1).map(([key])=>key));
    const annotatedRows=sortedRows.map((row:any)=>{
     const key=String(row.employee_id)+"|"+String(row.work_date);
+    const membership=sourceById.get(row.id);
+    const owned=row.batch_id===batch.id;
     const protectedStatus=Boolean(row.notes&&/protected|terlindungi/i.test(String(row.notes)));
-    return {...row,history_source_batch:"Batch ini",history_change_status:protectedStatus?"TERLINDUNGI":duplicateKeys.has(key)?"ANOMALI — DUPLIKAT":"TERKAIT BATCH INI",history_duplicate:duplicateKeys.has(key)};
+    return {...row,
+     history_source_batch:owned?"Batch asal":membership?.action==="REFERENCED"?"Referensi batch":membership?.action==="UPDATED"?"Diperbarui dalam batch":membership?.action==="CREATED"?"Dibuat dalam batch":"Belum tertaut",
+     history_change_status:protectedStatus?"TERLINDUNGI":duplicateKeys.has(key)?"ANOMALI — DUPLIKAT":owned?"TERKAIT BATCH ASAL":membership?"TERKAIT BATCH":"BELUM TERTAUT",
+     history_action:membership?.action|| (owned?"CREATED":"UNLINKED"),
+     history_membership_id:membership?.membership_id||null,
+     history_duplicate:duplicateKeys.has(key),
+     history_read_only:!owned
+    };
    });
    setBatchDetailRows(annotatedRows);
-   // Reconcile persisted batch membership against the batch counters for audit visibility.
-   const linkedCount=sortedRows.length;
+   const ownedCount=(ownedRows||[]).length;
    const expectedCount=Number(batch.total_created||0);
-   if(linkedCount!==expectedCount){
-    setBatchError("Ketidaksesuaian data batch: metadata mencatat "+expectedCount+" jadwal, tetapi hanya "+linkedCount+" record yang masih tertaut. Data historis tidak diubah otomatis.");
+   if(ownedCount!==expectedCount){
+    setBatchError("Rekonsiliasi batch: metadata mencatat "+expectedCount+" jadwal asal, sedangkan "+ownedCount+" record masih dimiliki batch ini. Baris referensi ditampilkan terpisah; tidak ada kepemilikan yang dipindahkan.");
    }
    const batchEmployeeIds=Array.from(new Set(sortedRows.map((row:any)=>row.employee_id).filter(Boolean)));
    if(batchEmployeeIds.length){
     const {data:anomalyRows,error:anomalyError}=await db.from("work_schedules")
      .select("id,employee_id,work_date,schedule_status,shift_id,shifts:shift_id(shift_code,start_time,end_time),employees:employee_id(id,npk,full_name,placement)")
-     .in("employee_id",batchEmployeeIds)
-     .gte("work_date",batch.start_date)
-     .lte("work_date",batch.end_date)
-     .not("shift_id","is",null)
-     .order("work_date",{ascending:true})
-     .range(0,9999);
+     .in("employee_id",batchEmployeeIds).gte("work_date",batch.start_date).lte("work_date",batch.end_date)
+     .not("shift_id","is",null).order("work_date",{ascending:true}).range(0,9999);
     if(anomalyError)throw anomalyError;
     const plantOneAnomalies=(anomalyRows||[]).filter((row:any)=>{
      const placement=String(row.employees?.placement||"").trim().toLowerCase().replace(/\\s+/g," ");
@@ -236,6 +255,7 @@ export function ShiftSchedule(){
   }catch(e){setBatchError(errorText(e));}
   finally{setBatchDetailLoading(false);}
  }
+
  async function cancelBatch(){
   if(!selectedBatch||!batchReason.trim()){setBatchError("Alasan pembatalan wajib diisi.");return;}
   setBatchActionLoading(true);setBatchError("");
