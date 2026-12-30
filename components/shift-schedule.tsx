@@ -57,7 +57,7 @@ export function ShiftSchedule(){
  const [selectedBatch,setSelectedBatch]=useState<any|null>(null);
  const [batchDetailRows,setBatchDetailRows]=useState<any[]>([]);
  const [batchPlantOneShiftAnomalies,setBatchPlantOneShiftAnomalies]=useState<any[]>([]);
- const [batchDependencies,setBatchDependencies]=useState<{schedule_count:number;attendance_count:number;overtime_count:number;payroll_count:number;can_cancel:boolean}|null>(null);
+ const [batchDependencies,setBatchDependencies]=useState<{schedule_count:number;attendance_count:number;overtime_count:number;payroll_count:number;can_cancel:boolean;history_count?:number;history_event_count?:number;visible_row_count?:number}|null>(null);
  const [batchDetailLoading,setBatchDetailLoading]=useState(false);
  const [batchDetailSearch,setBatchDetailSearch]=useState("");
  const [batchReferenceSearch,setBatchReferenceSearch]=useState("");
