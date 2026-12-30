@@ -206,6 +206,12 @@ export function ShiftSchedule(){
     return {...row,history_source_batch:"Batch ini",history_change_status:protectedStatus?"TERLINDUNGI":duplicateKeys.has(key)?"ANOMALI — DUPLIKAT":"TERKAIT BATCH INI",history_duplicate:duplicateKeys.has(key)};
    });
    setBatchDetailRows(annotatedRows);
+   // Reconcile persisted batch membership against the batch counters for audit visibility.
+   const linkedCount=sortedRows.length;
+   const expectedCount=Number(batch.total_created||0);
+   if(linkedCount!==expectedCount){
+    setBatchError("Ketidaksesuaian data batch: metadata mencatat "+expectedCount+" jadwal, tetapi hanya "+linkedCount+" record yang masih tertaut. Data historis tidak diubah otomatis.");
+   }
    const batchEmployeeIds=Array.from(new Set(sortedRows.map((row:any)=>row.employee_id).filter(Boolean)));
    if(batchEmployeeIds.length){
     const {data:anomalyRows,error:anomalyError}=await db.from("work_schedules")
