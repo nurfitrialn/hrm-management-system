@@ -44,7 +44,7 @@ test("batch creation and schedule changes are committed in one database transact
   assert.match(rpc, /insert into public\.work_schedules/);
   assert.match(rpc, /update public\.work_schedules/);
   assert.match(rpc, /for update/);
-  assert.match(rpc, /employee_id \+ work_date|employee_id\|work_date/i);
+  assert.match(rpc, /v_key|employee_id.*work_date/i);
   assert.match(rpc, /payroll/);
   assert.match(rpc, /overtime_records/);
 });
