@@ -35,7 +35,9 @@ test("only genuinely missing employee-date rows are inserted and no mismatched s
   assert.match(fn, /const inserts=insertRows\.map/);
   assert.doesNotMatch(fn, /\.update\(/);
   assert.doesNotMatch(fn, /\.delete\(/);
-  assert.match(fn, /Jadwal salah mapping tidak diduplikasi atau ditimpa/);
+  assert.match(fn, /Jadwal anomali tidak diubah otomatis/);
+  assert.match(fn, /apply_work_schedule_batch_changes/);
+  assert.doesNotMatch(fn, /from\\("work_schedule_batches"\\)\\.insert/);
 });
 
 test("audit summary reports valid, missing, correction, and protected categories", () => {
