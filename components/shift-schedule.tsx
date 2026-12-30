@@ -60,6 +60,11 @@ export function ShiftSchedule(){
  const [batchDependencies,setBatchDependencies]=useState<{schedule_count:number;attendance_count:number;overtime_count:number;payroll_count:number;can_cancel:boolean}|null>(null);
  const [batchDetailLoading,setBatchDetailLoading]=useState(false);
  const [batchDetailSearch,setBatchDetailSearch]=useState("");
+ const [batchReferenceSearch,setBatchReferenceSearch]=useState("");
+ const [batchReferenceResults,setBatchReferenceResults]=useState<any[]>([]);
+ const [batchReferenceLoading,setBatchReferenceLoading]=useState(false);
+ const [batchReferenceError,setBatchReferenceError]=useState("");
+
  const [batchReason,setBatchReason]=useState("");
  const [batchActionLoading,setBatchActionLoading]=useState(false);
  const [recoveryFrom,setRecoveryFrom]=useState(new Date(Date.now()-30*86400000).toISOString().slice(0,10));
