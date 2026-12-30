@@ -968,19 +968,16 @@ export function PayrollManagement() {
             transportDetail="Transport harian: "+eligibleDays+" hari masuk terverifikasi × Rp "+dailyTransportRate.toLocaleString("id-ID")+"/hari (jarak "+transportDistance+" km). Tidak menggunakan prorata bulanan.";
           }
         }else if(transportEligibility.status==="MONTHLY"&&isMonthlyPayroll&&transportItem){
-          // The Plant 1 Head of Production exception follows the confirmed company rule:
-          // monthly transport uses a 25-day denominator. Other employees keep the existing
-          // policy denominator so this exception does not alter general payroll settings.
-          const transportPolicySettings=effectivePolicySet.bySection.transport?.transport_settings||effectivePolicySet.bySection.transport?.settings||{};
-          const configuredBasis=Number(transportPolicySettings.monthly_prorata_days||transportPolicySettings.monthly_prorata_basis_days||22);
-          const basis=isPlant1HeadOfProduction?25:([20,22,25].includes(configuredBasis)?configuredBasis:22);
-          const eligibleDays=Math.max(0,presentDays-approvedPaidLeaveDays);
-          if(!Number.isFinite(Number(transportItem.amount))||Number(transportItem.amount)<0){
+          // Monthly regular transport is a fixed monthly assignment: pay the stored
+          // employee-specific amount in full. Prorata applies only to the separate
+          // approved holiday-overtime transport component below.
+          const monthlyTransportAmount=Number(transportItem.amount);
+          if(!Number.isFinite(monthlyTransportAmount)||monthlyTransportAmount<0){
             transportAmount=null;transportStatus="PENDING";transportDetail="Nominal transport bulanan tidak valid.";
           }else{
-            transportAmount=calculateMonthlyProrata(Number(transportItem.amount),basis,eligibleDays).amount;
+            transportAmount=monthlyTransportAmount;
             transportStatus="KNOWN";
-            transportDetail="Transport bulanan: Rp "+Number(transportItem.amount).toLocaleString("id-ID")+" ÷ "+basis+" × "+eligibleDays+" hari eligible terverifikasi.";
+            transportDetail="Transport bulanan reguler dibayar penuh sesuai nominal penetapan aktif: Rp "+monthlyTransportAmount.toLocaleString("id-ID")+". Tidak diprorata berdasarkan hari hadir.";
           }
         }else if(transportEligibility.status==="MONTHLY"&&isMonthlyPayroll&&!transportItem){
           transportAmount=null;transportStatus="PENDING";transportDetail=transportAssignmentDetail;
