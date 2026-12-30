@@ -622,7 +622,7 @@ begin
   if jsonb_array_length(p_reviews)>2000 then
     raise exception 'Maksimal 2.000 keputusan OFF dalam satu transaksi.';
   end if;
-  if p_decision not in ('APPROVED','REJECTED') then raise exception 'Keputusan tidak valid.'; end if;
+  if p_decision is null or p_decision not in ('APPROVED','REJECTED') then raise exception 'Keputusan tidak valid.'; end if;
   if length(btrim(coalesce(p_review_note,'')))=0 then raise exception 'Catatan pemeriksaan HRD wajib diisi.'; end if;
   for v_item in select value from jsonb_array_elements(p_reviews) loop
     perform public.review_fingerprint_off_day(
