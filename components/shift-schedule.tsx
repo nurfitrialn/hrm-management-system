@@ -584,10 +584,7 @@ export function ShiftSchedule(){
    if(authError)throw authError;
    if(!user)throw new Error("Sesi login berakhir.");
    const changedRows=scheduleRows.filter(r=>r.id.startsWith("new:")||Boolean(r._dirty));
-   if(!changedRows.length){
-    setScheduleNotice("Tidak ada perubahan jadwal untuk disimpan.");
-    return;
-   }
+   if(!changedRows.length){setScheduleNotice("Tidak ada perubahan jadwal untuk disimpan.");return;}
    if(!scheduleFrom||!scheduleTo||scheduleTo<scheduleFrom)throw new Error("Rentang tanggal batch tidak valid.");
    const keys=new Set<string>();
    for(const row of changedRows){
@@ -628,8 +625,7 @@ export function ShiftSchedule(){
     status:"ACTIVE",created_by:user.id
    }).select("*").single();
    if(batchError)throw batchError;
-   // Persist one row at a time so a partial failure is reported instead of a false success.
-   // Batch metadata is created first; if any write fails, the batch is marked CANCELLED below.
+   // Keep a precise split between rows inserted and existing rows revised.
    try{
     for(const row of inserts){
      const {error}=await db.from("work_schedules").insert({
@@ -645,15 +641,17 @@ export function ShiftSchedule(){
      }).eq("id",row.id);
      if(error)throw error;
     }
+    const {count:linkedCount,error:countError}=await db.from("work_schedules").select("id",{count:"exact",head:true}).eq("batch_id",batch.id).gte("work_date",scheduleFrom).lte("work_date",scheduleTo);
+    if(countError)throw countError;
+    if(Number(linkedCount||0)!==changedRows.length)throw new Error("Verifikasi batch gagal: "+Number(linkedCount||0)+" dari "+changedRows.length+" perubahan tertaut.");
    }catch(writeError){
     await db.from("work_schedule_batches").update({status:"CANCELLED"}).eq("id",batch.id);
     throw writeError;
    }
-   setScheduleNotice("Batch "+batch.batch_code+": "+changedRows.length+" perubahan jadwal berhasil disimpan dan tercatat di Riwayat Pembuatan Jadwal.");
+   setScheduleNotice("Batch "+batch.batch_code+": "+changedRows.length+" jadwal tertaut ("+inserts.length+" baru, "+updates.length+" diperbarui). Slot kalender yang tidak diubah tidak dimasukkan ke batch.");
    await Promise.all([loadScheduleData(),loadScheduleBatches()]);
   }catch(e){setScheduleError(errorText(e));}finally{setScheduleSaving(false);}
  }
-
  async function deleteScheduleCell(row:any){
   if(row.id.startsWith("new:")){setScheduleRows(old=>old.filter(r=>r.id!==row.id));return;}
   if(!window.confirm("Hapus jadwal ini? Pastikan tidak ada absensi terkait."))return;
