@@ -1,6 +1,6 @@
 "use client";
 
-import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "@/lib/payroll-calculation.mjs";
+import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, calculateBpjsEmploymentEmployeeDeduction, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "@/lib/payroll-calculation.mjs";
 import {useEffect, useMemo, useState, type FormEvent, useRef} from "react";
 import { createClient } from "@/lib/supabase/client";
 import { calculateHolidayOvertimeTransport } from "@/lib/holiday-overtime-transport.mjs";
@@ -1027,12 +1027,23 @@ export function PayrollManagement() {
               issues.push(component.name+": persentase tersimpan, tetapi dasar upah atau kebijakan BPJS APPROVED belum tersedia.");
               continue;
             }
-            const wageBase=basisSetting.wage_base==="BASIC_PLUS_FIXED"?resolvedBasePay+roleAllowance:resolvedBasePay;
+            // Daily-paid employees: first aggregate verified payable workdays,
+            // then apply BPJS percentage to the resulting period wage base.
+            const periodBasicWage=comp?.pay_type==="DAILY"
+              ?Number(comp.daily_rate||0)*payableDays
+              :resolvedBasePay;
+            const wageBase=basisSetting.wage_base==="BASIC_PLUS_FIXED"?periodBasicWage+roleAllowance:periodBasicWage;
             if(component.code==="BPJS_KESEHATAN"){
               const cap=Number(basisSetting.monthly_wage_cap||0);
               bpjsHealthAmount+=(cap>0?Math.min(wageBase,cap):wageBase)*Number(assignment.amount||0)/100;
-            }else{
-              bpjsEmploymentAmount+=wageBase*Number(assignment.amount||0)/100;
+            }else if(component.code==="BPJS_KETENAGAKERJAAN"){
+              const employmentSettings=bpjsSettings.employment||{};
+              const employmentResult=calculateBpjsEmploymentEmployeeDeduction(wageBase,employmentSettings);
+              if(employmentResult.status==="KNOWN")bpjsEmploymentAmount+=Number(employmentResult.amount||0);
+              else{
+                bpjsStatus="PENDING";
+                issues.push("BPJS Ketenagakerjaan: "+employmentResult.reason);
+              }
             }
             continue;
           }
