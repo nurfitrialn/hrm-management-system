@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes, resolvePtAppTransportEligibility } from "../lib/payroll-calculation.mjs";
+import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, calculateBpjsEmploymentEmployeeDeduction, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes, resolvePtAppTransportEligibility } from "../lib/payroll-calculation.mjs";
 
 test("daily pay counts unique verified payable dates and excludes unpaid dates",()=>{
   const result=calculateDailyPay(115000,["2026-11-30","2026-11-30","2026-12-01"],["2026-12-01"]);
@@ -354,4 +354,38 @@ test("Plant 1 employees other than Head of Production remain excluded",()=>{
 
 test("Plant 1 Head of Production cannot receive daily transport",()=>{
   assert.equal(resolvePtAppTransportEligibility("Plant 1","DAILY",true).status,"NOT_APPLICABLE");
+});
+
+test("BPJS Ketenagakerjaan employee deduction sums JHT and JP using their configured employee rates",()=>{
+  const result=calculateBpjsEmploymentEmployeeDeduction(5000000,{
+    jht:{enabled:true,employee_rate:2},
+    jp:{enabled:true,employee_rate:1,monthly_wage_cap:10547400},
+    jkk:{enabled:true,employer_rate:0.24},
+    jkm:{enabled:true,employer_rate:0.3}
+  });
+  assert.equal(result.status,"KNOWN");
+  assert.equal(result.jht_amount,100000);
+  assert.equal(result.jp_amount,50000);
+  assert.equal(result.amount,150000);
+});
+test("BPJS Ketenagakerjaan JP employee deduction applies the monthly wage cap",()=>{
+  const result=calculateBpjsEmploymentEmployeeDeduction(15000000,{
+    jht:{enabled:true,employee_rate:2},
+    jp:{enabled:true,employee_rate:1,monthly_wage_cap:10547400}
+  });
+  assert.equal(result.jht_amount,300000);
+  assert.equal(result.jp_amount,105474);
+  assert.equal(result.amount,405474);
+});
+test("BPJS Ketenagakerjaan disabled JHT or JP is not deducted",()=>{
+  const result=calculateBpjsEmploymentEmployeeDeduction(5000000,{
+    jht:{enabled:false,employee_rate:2},
+    jp:{enabled:true,employee_rate:1,monthly_wage_cap:10547400}
+  });
+  assert.equal(result.amount,50000);
+});
+test("BPJS Ketenagakerjaan missing rates remains pending rather than inventing a deduction",()=>{
+  const result=calculateBpjsEmploymentEmployeeDeduction(5000000,{jht:{enabled:true},jp:{enabled:true,monthly_wage_cap:10547400}});
+  assert.equal(result.status,"PENDING");
+  assert.equal(result.amount,null);
 });
