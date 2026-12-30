@@ -258,10 +258,14 @@ begin
   if v_actor is null or not public.is_hr_admin() then
     raise exception 'Akses hanya untuk HRD atau Super Admin.';
   end if;
-  if jsonb_typeof(p_batch) is distinct from 'object'
-     or jsonb_typeof(p_changes) is distinct from 'array'
-     or jsonb_array_length(p_changes)=0 then
-    raise exception 'Payload batch tidak valid atau tidak memiliki perubahan.';
+  if jsonb_typeof(p_batch) is distinct from 'object' then
+    raise exception 'Metadata batch tidak valid.';
+  end if;
+  if jsonb_typeof(p_changes) is distinct from 'array' then
+    raise exception 'Daftar perubahan jadwal tidak valid.';
+  end if;
+  if jsonb_array_length(p_changes)=0 then
+    raise exception 'Batch tidak memiliki perubahan jadwal.';
   end if;
   if jsonb_array_length(p_changes)>20000 then
     raise exception 'Maksimal 20.000 perubahan per batch. Pecah proses berdasarkan periode atau departemen.';
@@ -532,7 +536,7 @@ begin
   if v_user is null or not public.is_hr_admin() then
     raise exception 'Hanya HRD dan SUPER_ADMIN yang dapat memutuskan kandidat OFF.';
   end if;
-  if p_decision not in ('APPROVED','REJECTED') then raise exception 'Keputusan tidak valid.'; end if;
+  if p_decision is null or p_decision not in ('APPROVED','REJECTED') then raise exception 'Keputusan tidak valid.'; end if;
   if p_source_to<p_source_from or p_work_date<p_source_from or p_work_date>p_source_to then
     raise exception 'Rentang deteksi tidak valid.';
   end if;
@@ -609,8 +613,11 @@ begin
   if auth.uid() is null or not public.is_hr_admin() then
     raise exception 'Hanya HRD dan SUPER_ADMIN yang dapat memutuskan kandidat OFF.';
   end if;
-  if jsonb_typeof(p_reviews) is distinct from 'array' or jsonb_array_length(p_reviews)=0 then
-    raise exception 'Daftar pemeriksaan OFF kosong atau tidak valid.';
+  if jsonb_typeof(p_reviews) is distinct from 'array' then
+    raise exception 'Daftar pemeriksaan OFF tidak valid.';
+  end if;
+  if jsonb_array_length(p_reviews)=0 then
+    raise exception 'Daftar pemeriksaan OFF kosong.';
   end if;
   if jsonb_array_length(p_reviews)>2000 then
     raise exception 'Maksimal 2.000 keputusan OFF dalam satu transaksi.';
