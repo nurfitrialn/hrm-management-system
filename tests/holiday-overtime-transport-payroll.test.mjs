@@ -435,11 +435,13 @@ test("Plant 1 regular employees are not eligible but Plant 1 Head of Production 
   assert.equal(head.amount,20000);
 });
 
-test("Management holiday overtime transport requires explicit valid prorata basis",()=>{
+test("monthly holiday overtime transport derives divisor from NPK and no longer requires legacy policy basis",()=>{
   const schedules=[{id:"off-1",work_date:"2026-12-06",schedule_status:"DAY_OFF"}];
   const records=[{employee_id:"e1",work_date:"2026-12-06",status:"APPROVED",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"off-1"}];
-  assert.equal(calculateHolidayOvertimeTransport(records,"e1",schedules,"Plant 2","SPV","MONTHLY",null,440000,null).status,"PENDING");
-  assert.equal(calculateHolidayOvertimeTransport(records,"e1",schedules,"Plant 2","SPV","MONTHLY",null,440000,22).amount,20000);
+  const farhan=calculateHolidayOvertimeTransport(records,"e1",schedules,"Plant 2","SPV","MONTHLY",null,500000,null,"M072512");
+  const other=calculateHolidayOvertimeTransport(records,"e1",schedules,"Plant 2","SPV","MONTHLY",null,500000,null,"M000010");
+  assert.equal(farhan.amount,20000);
+  assert.equal(other.amount,500000/22);
 });
 
 test("monthly regular transport is paid in full regardless of verified attendance days",()=>{
