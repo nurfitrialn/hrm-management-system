@@ -1035,7 +1035,7 @@ export function PayrollManagement() {
             // then apply BPJS percentage to the resulting period wage base.
             const periodBasicWage=comp?.pay_type==="DAILY"
               ?Number(comp.daily_rate||0)*payableDays
-              :resolvedBasePay;
+              :Number(resolvedBasePay);
             const wageBase=basisSetting.wage_base==="BASIC_PLUS_FIXED"?periodBasicWage+roleAllowance:periodBasicWage;
             if(component.code==="BPJS_KESEHATAN"){
               const cap=Number(basisSetting.monthly_wage_cap||0);
