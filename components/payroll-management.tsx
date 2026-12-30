@@ -2425,7 +2425,15 @@ export function PayrollManagement() {
          })}
          {summaryFilteredEmployees.length===0&&<tr><td colSpan={12} className="px-4 py-10 text-center text-slate-500">Tidak ada karyawan yang sesuai filter.</td></tr>}
        </tbody>
-       <tfoot className="sticky bottom-0 bg-slate-50 font-semibold text-slate-700"><tr><td colSpan={8} className="px-3 py-3">Jumlah karyawan: {summaryFilteredEmployees.length}</td><td className="whitespace-nowrap px-3 py-3 text-right">{payrollMoney(summaryFilteredEmployees.every(row=>row.grossKnown!==null)?summaryFilteredEmployees.reduce((sum,row)=>sum+Number(row.grossKnown||0),0):null)}</td><td className="whitespace-nowrap px-3 py-3 text-right">{payrollMoney(summaryFilteredEmployees.reduce((sum,row)=>sum+Number(row.deductionKnown||0),0))}</td><td className="whitespace-nowrap px-3 py-3 text-right text-emerald-800">{payrollMoney(summaryFilteredEmployees.every(row=>row.netKnown!==null)?summaryFilteredEmployees.reduce((sum,row)=>sum+Number(row.netKnown||0),0):null)}</td><td className="px-3 py-3">—</td></tr></tfoot>
+       <tfoot className="sticky bottom-0 z-10 bg-slate-50 font-semibold text-slate-700"><tr>
+         <td colSpan={10} className="whitespace-nowrap px-3 py-3">Jumlah karyawan: {summaryFilteredEmployees.length}</td>
+         <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{payrollMoney(summaryFilteredEmployees.every(row=>row.grossKnown!==null)?summaryFilteredEmployees.reduce((sum,row)=>sum+Number(row.grossKnown||0),0):null)}</td>
+         <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{payrollMoney(summaryFilteredEmployees.every(row=>(!row.bpjsHealthAssigned&&!row.bpjsEmploymentAssigned)||row.bpjsStatus==="KNOWN")?summaryFilteredEmployees.reduce((sum,row)=>sum+Number(row.bpjsAmount||0),0):null)}</td>
+         <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{payrollMoney(summaryFilteredEmployees.reduce((sum,row)=>sum+Number(row.otherDeductions||0),0))}</td>
+         <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{payrollMoney(summaryFilteredEmployees.every(row=>row.deductionKnown!==null)?summaryFilteredEmployees.reduce((sum,row)=>sum+Number(row.deductionKnown||0),0):null)}</td>
+         <td className="whitespace-nowrap px-3 py-3 text-right font-bold text-emerald-800 tabular-nums">{payrollMoney(summaryFilteredEmployees.every(row=>row.netKnown!==null)?summaryFilteredEmployees.reduce((sum,row)=>sum+Number(row.netKnown||0),0):null)}</td>
+         <td className="whitespace-nowrap px-3 py-3 text-center">—</td>
+       </tr></tfoot>
      </table>
    </div>
  </div></section>}
