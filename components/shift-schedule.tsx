@@ -280,26 +280,7 @@ export function ShiftSchedule(){
    const {data:dependencies,error:dependencyError}=await db.rpc("get_work_schedule_batch_dependencies",{p_batch_id:batch.id});
    if(dependencyError)throw dependencyError;
    setBatchDependencies(dependencies as any);
-   const candidateRows=annotatedRows.filter((row:any)=>row.batch_id!==batch.id&&!row.history_membership_id);
-   if(candidateRows.length){
-    const {data:{user},error:authError}=await db.auth.getUser();
-    if(authError)throw authError;
-    if(!user)throw new Error("Sesi login berakhir.");
-    const {data:referenceBatch,error:referenceBatchError}=await db.from("work_schedule_batches").insert({
-     batch_code:"WS-REF-"+Date.now()+"-"+Math.random().toString(36).slice(2,6).toUpperCase(),
-     department_id:batch.department_id||null,location_label:batch.location_label||"Referensi",
-     position_id:batch.position_id||null,start_date:batch.start_date,end_date:batch.end_date,
-     schedule_pattern:"AUDIT / REFERENSI RIWAYAT BATCH",total_employees:new Set(candidateRows.map((row:any)=>row.employee_id)).size,
-     total_created:0,total_skipped:candidateRows.length,status:"ACTIVE",created_by:user.id
-    }).select("*").single();
-    if(referenceBatchError)throw referenceBatchError;
-    const {data:referenceResult,error:referenceError}=await db.rpc("reference_existing_work_schedules_to_batch",{
-     p_batch_id:referenceBatch.id,p_schedule_ids:candidateRows.map((row:any)=>row.id)
-    });
-    if(referenceError)throw referenceError;
-    setNotice("Batch referensi "+referenceBatch.batch_code+" mencatat "+Number(referenceResult?.linked||0)+" relasi jadwal tanpa memindahkan batch asal.");
-    await loadScheduleBatches();
-   }
+
   }catch(e){setBatchError(errorText(e));}
   finally{setBatchDetailLoading(false);}
  }
