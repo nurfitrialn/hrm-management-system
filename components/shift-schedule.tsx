@@ -456,14 +456,11 @@ async function cancelBatch(){
    const employees=visibleEmployees;
    const employeeIds=employees.map((e:any)=>e.id);
    if(!employeeIds.length){setScheduleNotice("Tidak ada kandidat karyawan pada filter yang dipilih.");return;}
-   const [{data:existingRows,error:existingError},{data:attendanceRows,error:attendanceError},{data:overtimeRows,error:overtimeError}]=await Promise.all([
-    db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shift_id,batch_id").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",employeeIds).range(0,9999),
-    db.from("attendance_records").select("employee_id,attendance_date").gte("attendance_date",scheduleFrom).lte("attendance_date",scheduleTo).in("employee_id",employeeIds).range(0,9999),
-    db.from("overtime_records").select("employee_id,work_date,status").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",employeeIds).in("status",["APPROVED","PAID"]).range(0,9999)
+   const [existingRows,attendanceRows,overtimeRows]=await Promise.all([
+    fetchPagedRows((from,to)=>db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shift_id,batch_id").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",employeeIds).order("work_date",{ascending:true}).range(from,to)),
+    fetchPagedRows((from,to)=>db.from("attendance_records").select("employee_id,attendance_date").gte("attendance_date",scheduleFrom).lte("attendance_date",scheduleTo).in("employee_id",employeeIds).range(from,to)),
+    fetchPagedRows((from,to)=>db.from("overtime_records").select("employee_id,work_date,status").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",employeeIds).in("status",["APPROVED","PAID"]).range(from,to))
    ]);
-   if(existingError)throw existingError;
-   if(attendanceError)throw attendanceError;
-   if(overtimeError&&overtimeError.code!=="42P01")throw overtimeError;
    const existingByKey=new Map<string,any>();
    const duplicateKeys=new Set<string>();
    for(const row of existingRows||[]){
