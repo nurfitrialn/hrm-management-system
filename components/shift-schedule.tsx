@@ -185,6 +185,8 @@ export function ShiftSchedule(){
    const {data:history,error:historyError}=await db.rpc("get_work_schedule_batch_history",{p_batch_id:batch.id});
    if(historyError)throw historyError;
    const historyItems=(history?.items||[]) as any[];
+   const referenceHistoryRows=historyItems;
+
    const scheduleIds=Array.from(new Set(historyItems.map((item:any)=>item.work_schedule_id).filter(Boolean)));
    // Legacy batches created before migration 101 still use their original batch_id.
    const {data:ownedRows,error:ownedError}=await db.from("work_schedules")
