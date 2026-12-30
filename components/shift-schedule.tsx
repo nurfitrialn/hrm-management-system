@@ -181,47 +181,97 @@ export function ShiftSchedule(){
   setBatchDetailLoading(true);setBatchError("");
   try{
    const db=createClient();
-   // A manual batch contains only cells that were actually changed. Do not infer
-   // its employee scope from existing schedule rows: that would hide employees
-   // whose changed cells were not linked and would mix records from other batches.
-   const {data:linkedRows,error:linkedError}=await db.from("work_schedules")
+   // Primary membership comes from append-only membership history.
+   const {data:history,error:historyError}=await db.rpc("get_work_schedule_batch_history",{p_batch_id:batch.id});
+   if(historyError)throw historyError;
+   const historyItems=(history?.items||[]) as any[];
+   const referenceHistoryRows=historyItems;
+
+   const scheduleIds=Array.from(new Set(historyItems.map((item:any)=>item.work_schedule_id).filter(Boolean)));
+   // Legacy batches created before migration 101 still use their original batch_id.
+   const {data:ownedRows,error:ownedError}=await db.from("work_schedules")
     .select("id,batch_id,employee_id,work_date,schedule_status,shift_id,notes,employees:employee_id(id,npk,full_name,department_id,placement,departments:department_id(name),positions:position_id(name)),shifts:shift_id(shift_code,shift_name,start_time,end_time)")
     .eq("batch_id",batch.id)
-    .gte("work_date",batch.start_date)
-    .lte("work_date",batch.end_date)
-    .order("work_date",{ascending:true})
-    .order("employee_id",{ascending:true})
-    .range(0,9999);
-   if(linkedError)throw linkedError;
-   const sortedRows=(linkedRows||[]).sort((a:any,b:any)=>String(a.work_date).localeCompare(String(b.work_date))||String(a.employees?.full_name||"").localeCompare(String(b.employees?.full_name||""))||String(a.employee_id).localeCompare(String(b.employee_id)));
-   const seen=new Map<string,number>();
-   for(const row of sortedRows){
-    const key=String(row.employee_id)+"|"+String(row.work_date);
-    seen.set(key,(seen.get(key)||0)+1);
+    .gte("work_date",batch.start_date).lte("work_date",batch.end_date)
+    .order("work_date",{ascending:true}).order("employee_id",{ascending:true}).range(0,9999);
+   if(ownedError)throw ownedError;
+   let referencedRows:any[]=[];
+   if(scheduleIds.length){
+    const {data,error}=await db.from("work_schedules")
+     .select("id,batch_id,employee_id,work_date,schedule_status,shift_id,notes,employees:employee_id(id,npk,full_name,department_id,placement,departments:department_id(name),positions:position_id(name)),shifts:shift_id(shift_code,shift_name,start_time,end_time)")
+     .in("id",scheduleIds)
+     .gte("work_date",batch.start_date).lte("work_date",batch.end_date)
+     .range(0,9999);
+    if(error)throw error;
+    referencedRows=data||[];
    }
+   const rowsById=new Map<string,any>();
+   for(const row of [...(ownedRows||[]),...referencedRows])rowsById.set(row.id,row);
+   const sourceById=new Map<string,any>();
+   for(const item of historyItems)sourceById.set(item.work_schedule_id,item);
+   const sortedRows=Array.from(rowsById.values()).sort((a:any,b:any)=>
+    String(a.work_date).localeCompare(String(b.work_date))||
+    String(a.employees?.full_name||"").localeCompare(String(b.employees?.full_name||""))||
+    String(a.employee_id).localeCompare(String(b.employee_id))
+   );
+   const seen=new Map<string,number>();
+   for(const row of sortedRows){const key=String(row.employee_id)+"|"+String(row.work_date);seen.set(key,(seen.get(key)||0)+1);}
    const duplicateKeys=new Set(Array.from(seen.entries()).filter(([,count])=>count>1).map(([key])=>key));
    const annotatedRows=sortedRows.map((row:any)=>{
     const key=String(row.employee_id)+"|"+String(row.work_date);
+    const membership=sourceById.get(row.id);
+    const owned=row.batch_id===batch.id;
     const protectedStatus=Boolean(row.notes&&/protected|terlindungi/i.test(String(row.notes)));
-    return {...row,history_source_batch:"Batch ini",history_change_status:protectedStatus?"TERLINDUNGI":duplicateKeys.has(key)?"ANOMALI — DUPLIKAT":"TERKAIT BATCH INI",history_duplicate:duplicateKeys.has(key)};
+    return {...row,
+     history_source_batch:owned?"Batch asal":membership?.action==="REFERENCED"?"Referensi batch":membership?.action==="UPDATED"?"Diperbarui dalam batch":membership?.action==="CREATED"?"Dibuat dalam batch":"Belum tertaut",
+     history_change_status:protectedStatus?"TERLINDUNGI":duplicateKeys.has(key)?"ANOMALI — DUPLIKAT":owned?"TERKAIT BATCH ASAL":membership?"TERKAIT BATCH":"BELUM TERTAUT",
+     history_action:membership?.action|| (owned?"CREATED":"UNLINKED"),
+     history_membership_id:membership?.membership_id||null,
+     history_duplicate:duplicateKeys.has(key),
+     history_read_only:!owned,
+     history_can_reference:!owned&&!membership
+    };
    });
    setBatchDetailRows(annotatedRows);
-   // Reconcile persisted batch membership against the batch counters for audit visibility.
-   const linkedCount=sortedRows.length;
+   // Rows without an immutable origin batch are surfaced as legacy references for audit.
+   const selectedEmployeeIds=Array.from(new Set([
+    ...(ownedRows||[]).map((row:any)=>row.employee_id),
+    ...referencedRows.map((row:any)=>row.employee_id)
+   ].filter(Boolean)));
+   if(selectedEmployeeIds.length){
+    const existingIds=new Set(sortedRows.map((row:any)=>row.id));
+    const {data:unlinkedRows,error:unlinkedError}=await db.from("work_schedules")
+     .select("id,batch_id,employee_id,work_date,schedule_status,shift_id,notes,employees:employee_id(id,npk,full_name,department_id,placement,departments:department_id(name),positions:position_id(name)),shifts:shift_id(shift_code,shift_name,start_time,end_time)")
+     .in("employee_id",selectedEmployeeIds)
+     .gte("work_date",batch.start_date).lte("work_date",batch.end_date)
+     .is("batch_id",null).range(0,9999);
+    if(unlinkedError)throw unlinkedError;
+    for(const row of unlinkedRows||[]){
+     if(existingIds.has(row.id))continue;
+     sortedRows.push(row);existingIds.add(row.id);
+     annotatedRows.push({...row,
+      history_source_batch:"Legacy / Belum tertaut",
+      history_change_status:"BELUM TERTAUT",
+      history_action:"UNLINKED",
+      history_membership_id:null,
+      history_duplicate:false,
+      history_read_only:true
+     });
+    }
+    sortedRows.sort((a:any,b:any)=>String(a.work_date).localeCompare(String(b.work_date))||String(a.employee_id).localeCompare(String(b.employee_id)));
+    setBatchDetailRows(annotatedRows.sort((a:any,b:any)=>String(a.work_date).localeCompare(String(b.work_date))||String(a.employees?.full_name||"").localeCompare(String(b.employees?.full_name||""))));
+   }
+   const ownedCount=(ownedRows||[]).length;
    const expectedCount=Number(batch.total_created||0);
-   if(linkedCount!==expectedCount){
-    setBatchError("Ketidaksesuaian data batch: metadata mencatat "+expectedCount+" jadwal, tetapi hanya "+linkedCount+" record yang masih tertaut. Data historis tidak diubah otomatis.");
+   if(ownedCount!==expectedCount){
+    setBatchError("Rekonsiliasi batch: metadata mencatat "+expectedCount+" jadwal asal, sedangkan "+ownedCount+" record masih dimiliki batch ini. Baris referensi ditampilkan terpisah; tidak ada kepemilikan yang dipindahkan.");
    }
    const batchEmployeeIds=Array.from(new Set(sortedRows.map((row:any)=>row.employee_id).filter(Boolean)));
    if(batchEmployeeIds.length){
     const {data:anomalyRows,error:anomalyError}=await db.from("work_schedules")
      .select("id,employee_id,work_date,schedule_status,shift_id,shifts:shift_id(shift_code,start_time,end_time),employees:employee_id(id,npk,full_name,placement)")
-     .in("employee_id",batchEmployeeIds)
-     .gte("work_date",batch.start_date)
-     .lte("work_date",batch.end_date)
-     .not("shift_id","is",null)
-     .order("work_date",{ascending:true})
-     .range(0,9999);
+     .in("employee_id",batchEmployeeIds).gte("work_date",batch.start_date).lte("work_date",batch.end_date)
+     .not("shift_id","is",null).order("work_date",{ascending:true}).range(0,9999);
     if(anomalyError)throw anomalyError;
     const plantOneAnomalies=(anomalyRows||[]).filter((row:any)=>{
      const placement=String(row.employees?.placement||"").trim().toLowerCase().replace(/\\s+/g," ");
@@ -233,10 +283,33 @@ export function ShiftSchedule(){
    const {data:dependencies,error:dependencyError}=await db.rpc("get_work_schedule_batch_dependencies",{p_batch_id:batch.id});
    if(dependencyError)throw dependencyError;
    setBatchDependencies(dependencies as any);
+   const referenceCount=historyItems.length;
+   setBatchDependencies({...((dependencies||{}) as any),history_count:referenceCount,visible_row_count:annotatedRows.length});
+
+
   }catch(e){setBatchError(errorText(e));}
   finally{setBatchDetailLoading(false);}
  }
- async function cancelBatch(){
+
+ async function referenceSchedulesToBatch(batch:any,rows:any[]){
+  if(!batch||!rows.length)return;
+  const candidates=rows.filter((row:any)=>row.history_can_reference);
+  if(!candidates.length){setBatchError("Tidak ada jadwal tanpa relasi batch yang dapat ditautkan.");return;}
+  if(!window.confirm("Tautkan "+candidates.length+" jadwal sebagai REFERENSI ke "+batch.batch_code+"? Kepemilikan batch asal tidak akan diubah."))return;
+  setBatchActionLoading(true);setBatchError("");
+  try{
+   const db=createClient();
+   const {data,error}=await db.rpc("reference_existing_work_schedules_to_batch",{
+    p_batch_id:batch.id,p_schedule_ids:candidates.map((row:any)=>row.id)
+   });
+   if(error)throw error;
+   setNotice(Number(data?.linked||0)+" jadwal ditautkan sebagai referensi. Batch asal dan nilai jadwal tidak diubah.");
+   await openBatchDetail(batch);
+  }catch(e){setBatchError(errorText(e));}
+  finally{setBatchActionLoading(false);}
+ }
+ 
+async function cancelBatch(){
   if(!selectedBatch||!batchReason.trim()){setBatchError("Alasan pembatalan wajib diisi.");return;}
   setBatchActionLoading(true);setBatchError("");
   try{
@@ -322,7 +395,7 @@ export function ShiftSchedule(){
    const [er,dr,sr,sh]=await Promise.all([
     db.from("employees").select("id,npk,full_name,placement,department_id,position_id,positions:positions(name,employee_group,workdays_per_week,saturday_effective_minutes)").eq("employment_status","ACTIVE").order("full_name"),
     db.from("departments").select("id,name").eq("is_active",true).order("name"),
-    db.from("work_schedules").select("id,employee_id,shift_id,work_date,schedule_status,notes").gte("work_date",scheduleFrom).lte("work_date",scheduleTo),
+    db.from("work_schedules").select("id,employee_id,shift_id,work_date,schedule_status,batch_id,notes").gte("work_date",scheduleFrom).lte("work_date",scheduleTo),
     db.from("shifts").select("id,shift_code,shift_name,start_time,end_time,break_minutes,is_overnight,is_active").eq("is_active",true).order("shift_code")
    ]);
    if(er.error)throw er.error;if(dr.error)throw dr.error;if(sr.error)throw sr.error;if(sh.error)throw sh.error;
@@ -594,64 +667,33 @@ export function ShiftSchedule(){
     keys.add(key);
     if(row.schedule_status==="SCHEDULED"&&!row.shift_id)throw new Error("Shift wajib dipilih untuk jadwal berstatus Kerja.");
    }
-   const employeeIds=Array.from(new Set(changedRows.map(r=>r.employee_id)));
-   const {data:existingRows,error:existingError}=await db.from("work_schedules")
-    .select("id,employee_id,work_date,batch_id,schedule_status")
-    .in("employee_id",employeeIds).gte("work_date",scheduleFrom).lte("work_date",scheduleTo);
-   if(existingError)throw existingError;
-   const existingByKey=new Map((existingRows||[]).map((r:any)=>[r.employee_id+"|"+r.work_date,r]));
-   const inserts=changedRows.filter(r=>r.id.startsWith("new:"));
-   const updates=changedRows.filter(r=>!r.id.startsWith("new:"));
-   for(const row of inserts){
-    const prior:any=existingByKey.get(row.employee_id+"|"+row.work_date);
-    if(prior)throw new Error("Jadwal "+row.employee_id+" tanggal "+row.work_date+" sudah ada. Muat ulang periode dan gunakan jadwal yang ada; sistem tidak akan menimpa jadwal secara diam-diam.");
-   }
-   for(const row of updates){
-    const prior:any=existingByKey.get(row.employee_id+"|"+row.work_date);
-    if(!prior||prior.id!==row.id)throw new Error("Jadwal berubah sejak periode dimuat. Muat ulang sebelum menyimpan.");
-    const {data:attendance,error:attendanceError}=await db.from("attendance_records").select("id,verification_status").eq("work_schedule_id",row.id).limit(1);
-    if(attendanceError)throw attendanceError;
-    if((attendance||[]).some((a:any)=>a.verification_status==="VERIFIED"||a.verification_status==="LOCKED"))throw new Error("Jadwal "+row.work_date+" memiliki absensi terverifikasi/terkunci dan tidak dapat diubah dari editor ini.");
-   }
    const batchEmployees=Array.from(new Set(changedRows.map(r=>r.employee_id)));
-   const {data:batch,error:batchError}=await db.from("work_schedule_batches").insert({
+   const batchPayload={
     batch_code:"WS-MANUAL-"+Date.now()+"-"+Math.random().toString(36).slice(2,6).toUpperCase(),
     department_id:scheduleDepartment==="ALL"?null:scheduleDepartment,
     location_label:schedulePlacement==="ALL"?"Semua Lokasi":schedulePlacement,
     position_id:schedulePosition==="ALL"?null:schedulePosition,
     start_date:scheduleFrom,end_date:scheduleTo,
     schedule_pattern:"MANUAL / SIMPAN PERUBAHAN",
-    total_employees:batchEmployees.length,total_created:changedRows.length,total_skipped:0,
-    status:"ACTIVE",created_by:user.id
-   }).select("*").single();
-   if(batchError)throw batchError;
-   // Keep a precise split between rows inserted and existing rows revised.
-   try{
-    for(const row of inserts){
-     const {error}=await db.from("work_schedules").insert({
-      employee_id:row.employee_id,work_date:row.work_date,schedule_status:row.schedule_status,
-      shift_id:row.schedule_status==="SCHEDULED"?row.shift_id:null,notes:row.notes,batch_id:batch.id
-     });
-     if(error)throw error;
-    }
-    for(const row of updates){
-     const {error}=await db.from("work_schedules").update({
-      schedule_status:row.schedule_status,shift_id:row.schedule_status==="SCHEDULED"?row.shift_id:null,
-      notes:row.notes,batch_id:batch.id
-     }).eq("id",row.id);
-     if(error)throw error;
-    }
-    const {count:linkedCount,error:countError}=await db.from("work_schedules").select("id",{count:"exact",head:true}).eq("batch_id",batch.id).gte("work_date",scheduleFrom).lte("work_date",scheduleTo);
-    if(countError)throw countError;
-    if(Number(linkedCount||0)!==changedRows.length)throw new Error("Verifikasi batch gagal: "+Number(linkedCount||0)+" dari "+changedRows.length+" perubahan tertaut.");
-   }catch(writeError){
-    await db.from("work_schedule_batches").update({status:"CANCELLED"}).eq("id",batch.id);
-    throw writeError;
-   }
-   setScheduleNotice("Batch "+batch.batch_code+": "+changedRows.length+" jadwal tertaut ("+inserts.length+" baru, "+updates.length+" diperbarui). Slot kalender yang tidak diubah tidak dimasukkan ke batch.");
+    total_employees:batchEmployees.length,total_skipped:0
+   };
+   const changes=changedRows.map((row:any)=>({
+    id:row.id.startsWith("new:")?null:row.id,
+    employee_id:row.employee_id,work_date:row.work_date,
+    schedule_status:row.schedule_status,
+    shift_id:row.schedule_status==="SCHEDULED"?row.shift_id:null,
+    notes:row.notes||null
+   }));
+   const {data:result,error:saveError}=await db.rpc("save_manual_work_schedule_batch",{
+    p_batch:batchPayload,p_changes:changes
+   });
+   if(saveError)throw saveError;
+   if(!result?.success||!result?.batch_id)throw new Error("Penyimpanan batch tidak mengembalikan konfirmasi yang valid.");
+   setScheduleNotice("Batch "+result.batch_code+": "+Number(result.total_created||0)+" jadwal baru dan "+Number(result.total_updated||0)+" jadwal diperbarui. Kepemilikan batch asal dipertahankan; histori perubahan tersimpan.");
    await Promise.all([loadScheduleData(),loadScheduleBatches()]);
   }catch(e){setScheduleError(errorText(e));}finally{setScheduleSaving(false);}
  }
+
  async function deleteScheduleCell(row:any){
   if(row.id.startsWith("new:")){setScheduleRows(old=>old.filter(r=>r.id!==row.id));return;}
   if(!window.confirm("Hapus jadwal ini? Pastikan tidak ada absensi terkait."))return;
@@ -774,7 +816,7 @@ export function ShiftSchedule(){
    {selectedBatch&&<div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-3 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="batch-detail-title"><div className="max-h-[90vh] w-full max-w-6xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:p-5">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 id="batch-detail-title" className="font-semibold text-slate-900">Detail {selectedBatch.batch_code}</h3><p className="mt-1 text-xs text-slate-500">{selectedBatch.start_date} – {selectedBatch.end_date} · {selectedBatch.departments?.name||"Semua departemen"} · {selectedBatch.location_label||"Semua lokasi"} · {selectedBatch.total_employees} karyawan</p></div><button onClick={()=>setSelectedBatch(null)} className="rounded-lg border px-3 py-2 text-xs"><X size={13} className="mr-1 inline"/> Tutup</button></div>
     <div className="mt-3 flex flex-wrap items-center gap-2"><input value={batchDetailSearch} onChange={e=>setBatchDetailSearch(e.target.value)} placeholder="Cari nama / NPK" className={field+" max-w-sm"}/>{selectedBatch.status!=="CANCELLED"&&<button onClick={()=>setShowBatchEditor(x=>!x)} className="rounded-lg bg-[#176044] px-3 py-2 text-xs text-white"><Pencil size={13} className="mr-1 inline"/> Revisi Jadwal</button>}</div>
-    {batchDetailLoading?<p className="p-6 text-center text-sm text-slate-500">Memuat detail batch...</p>:<div className="mt-3 max-h-[55vh] overflow-auto rounded-xl border"><table className="w-full min-w-[900px] text-left text-xs"><thead className="sticky top-0 bg-slate-50"><tr><th className="p-3">Tanggal</th><th className="p-3">NPK / Karyawan</th><th className="p-3">Departemen</th><th className="p-3">Lokasi</th><th className="p-3">Status Jadwal</th><th className="p-3">Shift</th><th className="p-3">Jam</th><th className="p-3">Sumber Batch</th><th className="p-3">Status Perubahan</th></tr></thead><tbody>{filteredBatchDetails.map(row=>{const edit=batchEditRows[row.id];const status=edit?.status||row.schedule_status;const shift=edit?.shift_id??row.shift_id;return <tr key={row.id} className="border-t"><td className="p-3">{row.work_date}</td><td className="p-3"><b>{row.employees?.npk}</b><br/>{row.employees?.full_name}</td><td className="p-3">{row.employees?.departments?.name||"—"}</td><td className="p-3">{row.employees?.placement||"—"}</td><td className="p-3">{showBatchEditor&&row.batch_id===selectedBatch.id?<select value={status} onChange={e=>setBatchEditRows(old=>({...old,[row.id]:{status:e.target.value as any,shift_id:shift}}))} className="rounded border p-2"><option value="SCHEDULED">KERJA</option><option value="DAY_OFF">OFF</option><option value="HOLIDAY">LIBUR</option></select>:status}</td><td className="p-3">{showBatchEditor&&row.batch_id===selectedBatch.id&&status==="SCHEDULED"?<select value={shift||""} onChange={e=>setBatchEditRows(old=>({...old,[row.id]:{status:"SCHEDULED",shift_id:e.target.value||null}}))} className="rounded border p-2"><option value="">Pilih shift</option>{shifts.map(sh=><option key={sh.id} value={sh.id}>{sh.shift_code}</option>)}</select>:row.shifts?.shift_code||"—"}</td><td className="p-3">{row.shifts?short(row.shifts.start_time)+"–"+short(row.shifts.end_time):"—"}</td><td className="p-3"><span className="rounded bg-slate-100 px-2 py-1">{row.history_source_batch||"Legacy / Tidak diketahui"}</span></td><td className="p-3"><span className={row.history_duplicate?"rounded bg-rose-50 px-2 py-1 text-rose-700":"rounded bg-slate-100 px-2 py-1"}>{row.history_change_status||"LEGACY / TIDAK DIKETAHUI"}</span></td></tr>;})}{!filteredBatchDetails.length&&<tr><td colSpan={9} className="p-6 text-center text-slate-500">Tidak ada jadwal relevan pada rentang periode batch ini.</td></tr>}</tbody></table></div>}
+    {batchDetailLoading?<p className="p-6 text-center text-sm text-slate-500">Memuat detail batch...</p>:<div className="mt-3 max-h-[55vh] overflow-auto rounded-xl border"><table className="w-full min-w-[900px] text-left text-xs"><thead className="sticky top-0 bg-slate-50"><tr><th className="p-3">Tanggal</th><th className="p-3">NPK / Karyawan</th><th className="p-3">Departemen</th><th className="p-3">Lokasi</th><th className="p-3">Status Jadwal</th><th className="p-3">Shift</th><th className="p-3">Jam</th><th className="p-3">Sumber Batch</th><th className="p-3">Status Perubahan</th></tr></thead><tbody>{filteredBatchDetails.map(row=>{const edit=batchEditRows[row.id];const status=edit?.status||row.schedule_status;const shift=edit?.shift_id??row.shift_id;return <tr key={row.id} className="border-t"><td className="p-3">{row.work_date}</td><td className="p-3"><b>{row.employees?.npk}</b><br/>{row.employees?.full_name}</td><td className="p-3">{row.employees?.departments?.name||"—"}</td><td className="p-3">{row.employees?.placement||"—"}</td><td className="p-3">{showBatchEditor&&row.batch_id===selectedBatch.id?<select value={status} onChange={e=>setBatchEditRows(old=>({...old,[row.id]:{status:e.target.value as any,shift_id:shift}}))} className="rounded border p-2"><option value="SCHEDULED">KERJA</option><option value="DAY_OFF">OFF</option><option value="HOLIDAY">LIBUR</option></select>:status}</td><td className="p-3">{showBatchEditor&&row.batch_id===selectedBatch.id&&status==="SCHEDULED"?<select value={shift||""} onChange={e=>setBatchEditRows(old=>({...old,[row.id]:{status:"SCHEDULED",shift_id:e.target.value||null}}))} className="rounded border p-2"><option value="">Pilih shift</option>{shifts.map(sh=><option key={sh.id} value={sh.id}>{sh.shift_code}</option>)}</select>:row.shifts?.shift_code||"—"}</td><td className="p-3">{row.shifts?short(row.shifts.start_time)+"–"+short(row.shifts.end_time):"—"}</td><td className="p-3"><span className="rounded bg-slate-100 px-2 py-1">{row.history_source_batch||"Legacy / Tidak diketahui"}</span>{row.history_action&&<div className="mt-1 text-[10px] text-slate-500">{row.history_action==="UNLINKED"?"Belum ada relasi batch":("Relasi "+row.history_action)}</div>}{row.history_can_reference&&<div className="mt-1"><button type="button" onClick={()=>void referenceSchedulesToBatch(selectedBatch,[row])} className="text-[10px] font-semibold text-emerald-700 underline">Tautkan sebagai referensi</button></div>}</td><td className="p-3"><span className={row.history_duplicate?"rounded bg-rose-50 px-2 py-1 text-rose-700":"rounded bg-slate-100 px-2 py-1"}>{row.history_change_status||"LEGACY / TIDAK DIKETAHUI"}</span></td></tr>;})}{!filteredBatchDetails.length&&<tr><td colSpan={9} className="p-6 text-center text-slate-500">Tidak ada jadwal relevan pada rentang periode batch ini.</td></tr>}</tbody></table></div>}
     {batchPlantOneShiftAnomalies.length>0&&<div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3" role="status"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold text-amber-950">Audit Anomali Shift Plant 1</h4><span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">{batchPlantOneShiftAnomalies.length} jadwal tidak sesuai</span></div><p className="mt-1 text-xs text-amber-900">Ditemukan jadwal karyawan Plant 1 yang memakai shift selain PLANT1. Laporan ini hanya membaca data; tidak ada jadwal historis yang diubah otomatis.</p><div className="mt-2 max-h-40 overflow-auto rounded-lg border border-amber-200 bg-white"><table className="w-full text-left text-xs"><thead className="sticky top-0 bg-amber-50"><tr><th className="p-2">Tanggal</th><th className="p-2">NPK / Karyawan</th><th className="p-2">Shift aktual</th></tr></thead><tbody>{batchPlantOneShiftAnomalies.map((row:any)=><tr key={row.id} className="border-t border-amber-100"><td className="p-2">{row.work_date}</td><td className="p-2">{row.employees?.npk||"—"} · {row.employees?.full_name||"—"}</td><td className="p-2">{(Array.isArray(row.shifts)?row.shifts[0]:row.shifts)?.shift_code||"Tidak diketahui"}</td></tr>)}</tbody></table></div></div>}
     <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3"><div className="flex items-center justify-between gap-2"><h4 className="text-sm font-semibold text-slate-800">Status Referensi Transaksi</h4><button onClick={()=>void openBatchDetail(selectedBatch)} className="rounded-lg border bg-white px-2 py-1 text-[11px]">Periksa Ulang</button></div>{batchDependencies?<><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4"><div className="rounded-lg bg-white p-2"><p className="text-[11px] text-slate-500">Jadwal batch</p><b>{batchDependencies.schedule_count}</b></div><div className="rounded-lg bg-white p-2"><p className="text-[11px] text-slate-500">Absensi terkait</p><b>{batchDependencies.attendance_count}</b></div><div className="rounded-lg bg-white p-2"><p className="text-[11px] text-slate-500">Lembur terkait</p><b>{batchDependencies.overtime_count}</b></div><div className="rounded-lg bg-white p-2"><p className="text-[11px] text-slate-500">Payroll terkait</p><b>{batchDependencies.payroll_count}</b></div></div><p className={"mt-2 text-xs "+(batchDependencies.can_cancel?"text-emerald-700":"text-amber-800")}>{batchDependencies.can_cancel?"Belum ada transaksi terkait. Batch dapat dibatalkan.":"Ada transaksi terkait. Pembatalan diblokir untuk menjaga histori. Gunakan revisi atau prosedur koreksi transaksi."}</p></>:<p className="mt-2 text-xs text-slate-500">Memeriksa referensi absensi, lembur, dan payroll…</p>}</div>
     {showBatchEditor&&<div className="mt-3 space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-3"><p className="text-xs text-amber-900">Revisi hanya dapat dilakukan pada baris berlabel Batch ini. Jadwal dari batch lain atau Legacy ditampilkan sebagai referensi dan bersifat hanya-baca. Payroll final akan memblokir revisi. Absensi terkait dipertahankan dan tidak diproses ulang otomatis. Alasan wajib dicatat.</p><textarea value={batchReason} onChange={e=>setBatchReason(e.target.value)} placeholder="Alasan revisi..." className="min-h-20 w-full rounded-lg border p-3 text-sm"/><div className="flex justify-end gap-2"><button onClick={()=>setShowBatchEditor(false)} className="rounded-lg border px-3 py-2 text-xs">Batal</button><button onClick={()=>void saveBatchRevision()} disabled={batchActionLoading} className="rounded-lg bg-[#176044] px-3 py-2 text-xs text-white">Simpan Revisi ({Object.keys(batchEditRows).length})</button></div></div>}
