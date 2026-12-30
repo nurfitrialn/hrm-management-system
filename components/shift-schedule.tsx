@@ -411,12 +411,12 @@ async function cancelBatch(){
     fetchPagedRows((from,to)=>db.from("work_schedules").select("id,employee_id,shift_id,work_date,schedule_status,batch_id,notes").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).order("work_date",{ascending:true}).range(from,to)),
     db.from("shifts").select("id,shift_code,shift_name,start_time,end_time,break_minutes,is_overnight,is_active").eq("is_active",true).order("shift_code")
    ]);
-   if(er.error)throw er.error;if(dr.error)throw dr.error;if(sr.error)throw sr.error;if(sh.error)throw sh.error;
+   if(er.error)throw er.error;if(dr.error)throw dr.error;if(sh.error)throw sh.error;
    const activeShifts=(sh.data||[]) as Shift[];
    setShifts(old=>activeShifts.length?activeShifts:old);
    setDepartments((dr.data||[]) as Array<{id:string;name:string}>);
    setScheduleEmployees((er.data||[]).map((e:any)=>({...e,position:Array.isArray(e.positions)?e.positions[0]:e.positions})));
-   setScheduleRows((sr.data||[]).map((row:any)=>({...row,shift:activeShifts.find(s=>s.id===row.shift_id)||null})));
+   setScheduleRows(sr.map((row:any)=>({...row,shift:activeShifts.find(s=>s.id===row.shift_id)||null})));
    setScheduleShift(old=>old||activeShifts.find(s=>s.shift_code==="S1")?.id||activeShifts[0]?.id||"");
   }catch(e){setScheduleError(errorText(e));}finally{setScheduleLoading(false);}
  }
