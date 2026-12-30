@@ -189,15 +189,17 @@ export function DayOffManagement(){
   if(!window.confirm("Anda akan "+label+" untuk "+targets.length+" tanggal. Pastikan sudah memeriksa penyebab fingerprint kosong."))return;
   setSaving(true);setError("");setNotice("");
   try{
-   const db=createClient();const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
    for(const row of targets){
     if(row.scheduleStatus!=="SCHEDULED"||row.scanCount!==0)throw new Error("Kandidat "+row.employee.full_name+" "+row.date+" tidak lagi memenuhi syarat. Jalankan deteksi ulang.");
-    const {error:decisionError}=await db.rpc("review_fingerprint_off_day",{
-      p_employee_id:row.employee.id,p_work_date:row.date,p_decision:approve?"APPROVED":"REJECTED",
-      p_source_from:from,p_source_to:to,p_review_note:reviewNotes.trim(),p_detected_log_count:row.scanCount
-    });
-    if(decisionError)throw new Error(row.employee.full_name+" "+row.date+": "+decisionError.message);
    }
+   const db=createClient();
+   const {data:decisionResult,error:decisionError}=await db.rpc("review_fingerprint_off_days",{
+    p_reviews:targets.map(row=>({employee_id:row.employee.id,work_date:row.date,detected_log_count:row.scanCount})),
+    p_decision:approve?"APPROVED":"REJECTED",
+    p_source_from:from,p_source_to:to,p_review_note:reviewNotes.trim()
+   });
+   if(decisionError)throw decisionError;
+   if(!decisionResult?.success||Number(decisionResult.processed)!==targets.length)throw new Error("Database tidak mengonfirmasi seluruh keputusan OFF.");
    setSelectedCandidates([]);setReviewNotes("");setNotice(targets.length+" pemeriksaan OFF berhasil disimpan. "+(approve?"Jadwal disinkronkan menjadi DAY_OFF.":"Jadwal SCHEDULED tetap dipertahankan."));
    await detectFingerprintGaps();await load();
   }catch(e){setError(errorText(e));}
