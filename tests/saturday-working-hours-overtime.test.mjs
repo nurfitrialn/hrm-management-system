@@ -80,7 +80,7 @@ test("Saturday overtime record starts after the normal five-hour shift, not at s
 
 test("authorized early Saturday work is used only when HRD approval is present", () => {
   assert.match(source, /row\.early_overtime_authorized&&row\.early_overtime_approved_start/);
-  assert.match(source, /Jam sebelum shift tidak dihitung otomatis/);
+  assert.match(source, /jam sebelum shift tidak dihitung otomatis/i);
 });
 
 test("weekday overtime remains tied to the configured shift end", () => {
