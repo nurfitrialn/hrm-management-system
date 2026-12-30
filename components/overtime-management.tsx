@@ -14,10 +14,37 @@ type Overtime = {
   employee?: { npk: string; full_name: string; placement?: string | null; departments?: OrgRelation; positions?: OrgRelation } | null;
 };
 type Filter = "ALL" | Status;
-type AttendanceCandidate = {id:string;employee_id:string;attendance_date:string;check_in:string|null;check_out:string|null;verification_status:string;status:string;employee?:{npk:string;full_name:string;departments?:OrgRelation;positions?:OrgRelation}|null;shift?:{shift_code:string;start_time:string;end_time:string;is_overnight:boolean}|null};
+type AttendanceCandidate = {id:string;employee_id:string;attendance_date:string;check_in:string|null;check_out:string|null;verification_status:string;status:string;early_overtime_authorized?:boolean;early_overtime_approved_start?:string|null;employee?:{npk:string;full_name:string;departments?:OrgRelation;positions?:OrgRelation}|null;shift?:{shift_code:string;start_time:string;end_time:string;is_overnight:boolean}|null};
 type HolidayCandidate = {id:string;employee_id:string;work_date:string;start_at:string;end_at:string;source_work_schedule_id:string;source_fingerprint_in_log_id:string|null;source_fingerprint_out_log_id:string|null;needs_review:boolean;detected_minutes:number;schedule_status:string;placement:string|null;employee?:{npk:string;full_name:string;departments?:OrgRelation;positions?:OrgRelation}|null};
-function scheduledEndForCandidate(row:AttendanceCandidate){const saturday=new Date(row.attendance_date+"T00:00:00").getDay()===6;const code=row.shift?.shift_code;if(saturday&&["S1","NS6"].includes(code||""))return {time:"13:00",overnight:false};if(saturday&&code==="S2")return {time:"21:00",overnight:false};return {time:String(row.shift?.end_time||"").slice(0,5),overnight:Boolean(row.shift?.is_overnight)};}
-function saturdayBreakDeduction(row:AttendanceCandidate){const saturday=new Date(row.attendance_date+"T00:00:00").getDay()===6;return saturday&&["NS6","S1","S2"].includes(row.shift?.shift_code||"")?50:0;}
+function isSaturdayAttendance(row:AttendanceCandidate){
+  const date=new Date(row.attendance_date+"T00:00:00");
+  return Number.isFinite(date.getTime())&&date.getDay()===6;
+}
+function saturdayNormalStart(row:AttendanceCandidate):string|null{
+  if(!isSaturdayAttendance(row))return null;
+  const code=String(row.shift?.shift_code||"").toUpperCase();
+  if(code==="S1")return "08:00";
+  if(code==="S2")return "13:00";
+  return null;
+}
+function scheduledEndForCandidate(row:AttendanceCandidate){
+  const start=saturdayNormalStart(row);
+  if(start){
+    const [hour,minute]=start.split(":").map(Number);
+    const end=new Date(row.attendance_date+"T00:00:00");
+    end.setHours(hour,minute+300,0,0);
+    return {time:end.toTimeString().slice(0,5),overnight:end.getDate()!==new Date(row.attendance_date+"T00:00:00").getDate()};
+  }
+  return {time:String(row.shift?.end_time||"").slice(0,5),overnight:Boolean(row.shift?.is_overnight)};
+}
+function saturdayBreakDeduction(_row:AttendanceCandidate){return 0;}
+function saturdayOvertimeWorkedMinutes(row:AttendanceCandidate){
+  const start=saturdayNormalStart(row);
+  if(!start||!row.check_out)return null;
+  const startAt=localJakartaDateTime(row.attendance_date,start);
+  const checkOut=new Date(row.check_out);
+  const normalMinutes=300;const authorizedEarlyStart=row.early_overtime_authorized&&row.early_overtime_approved_start?localJakartaDateTime(row.attendance_date,row.early_overtime_approved_start):startAt;const recognizedMinutes=Math.max(0,Math.floor((checkOut.getTime()-authorizedEarlyStart.getTime())/60000));return Math.max(0,recognizedMinutes-normalMinutes);
+}
 type HolidayFingerprintLog = {id:string;scan_at:string;raw_payload?:Record<string,unknown>|null};
 type HolidayFingerprintPair = {schedule:any;firstIn:HolidayFingerprintLog|null;lastOut:HolidayFingerprintLog|null;needsReview:boolean;detectedMinutes:number};
 function buildHolidayFingerprintPairs(
@@ -48,7 +75,18 @@ function buildHolidayFingerprintPairs(
   }
   return results;
 }
-function overtimeNetMinutes(row:AttendanceCandidate){if(!row.check_out)return 0;const actualEnd=new Date(row.check_out);const boundary=scheduledEndForCandidate(row);const [hour,minute]=boundary.time.split(":").map(Number);const scheduledEnd=new Date(row.attendance_date+"T00:00:00");scheduledEnd.setHours(hour,minute,0,0);if(boundary.overnight)scheduledEnd.setDate(scheduledEnd.getDate()+1);const gross=Math.max(0,Math.floor((actualEnd.getTime()-scheduledEnd.getTime())/60000));const deduct=saturdayBreakDeduction(row);if(deduct>0){const breakStart=scheduledEnd.getTime();const breakEnd=breakStart+deduct*60000;const overlap=Math.max(0,Math.min(actualEnd.getTime(),breakEnd)-Math.max(scheduledEnd.getTime(),breakStart));return Math.max(0,gross-Math.floor(overlap/60000));}return gross;}
+function overtimeNetMinutes(row:AttendanceCandidate){
+  if(!row.check_out)return 0;
+  const saturdayMinutes=saturdayOvertimeWorkedMinutes(row);
+  if(saturdayMinutes!==null)return saturdayMinutes;
+  const actualEnd=new Date(row.check_out);
+  const boundary=scheduledEndForCandidate(row);
+  const [hour,minute]=boundary.time.split(":").map(Number);
+  const scheduledEnd=new Date(row.attendance_date+"T00:00:00");
+  scheduledEnd.setHours(hour,minute,0,0);
+  if(boundary.overnight)scheduledEnd.setDate(scheduledEnd.getDate()+1);
+  return Math.max(0,Math.floor((actualEnd.getTime()-scheduledEnd.getTime())/60000));
+}
 const labels: Record<Status, string> = { SUBMITTED: "Menunggu Persetujuan", APPROVED: "Disetujui", REJECTED: "Ditolak", PAID: "Dibayar" };
 const dayLabel = (v: string) => new Date(v + "T00:00:00").toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric" });
 const jakartaDateTime = (v: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(v));
@@ -273,23 +311,39 @@ export function OvertimeManagement() {
     return matchesText&&(holidayDayFilter==="ALL"||row.schedule_status===holidayDayFilter);
   }),[holidayCandidates,candidateSearch,holidayDayFilter]);
   async function submitCandidate(row:AttendanceCandidate){
-    const suggested=candidateDuration(row);
-    const suggestedHours=roundedOvertimeMinutes(suggested)/60;
+    const suggested=overtimeNetMinutes(row);
+    const roundedMinutes=roundedOvertimeMinutes(suggested);
+    const suggestedHours=roundedMinutes/60;
     if(!Number.isInteger(suggestedHours)||suggestedHours<=0){setError("Durasi lembur hasil deteksi kurang dari satu jam; tidak diajukan otomatis.");return;}
-    const boundary=scheduledEndForCandidate(row);
-    const [endHour,endMinute]=boundary.time.split(":").map(Number);
-    const scheduledStart=new Date(row.attendance_date+"T00:00:00");
-    scheduledStart.setHours(endHour,endMinute,0,0);
-    if(boundary.overnight)scheduledStart.setDate(scheduledStart.getDate()+1);
-    const startAt=scheduledStart;
+    const saturdayStart=saturdayNormalStart(row);
+    const approvedEarlyStart=row.early_overtime_authorized&&row.early_overtime_approved_start?localJakartaDateTime(row.attendance_date,row.early_overtime_approved_start):null;
+    const startAt=saturdayStart
+      ? (approvedEarlyStart||localJakartaDateTime(row.attendance_date,saturdayStart))
+      : (()=>{const boundary=scheduledEndForCandidate(row);const [hour,minute]=boundary.time.split(":").map(Number);const value=new Date(row.attendance_date+"T00:00:00");value.setHours(hour,minute,0,0);if(boundary.overnight)value.setDate(value.getDate()+1);return value;})();
     const endAt=new Date(row.check_out!);
-    if(endAt<=startAt){setError("Jam pulang aktual tidak melewati jam akhir jadwal.");return;}
+    if(endAt<=startAt){setError("Jam pulang aktual tidak melewati titik awal waktu kerja yang diakui.");return;}
     setBusy(row.id);setError("");setNotice("");
     try{
-      const db=createClient();const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
-      const {error}=await db.from("overtime_records").insert({employee_id:row.employee_id,work_date:row.attendance_date,start_at:startAt.toISOString(),end_at:endAt.toISOString(),approved_minutes:0,status:"SUBMITTED",approved_by:null,approved_at:null,source_attendance_id:row.id,notes:"Kandidat lembur dari fingerprint. Absensi telah diverifikasi HRD. Selisih waktu pulang: "+hourLabel(roundedOvertimeHours(suggested+saturdayBreakDeduction(row)))+"; dikurangi istirahat Sabtu "+saturdayBreakDeduction(row)+" menit; usulan bersih: "+hourLabel(roundedOvertimeHours(suggested))+". Menunggu pemeriksaan dan persetujuan HRD."});
+      const db=createClient();
+      const {data:{user},error:authError}=await db.auth.getUser();
+      if(authError)throw authError;
+      if(!user)throw new Error("Sesi login berakhir.");
+      const isSaturday=Boolean(saturdayStart);
+      const overtimeStart=isSaturday
+        ? localJakartaDateTime(row.attendance_date,scheduledEndForCandidate(row).time)
+        : startAt;
+      const {error}=await db.from("overtime_records").insert({
+        employee_id:row.employee_id,work_date:row.attendance_date,
+        start_at:overtimeStart.toISOString(),end_at:endAt.toISOString(),
+        approved_minutes:0,status:"SUBMITTED",approved_by:null,approved_at:null,
+        source_attendance_id:row.id,
+        notes:isSaturday
+          ? "Kandidat lembur Sabtu berdasarkan kebijakan 5 jam normal. Jam kerja yang diakui mulai "+saturdayStart+" WIB; jam sebelum shift tidak dihitung otomatis. Batas akhir normal "+scheduledEndForCandidate(row).time+" WIB; potensi lembur "+hourLabel(roundedMinutes/60)+". Absensi tetap mengikuti status aslinya dan menunggu pemeriksaan HRD."
+          : "Kandidat lembur dari fingerprint. Absensi telah diverifikasi HRD. Selisih waktu pulang dari jadwal: "+hourLabel(roundedMinutes/60)+". Menunggu pemeriksaan dan persetujuan HRD."
+      });
       if(error){if(error.code==="23505")throw new Error("Kandidat ini sudah pernah dikirim ke menu Lembur.");throw error;}
-      setNotice("Kandidat lembur berhasil dikirim ke antrean persetujuan HRD.");await load();
+      setNotice("Kandidat lembur berhasil dikirim ke antrean persetujuan HRD.");
+      await load();
     }catch(e){setError(errText(e));}finally{setBusy("");}
   }
   async function submitHolidayCandidate(row:HolidayCandidate){
@@ -386,7 +440,7 @@ export function OvertimeManagement() {
   const overtimeRangeLabel = (row: Overtime) => `${jakartaDateTime(row.start_at)} – ${jakartaDateTime(row.end_at)} WIB`;
   const crossesPayrollBoundary = (row: Overtime) => { const start = jakartaDate(row.start_at); const end = jakartaDate(row.end_at); const monthStart = (d: string) => { const [y,m] = d.split("-"); return Number(y)*12+Number(m); }; return start.slice(0,7)!==end.slice(0,7) || start.slice(0,7)!==row.work_date.slice(0,7); };
   // Kebijakan PT APP: tambahan 30 menit dibulatkan menjadi 1 jam; kurang dari 30 menit tidak dihitung.
-  const roundedOvertimeMinutes = (rawMinutes: number) => rawMinutes < 30 ? 0 : Math.floor((rawMinutes + 30) / 60) * 60;
+  const roundedOvertimeMinutes = (rawMinutes: number) => { const safe=Math.max(0,Math.floor(Number.isFinite(rawMinutes)?rawMinutes:0)); return safe<30?0:Math.floor(safe/60)*60+(safe%60>=30?60:0); };
   const roundedOvertimeHours = (rawMinutes: number) => roundedOvertimeMinutes(rawMinutes) / 60;
   const hourLabel = (hours: number) => `${hours.toLocaleString("id-ID", { maximumFractionDigits: 2 })} jam`;
   async function decide(row: Overtime, next: "APPROVED" | "REJECTED") {
