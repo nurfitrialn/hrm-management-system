@@ -399,10 +399,9 @@ $$;
 revoke all on function public.save_manual_work_schedule_batch(jsonb,jsonb) from public;
 grant execute on function public.save_manual_work_schedule_batch(jsonb,jsonb) to authenticated;
 
--- Safe deletion is intentionally restricted to legacy, unbatched schedules
--- without any operational dependencies or history references.
-create or replace function public.delete_legacy_work_schedule_safely(
-  p_schedule_id uuid,
+-- Bulk deletion is atomic and restricted to legacy rows without dependencies.
+create or replace function public.delete_legacy_work_schedules_safely(
+  p_schedule_ids uuid[],
   p_reason text
 )
 returns jsonb
@@ -411,42 +410,151 @@ security invoker
 set search_path = public
 as $$
 declare
+  v_id uuid;
   v_schedule public.work_schedules%rowtype;
+  v_deleted integer := 0;
 begin
   if auth.uid() is null or not public.is_hr_admin() then
     raise exception 'Akses hanya untuk HRD atau Super Admin.';
   end if;
+  if p_schedule_ids is null or cardinality(p_schedule_ids)=0 then
+    raise exception 'Pilih minimal satu jadwal.';
+  end if;
   if length(btrim(coalesce(p_reason,'')))<5 then
     raise exception 'Alasan penghapusan wajib diisi minimal 5 karakter.';
   end if;
-  select * into v_schedule from public.work_schedules where id=p_schedule_id for update;
-  if not found then raise exception 'Jadwal tidak ditemukan.'; end if;
-  if v_schedule.batch_id is not null then
-    raise exception 'Jadwal sudah memiliki batch asal. Gunakan pembatalan batch yang aman; jangan hapus jadwal langsung.';
+  if (select count(distinct x) from unnest(p_schedule_ids) as ids(x))<>cardinality(p_schedule_ids) then
+    raise exception 'Daftar jadwal mengandung ID duplikat.';
   end if;
-  if exists(select 1 from public.work_schedule_batch_items where work_schedule_id=p_schedule_id) then
-    raise exception 'Jadwal memiliki histori batch dan tidak boleh dihapus.';
-  end if;
-  if exists(select 1 from public.attendance_records where work_schedule_id=p_schedule_id) then
-    raise exception 'Jadwal memiliki histori absensi dan tidak boleh dihapus.';
-  end if;
-  if exists(select 1 from public.overtime_records where source_work_schedule_id=p_schedule_id
+
+  foreach v_id in array p_schedule_ids loop
+    select * into v_schedule from public.work_schedules where id=v_id for update;
+    if not found then raise exception 'Jadwal % tidak ditemukan. Tidak ada jadwal yang dihapus.',v_id; end if;
+    if v_schedule.batch_id is not null then
+      raise exception 'Jadwal % sudah memiliki batch asal. Jangan hapus jadwal langsung.',v_id;
+    end if;
+    if exists(select 1 from public.work_schedule_batch_items where work_schedule_id=v_id) then
+      raise exception 'Jadwal % memiliki histori batch dan tidak boleh dihapus.',v_id;
+    end if;
+    if exists(select 1 from public.attendance_records where work_schedule_id=v_id) then
+      raise exception 'Jadwal % memiliki histori absensi dan tidak boleh dihapus.',v_id;
+    end if;
+    if exists(select 1 from public.overtime_records where source_work_schedule_id=v_id
       or (employee_id=v_schedule.employee_id and work_date=v_schedule.work_date and status in ('APPROVED','PAID'))) then
-    raise exception 'Jadwal memiliki histori lembur dan tidak boleh dihapus.';
-  end if;
-  if exists(
-    select 1 from public.payroll_details pd
-    join public.payroll_runs pr on pr.id=pd.payroll_run_id
-    join public.payroll_periods pp on pp.id=pr.payroll_period_id
-    where pd.employee_id=v_schedule.employee_id
-      and v_schedule.work_date between pp.start_date and pp.end_date
-      and pr.status<>'REJECTED'
-  ) then raise exception 'Jadwal sudah masuk payroll dan tidak boleh dihapus.'; end if;
+      raise exception 'Jadwal % memiliki histori lembur dan tidak boleh dihapus.',v_id;
+    end if;
+    if exists(
+      select 1 from public.payroll_details pd
+      join public.payroll_runs pr on pr.id=pd.payroll_run_id
+      join public.payroll_periods pp on pp.id=pr.payroll_period_id
+      where pd.employee_id=v_schedule.employee_id
+        and v_schedule.work_date between pp.start_date and pp.end_date
+        and pr.status<>'REJECTED'
+    ) then raise exception 'Jadwal % sudah masuk payroll dan tidak boleh dihapus.',v_id; end if;
+  end loop;
 
   perform set_config('app.work_schedule_change_reason',btrim(p_reason),true);
-  delete from public.work_schedules where id=p_schedule_id;
-  return jsonb_build_object('success',true,'deleted',true,'schedule_id',p_schedule_id);
+  foreach v_id in array p_schedule_ids loop
+    delete from public.work_schedules where id=v_id;
+    v_deleted:=v_deleted+1;
+  end loop;
+  return jsonb_build_object('success',true,'deleted_count',v_deleted);
 end;
+$$;
+revoke all on function public.delete_legacy_work_schedules_safely(uuid[],text) from public;
+grant execute on function public.delete_legacy_work_schedules_safely(uuid[],text) to authenticated;
+
+create or replace function public.delete_legacy_work_schedule_safely(p_schedule_id uuid,p_reason text)
+returns jsonb
+language sql
+security invoker
+set search_path = public
+as $$
+  select public.delete_legacy_work_schedules_safely(array[p_schedule_id],p_reason);
 $$;
 revoke all on function public.delete_legacy_work_schedule_safely(uuid,text) from public;
 grant execute on function public.delete_legacy_work_schedule_safely(uuid,text) to authenticated;
+
+-- Keep fingerprint OFF approval in the same audit stream as every other
+-- schedule update. Rejection records the decision without changing the schedule.
+create or replace function public.review_fingerprint_off_day(
+  p_employee_id uuid,
+  p_work_date date,
+  p_decision text,
+  p_source_from date,
+  p_source_to date,
+  p_review_note text,
+  p_detected_log_count integer default 0
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user uuid := auth.uid();
+  v_schedule_id uuid;
+  v_schedule_batch_id uuid;
+  v_review_id uuid;
+  v_status text;
+  v_employee_npk text;
+begin
+  if v_user is null or not public.is_hr_admin() then
+    raise exception 'Hanya HRD dan SUPER_ADMIN yang dapat memutuskan kandidat OFF.';
+  end if;
+  if p_decision not in ('APPROVED','REJECTED') then raise exception 'Keputusan tidak valid.'; end if;
+  if p_source_to<p_source_from or p_work_date<p_source_from or p_work_date>p_source_to then
+    raise exception 'Rentang deteksi tidak valid.';
+  end if;
+  if nullif(trim(p_review_note),'') is null then raise exception 'Catatan pemeriksaan HRD wajib diisi.'; end if;
+
+  select ws.id,ws.schedule_status,ws.batch_id
+    into v_schedule_id,v_status,v_schedule_batch_id
+  from public.work_schedules ws
+  where ws.employee_id=p_employee_id and ws.work_date=p_work_date
+  for update;
+  if v_schedule_id is null or v_status<>'SCHEDULED' then
+    raise exception 'Jadwal berubah. Kandidat hanya dapat diproses jika jadwal saat ini SCHEDULED.';
+  end if;
+  select e.npk into v_employee_npk from public.employees e where e.id=p_employee_id;
+
+  if p_decision='APPROVED' then
+    if exists(
+      select 1 from public.attendance_raw_logs l
+      join public.fingerprint_employee_mappings m
+        on m.source_device='SOLUTION'
+       and m.device_user_id=coalesce(nullif(trim(l.device_user_id),''),nullif(trim(l.raw_payload->>'no_id'),''))
+       and m.employee_id=p_employee_id
+       and m.effective_from<=(l.scan_at at time zone 'Asia/Jakarta')::date
+       and (m.effective_to is null or m.effective_to>=(l.scan_at at time zone 'Asia/Jakarta')::date)
+      where (l.scan_at at time zone 'Asia/Jakarta')::date=p_work_date
+        and (l.npk is null or trim(l.npk)=trim(v_employee_npk))
+    ) then raise exception 'Fingerprint ditemukan untuk karyawan pada tanggal ini. Jalankan deteksi ulang.'; end if;
+
+    perform set_config('app.work_schedule_change_reason','OFF disetujui HRD: '||trim(p_review_note),true);
+    if v_schedule_batch_id is not null then
+      perform set_config('app.work_schedule_change_batch_id',v_schedule_batch_id::text,true);
+    end if;
+    update public.work_schedules
+      set schedule_status='DAY_OFF',shift_id=null,
+          notes=concat_ws(' — ',nullif(notes,''),'OFF disetujui HRD: '||trim(p_review_note))
+    where id=v_schedule_id and schedule_status='SCHEDULED';
+  end if;
+
+  insert into public.fingerprint_off_day_reviews(
+    employee_id,work_date,status,detected_log_count,source_from,source_to,
+    review_note,reviewed_by,reviewed_at,updated_at
+  ) values(
+    p_employee_id,p_work_date,p_decision,greatest(coalesce(p_detected_log_count,0),0),
+    p_source_from,p_source_to,trim(p_review_note),v_user,now(),now()
+  ) on conflict(employee_id,work_date) do update set
+    status=excluded.status,detected_log_count=excluded.detected_log_count,
+    source_from=excluded.source_from,source_to=excluded.source_to,
+    review_note=excluded.review_note,reviewed_by=excluded.reviewed_by,
+    reviewed_at=now(),updated_at=now()
+  returning id into v_review_id;
+  return v_review_id;
+end;
+$$;
+revoke all on function public.review_fingerprint_off_day(uuid,date,text,date,date,text,integer) from public;
+grant execute on function public.review_fingerprint_off_day(uuid,date,text,date,date,text,integer) to authenticated;
