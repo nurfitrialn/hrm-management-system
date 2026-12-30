@@ -48,7 +48,7 @@ function attendanceStatusForDisplay(row:Pick<Attendance,"status"|"check_in"|"che
   if(row.status==="ABSENT"||row.status==="SICK"||row.status==="WORK_ACCIDENT"||row.status==="LEAVE"||row.status==="PERMISSION"||row.status==="HOLIDAY"||row.status==="MISSING_IN"||row.status==="MISSING_OUT")return row.status;
   if(!row.check_in||!row.check_out)return "PENDING";
   if(effectiveLateMinutes(row)>0)return "LATE";
-  if(row.status==="PRESENT"||row.status==="PENDING")return "PRESENT";
+  if(row.status==="PRESENT"||row.status==="PENDING"||row.status==="LATE")return "PRESENT";
   return row.status;
 }
 
@@ -686,7 +686,7 @@ export function AttendanceDaily(){
         const breakMinutes=Number(shift?.break_minutes??50);
         nextEffective=Math.max(0,elapsed-breakMinutes);
       }
-      const nextStatus:AttendanceStatus=(!nextCheckIn||!nextCheckOut)?(!nextCheckIn?"MISSING_IN":"MISSING_OUT"):(Number(selected.late_minutes||0)>0||draft.status==="LATE"?"LATE":"PRESENT");
+      const nextStatus:AttendanceStatus=(!nextCheckIn||!nextCheckOut)?(!nextCheckIn?"MISSING_IN":"MISSING_OUT"):(effectiveLateMinutes({...selected,check_in:nextCheckIn})>0?"LATE":"PRESENT");
       const payload={status:nextStatus,notes:draft.notes.trim()||null,check_in:nextCheckIn,check_out:nextCheckOut,effective_work_minutes:nextEffective,updated_at:new Date().toISOString()};
       const {error:updateError}=await supabase.from("attendance_records").update(payload).eq("id",selected.id).eq("verification_status","UNVERIFIED");
       if(updateError)throw updateError;
@@ -754,7 +754,7 @@ export function AttendanceDaily(){
           if(linkedBatch?.status==="CANCELLED")blockers.push("Batch jadwal "+(linkedBatch.batch_code||"yang dipakai")+" sudah CANCELLED; gunakan jadwal aktif sebelum verifikasi.");
         }
         if(blockers.length)throw new Error("Verifikasi diblokir: "+blockers.join(" "));
-        const status:AttendanceStatus=Number(row.late_minutes||0)>0||row.status==="LATE"?"LATE":"PRESENT";
+        const status:AttendanceStatus=effectiveLateMinutes(row)>0?"LATE":"PRESENT";
         const {data:updated,error:updateError}=await supabase.from("attendance_records").update({
           status,verification_status:"VERIFIED",verified_by:user.id,verified_at:new Date().toISOString(),updated_at:new Date().toISOString()
         }).eq("id",row.id).eq("verification_status","UNVERIFIED").select("id");
