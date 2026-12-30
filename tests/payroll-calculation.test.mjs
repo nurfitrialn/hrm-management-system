@@ -429,3 +429,19 @@ test("BPJS Ketenagakerjaan assignment and configured JHT plus JP rates must matc
   });
   assert.equal(mismatch.status,"PENDING");
 });
+
+test("BPJS Ketenagakerjaan uses assigned combined employee percentage directly",()=>{
+  const result=calculateBpjsEmploymentEmployeeDeduction(5000000,{},3);
+  assert.equal(result.status,"KNOWN");
+  assert.equal(result.amount,150000);
+  assert.equal(result.employee_rate,3);
+});
+test("daily-paid BPJS combined 3 percent uses daily rate multiplied by payable workdays",()=>{
+  const result=calculateBpjsEmploymentEmployeeDeduction(150000*20,{},3);
+  assert.equal(result.amount,90000);
+});
+test("BPJS combined assignment rate rejects invalid percentage",()=>{
+  const result=calculateBpjsEmploymentEmployeeDeduction(5000000,{},101);
+  assert.equal(result.status,"PENDING");
+  assert.equal(result.amount,null);
+});
