@@ -226,7 +226,8 @@ export function ShiftSchedule(){
      history_action:membership?.action|| (owned?"CREATED":"UNLINKED"),
      history_membership_id:membership?.membership_id||null,
      history_duplicate:duplicateKeys.has(key),
-     history_read_only:!owned
+     history_read_only:!owned,
+     history_can_reference:!owned&&!membership
     };
    });
    setBatchDetailRows(annotatedRows);
