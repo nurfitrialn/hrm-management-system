@@ -1,6 +1,6 @@
 "use client";
 
-import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, calculateBpjsEmploymentEmployeeDeduction, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "@/lib/payroll-calculation.mjs";
+import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, calculateBpjsEmploymentEmployeeDeduction, resolveBpjsEmploymentEmployeeRates, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "@/lib/payroll-calculation.mjs";
 import {useEffect, useMemo, useState, type FormEvent, useRef} from "react";
 import { createClient } from "@/lib/supabase/client";
 import { calculateHolidayOvertimeTransport } from "@/lib/holiday-overtime-transport.mjs";
@@ -1038,11 +1038,17 @@ export function PayrollManagement() {
               bpjsHealthAmount+=(cap>0?Math.min(wageBase,cap):wageBase)*Number(assignment.amount||0)/100;
             }else if(component.code==="BPJS_KETENAGAKERJAAN"){
               const employmentSettings=bpjsSettings.employment||{};
-              const employmentResult=calculateBpjsEmploymentEmployeeDeduction(wageBase,employmentSettings);
-              if(employmentResult.status==="KNOWN")bpjsEmploymentAmount+=Number(employmentResult.amount||0);
-              else{
+              const resolvedEmploymentRates=resolveBpjsEmploymentEmployeeRates(Number(assignment.amount||0),employmentSettings);
+              if(resolvedEmploymentRates.status!=="KNOWN"||!resolvedEmploymentRates.settings){
                 bpjsStatus="PENDING";
-                issues.push("BPJS Ketenagakerjaan: "+employmentResult.reason);
+                issues.push("BPJS Ketenagakerjaan: "+resolvedEmploymentRates.reason);
+              }else{
+                const employmentResult=calculateBpjsEmploymentEmployeeDeduction(wageBase,resolvedEmploymentRates.settings);
+                if(employmentResult.status==="KNOWN")bpjsEmploymentAmount+=Number(employmentResult.amount||0);
+                else{
+                  bpjsStatus="PENDING";
+                  issues.push("BPJS Ketenagakerjaan: "+employmentResult.reason);
+                }
               }
             }
             continue;
