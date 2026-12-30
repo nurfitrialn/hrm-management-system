@@ -259,6 +259,10 @@ export function PayrollManagement() {
   const [previewVariancePosition,setPreviewVariancePosition]=useState("ALL");
   const [previewVarianceSearch,setPreviewVarianceSearch]=useState("");
   const [previewOpen,setPreviewOpen]=useState(false);
+  const [bpjsCalculationRows,setBpjsCalculationRows]=useState<Array<{employeeId:string;payType:string|null;basePay:number|null;dailyRate:number|null;payableDays:number;roleAllowance:number;healthAmount:number;employmentAmount:number;healthStatus:"KNOWN"|"PENDING";employmentStatus:"KNOWN"|"PENDING";healthAssigned:boolean;employmentAssigned:boolean;healthReason:string;employmentReason:string}>>([]);
+  const [bpjsCalculationPeriodId,setBpjsCalculationPeriodId]=useState<string|null>(null);
+  const [bpjsCalculationUpdatedAt,setBpjsCalculationUpdatedAt]=useState<string|null>(null);
+  const bpjsAutoRequestedRef=useRef<string|null>(null);
   const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{code:string;name:string;type:string;method:string;amount:number;note:string}>;offDays:number;scheduledDays:number;unpaidAbsenceDays:number;presentDays:number;lateMinutes:number;payableDays:number;unresolvedDays:number;paidSkdDays:number;workAccidentDays:number;unpaidSkdDays:number;basePay:number|null;fixedEarnings:number;fixedDeductions:number;transportAmount:number|null;transportStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE";transportDetail:string;holidayOvertimeTransportAmount:number;holidayOvertimeTransportDays:number;holidayOvertimeTransportDetail:string;overtimeMinutes:number;overtimeAmount:number|null;overtimeStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE";bpjsAmount:number;bpjsHealthAmount:number;bpjsEmploymentAmount:number;bpjsHealthAssigned:boolean;bpjsEmploymentAssigned:boolean;bpjsStatus:"KNOWN"|"PENDING";bpjsHealthStatus:"KNOWN"|"PENDING";bpjsEmploymentStatus:"KNOWN"|"PENDING";otherDeductions:number;previousNet:number|null;netDelta:number|null;grossKnown:number|null;deductionKnown:number;netKnown:number|null;lateDispensation:{eligibleCount:number;unverifiedCount:number;pendingCount:number;approvedCount:number;rejectedCount:number;notSubmittedCount:number;deductionRequiredCount:number};issues:string[];blockers:string[]}>>([]);
   const [previewPolicySet,setPreviewPolicySet]=useState<EffectivePolicySet|null>(null);
   const [previewAudit,setPreviewAudit]=useState<Array<{employee:Employee;category:string;component:string;amount:number|null;status:"KNOWN"|"PENDING"|"EXCLUDED";detail:string}>>([]);
@@ -296,7 +300,7 @@ export function PayrollManagement() {
 
 
   async function load() {
-    setLoading(true);setError("");
+    setLoading(true);setError("");setBpjsCalculationPeriodId(null);setBpjsCalculationRows([]);setBpjsCalculationUpdatedAt(null);bpjsAutoRequestedRef.current=null;
     try {
       const db=createClient();
       const {data:{user},error:authError}=await db.auth.getUser();
@@ -1124,6 +1128,27 @@ export function PayrollManagement() {
         return {employee,compensation:comp,items,offDays,scheduledDays,unpaidAbsenceDays,presentDays,lateMinutes,payableDays,unresolvedDays:unresolvedScheduleDates.length,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay:resolvedBasePay,fixedEarnings,fixedDeductions,transportAmount,transportStatus,transportDetail,holidayOvertimeTransportAmount,holidayOvertimeTransportDays:holidayOvertimeEligible.length,holidayOvertimeTransportDetail,overtimeMinutes,overtimeAmount,overtimeStatus,bpjsHealthAmount,bpjsEmploymentAmount,bpjsHealthAssigned,bpjsEmploymentAssigned,bpjsAmount,bpjsStatus,bpjsHealthStatus,bpjsEmploymentStatus,otherDeductions:fixedNonBpjsDeductions,previousNet:previousPayroll?previousPayroll.net:null,netDelta:previousPayroll&&currentNet!==null?currentNet-previousPayroll.net:null,grossKnown,deductionKnown:fixedDeductions+(bpjsAmount-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0)),netKnown:currentNet,lateDispensation,issues,blockers};
       }));
       setPreviewEmployees(rows);setPreviewOpen(true);setPreviewPolicySet(effectivePolicySet);
+      // Persist the latest calculation result in a dedicated BPJS model, separate
+      // from the transient previewEmployees UI state. Both surfaces consume this
+      // exact payroll-engine result for the selected period.
+      setBpjsCalculationRows(rows.map(row=>({
+        employeeId:row.employee.id,
+        payType:row.compensation?.pay_type||null,
+        basePay:row.basePay,
+        dailyRate:Number(row.compensation?.daily_rate||0),
+        payableDays:row.payableDays,
+        roleAllowance:row.items.filter(item=>item.code==="TUNJ_JABATAN"&&item.method==="FIXED").reduce((sum,item)=>sum+Number(item.amount||0),0),
+        healthAmount:Number(row.bpjsHealthAmount||0),
+        employmentAmount:Number(row.bpjsEmploymentAmount||0),
+        healthStatus:row.bpjsHealthStatus,
+        employmentStatus:row.bpjsEmploymentStatus,
+        healthAssigned:row.bpjsHealthAssigned,
+        employmentAssigned:row.bpjsEmploymentAssigned,
+        healthReason:row.issues.find(issue=>issue.startsWith("BPJS Kesehatan:"))||"",
+        employmentReason:row.issues.find(issue=>issue.startsWith("BPJS Ketenagakerjaan:"))||""
+      })));
+      setBpjsCalculationPeriodId(currentPeriod.id);
+      setBpjsCalculationUpdatedAt(new Date().toISOString());
       const auditRows=rows.flatMap(row=>[
         {employee:row.employee,category:"Gaji pokok",component:row.compensation?.pay_type==="DAILY"?"Tarif harian × hari dibayar":"Gaji bulanan/prorata",amount:row.basePay,status:row.unresolvedDays>0?"PENDING" as const:row.basePay!==null?"KNOWN" as const:"PENDING" as const,detail:row.compensation?.pay_type==="DAILY"?row.scheduledDays+" hari kerja terjadwal; "+row.payableDays+" hari dibayar dari absensi/pengecualian valid. "+(row.unresolvedDays?row.unresolvedDays+" hari belum terverifikasi; nominal sementara.":""):row.compensation?.pay_type==="MONTHLY"?"Gaji bulanan dan prorata parsial berdasarkan tanggal efektif serta basis 22/25 hari.":"Kalkulasi gaji belum tersedia."},
         {employee:row.employee,category:"Absensi",component:"Hadir "+row.presentDays+" hari · Terlambat "+row.lateMinutes+" menit",amount:null,status:row.unresolvedDays===0?"KNOWN" as const:"PENDING" as const,detail:row.unresolvedDays===0?"Data jadwal dan absensi terverifikasi/pengecualian terselesaikan.":row.unresolvedDays+" hari jadwal belum terverifikasi; hanya nominal hari terverifikasi yang ditampilkan dan proses final tetap ditahan."},
@@ -1143,6 +1168,16 @@ export function PayrollManagement() {
     }catch(e){setError(errorText(e));}
     finally{setPreviewLoading(false);}
   }
+
+  // Entering the BPJS tab automatically rebuilds period calculations from payroll
+  // source data. This makes the BPJS menu usable after a full page reload without
+  // requiring the user to open Pratinjau Payroll first.
+  useEffect(()=>{
+    if(activeTab!=="bpjs"||!currentPeriod||!authorized||loading||employees.length===0||previewLoading)return;
+    if(bpjsCalculationPeriodId===currentPeriod.id||bpjsAutoRequestedRef.current===currentPeriod.id)return;
+    bpjsAutoRequestedRef.current=currentPeriod.id;
+    void buildPayrollPreview();
+  },[activeTab,currentPeriod?.id,authorized,loading,employees.length,previewLoading,bpjsCalculationPeriodId]);
 
   async function savePolicyDraft(){
     setSaving(true);setError("");setNotice("");
