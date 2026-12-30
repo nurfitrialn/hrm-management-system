@@ -56,6 +56,18 @@ export function DayOffManagement(){
  const [reviewNotes,setReviewNotes]=useState("");
  const [mappingWarnings,setMappingWarnings]=useState<string[]>([]);
 
+ async function fetchPagedRows<T=any>(buildPage:(from:number,to:number)=>any):Promise<T[]>{
+  const result:T[]=[];const pageSize=1000;
+  for(let from=0;from<50000;from+=pageSize){
+   const {data,error}=await buildPage(from,from+pageSize-1);
+   if(error)throw error;
+   const page=(data||[]) as T[];result.push(...page);
+   if(page.length<pageSize)return result;
+  }
+  throw new Error("Data melebihi 50.000 baris. Persempit rentang tanggal.");
+ }
+
+
 
  async function load(){
   setLoading(true);setError("");
@@ -67,10 +79,10 @@ export function DayOffManagement(){
    const [er,dr,sr]=await Promise.all([
     db.from("employees").select("id,npk,full_name,department_id,position_id,placement,employment_type,positions(name)").eq("employment_status","ACTIVE").order("full_name"),
     db.from("departments").select("id,name").eq("is_active",true).order("name"),
-    db.from("work_schedules").select("id,employee_id,work_date,notes,schedule_status").eq("schedule_status","DAY_OFF").gte("work_date",from).lte("work_date",to).order("work_date")
+    fetchPagedRows((start,end)=>db.from("work_schedules").select("id,employee_id,work_date,notes,schedule_status").eq("schedule_status","DAY_OFF").gte("work_date",from).lte("work_date",to).order("work_date").range(start,end))
    ]);
-   if(er.error)throw er.error;if(dr.error)throw dr.error;if(sr.error)throw sr.error;
-   setEmployees((er.data||[]) as Employee[]);setDepartments((dr.data||[]) as Department[]);setRows((sr.data||[]) as OffRow[]);setSelectedRows(old=>old.filter(id=>(sr.data||[]).some((r:any)=>r.id===id)));
+   if(er.error)throw er.error;if(dr.error)throw dr.error;
+   setEmployees((er.data||[]) as Employee[]);setDepartments((dr.data||[]) as Department[]);setRows(sr as OffRow[]);setSelectedRows(old=>old.filter(id=>sr.some((r:any)=>r.id===id)));
   }catch(e){setError(errorText(e));}
   finally{setLoading(false);}
  }
