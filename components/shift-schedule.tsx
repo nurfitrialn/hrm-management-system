@@ -614,64 +614,33 @@ export function ShiftSchedule(){
     keys.add(key);
     if(row.schedule_status==="SCHEDULED"&&!row.shift_id)throw new Error("Shift wajib dipilih untuk jadwal berstatus Kerja.");
    }
-   const employeeIds=Array.from(new Set(changedRows.map(r=>r.employee_id)));
-   const {data:existingRows,error:existingError}=await db.from("work_schedules")
-    .select("id,employee_id,work_date,batch_id,schedule_status")
-    .in("employee_id",employeeIds).gte("work_date",scheduleFrom).lte("work_date",scheduleTo);
-   if(existingError)throw existingError;
-   const existingByKey=new Map((existingRows||[]).map((r:any)=>[r.employee_id+"|"+r.work_date,r]));
-   const inserts=changedRows.filter(r=>r.id.startsWith("new:"));
-   const updates=changedRows.filter(r=>!r.id.startsWith("new:"));
-   for(const row of inserts){
-    const prior:any=existingByKey.get(row.employee_id+"|"+row.work_date);
-    if(prior)throw new Error("Jadwal "+row.employee_id+" tanggal "+row.work_date+" sudah ada. Muat ulang periode dan gunakan jadwal yang ada; sistem tidak akan menimpa jadwal secara diam-diam.");
-   }
-   for(const row of updates){
-    const prior:any=existingByKey.get(row.employee_id+"|"+row.work_date);
-    if(!prior||prior.id!==row.id)throw new Error("Jadwal berubah sejak periode dimuat. Muat ulang sebelum menyimpan.");
-    const {data:attendance,error:attendanceError}=await db.from("attendance_records").select("id,verification_status").eq("work_schedule_id",row.id).limit(1);
-    if(attendanceError)throw attendanceError;
-    if((attendance||[]).some((a:any)=>a.verification_status==="VERIFIED"||a.verification_status==="LOCKED"))throw new Error("Jadwal "+row.work_date+" memiliki absensi terverifikasi/terkunci dan tidak dapat diubah dari editor ini.");
-   }
    const batchEmployees=Array.from(new Set(changedRows.map(r=>r.employee_id)));
-   const {data:batch,error:batchError}=await db.from("work_schedule_batches").insert({
+   const batchPayload={
     batch_code:"WS-MANUAL-"+Date.now()+"-"+Math.random().toString(36).slice(2,6).toUpperCase(),
     department_id:scheduleDepartment==="ALL"?null:scheduleDepartment,
     location_label:schedulePlacement==="ALL"?"Semua Lokasi":schedulePlacement,
     position_id:schedulePosition==="ALL"?null:schedulePosition,
     start_date:scheduleFrom,end_date:scheduleTo,
     schedule_pattern:"MANUAL / SIMPAN PERUBAHAN",
-    total_employees:batchEmployees.length,total_created:changedRows.length,total_skipped:0,
-    status:"ACTIVE",created_by:user.id
-   }).select("*").single();
-   if(batchError)throw batchError;
-   // Keep a precise split between rows inserted and existing rows revised.
-   try{
-    for(const row of inserts){
-     const {error}=await db.from("work_schedules").insert({
-      employee_id:row.employee_id,work_date:row.work_date,schedule_status:row.schedule_status,
-      shift_id:row.schedule_status==="SCHEDULED"?row.shift_id:null,notes:row.notes,batch_id:batch.id
-     });
-     if(error)throw error;
-    }
-    for(const row of updates){
-     const {error}=await db.from("work_schedules").update({
-      schedule_status:row.schedule_status,shift_id:row.schedule_status==="SCHEDULED"?row.shift_id:null,
-      notes:row.notes,batch_id:batch.id
-     }).eq("id",row.id);
-     if(error)throw error;
-    }
-    const {count:linkedCount,error:countError}=await db.from("work_schedules").select("id",{count:"exact",head:true}).eq("batch_id",batch.id).gte("work_date",scheduleFrom).lte("work_date",scheduleTo);
-    if(countError)throw countError;
-    if(Number(linkedCount||0)!==changedRows.length)throw new Error("Verifikasi batch gagal: "+Number(linkedCount||0)+" dari "+changedRows.length+" perubahan tertaut.");
-   }catch(writeError){
-    await db.from("work_schedule_batches").update({status:"CANCELLED"}).eq("id",batch.id);
-    throw writeError;
-   }
-   setScheduleNotice("Batch "+batch.batch_code+": "+changedRows.length+" jadwal tertaut ("+inserts.length+" baru, "+updates.length+" diperbarui). Slot kalender yang tidak diubah tidak dimasukkan ke batch.");
+    total_employees:batchEmployees.length,total_skipped:0
+   };
+   const changes=changedRows.map((row:any)=>({
+    id:row.id.startsWith("new:")?null:row.id,
+    employee_id:row.employee_id,work_date:row.work_date,
+    schedule_status:row.schedule_status,
+    shift_id:row.schedule_status==="SCHEDULED"?row.shift_id:null,
+    notes:row.notes||null
+   }));
+   const {data:result,error:saveError}=await db.rpc("save_manual_work_schedule_batch",{
+    p_batch:batchPayload,p_changes:changes
+   });
+   if(saveError)throw saveError;
+   if(!result?.success||!result?.batch_id)throw new Error("Penyimpanan batch tidak mengembalikan konfirmasi yang valid.");
+   setScheduleNotice("Batch "+result.batch_code+": "+Number(result.total_created||0)+" jadwal baru dan "+Number(result.total_updated||0)+" jadwal diperbarui. Kepemilikan batch asal dipertahankan; histori perubahan tersimpan.");
    await Promise.all([loadScheduleData(),loadScheduleBatches()]);
   }catch(e){setScheduleError(errorText(e));}finally{setScheduleSaving(false);}
  }
+
  async function deleteScheduleCell(row:any){
   if(row.id.startsWith("new:")){setScheduleRows(old=>old.filter(r=>r.id!==row.id));return;}
   if(!window.confirm("Hapus jadwal ini? Pastikan tidak ada absensi terkait."))return;
