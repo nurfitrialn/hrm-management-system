@@ -232,6 +232,9 @@ export function ShiftSchedule(){
     String(a.employees?.full_name||"").localeCompare(String(b.employees?.full_name||""))||
     String(a.employee_id).localeCompare(String(b.employee_id))
    );
+   const originBatchIds=Array.from(new Set(sortedRows.map((row:any)=>row.batch_id).filter(Boolean)));
+   const originBatchRows=originBatchIds.length?await fetchPagedRows((from,to)=>db.from("work_schedule_batches").select("id,batch_code").in("id",originBatchIds).range(from,to)):[];
+   const originBatchMap=new Map(originBatchRows.map((item:any)=>[item.id,item.batch_code]));
    const seen=new Map<string,number>();
    for(const row of sortedRows){const key=String(row.employee_id)+"|"+String(row.work_date);seen.set(key,(seen.get(key)||0)+1);}
    const duplicateKeys=new Set(Array.from(seen.entries()).filter(([,count])=>count>1).map(([key])=>key));
@@ -241,8 +244,8 @@ export function ShiftSchedule(){
     const owned=row.batch_id===batch.id;
     const protectedStatus=Boolean(row.notes&&/protected|terlindungi/i.test(String(row.notes)));
     return {...row,
-     history_source_batch:owned?"Batch asal":membership?.action==="REFERENCED"?"Referensi batch":membership?.action==="UPDATED"?"Diperbarui dalam batch":membership?.action==="CREATED"?"Dibuat dalam batch":"Belum tertaut",
-     history_change_status:protectedStatus?"TERLINDUNGI":duplicateKeys.has(key)?"ANOMALI — DUPLIKAT":owned?"TERKAIT BATCH ASAL":membership?"TERKAIT BATCH":"BELUM TERTAUT",
+     history_source_batch:row.batch_id?(originBatchMap.get(row.batch_id)||"Batch asal tidak ditemukan"):"Legacy / Belum tertaut",
+     history_change_status:protectedStatus?"TERLINDUNGI":duplicateKeys.has(key)?"ANOMALI — DUPLIKAT":membership?.action==="REFERENCED"?"REFERENSI":membership?.action==="UPDATED"?"DIPERBARUI":membership?.action==="CREATED"?"DIBUAT":owned?"BATCH ASAL":"BELUM TERTAUT",
      history_action:membership?.action|| (owned?"CREATED":"UNLINKED"),
      history_membership_id:membership?.membership_id||null,
      history_duplicate:duplicateKeys.has(key),
