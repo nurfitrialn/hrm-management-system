@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, calculateBpjsEmploymentEmployeeDeduction, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes, resolvePtAppTransportEligibility } from "../lib/payroll-calculation.mjs";
+import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, calculateBpjsEmploymentEmployeeDeduction, resolveBpjsEmploymentEmployeeRates, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes, resolvePtAppTransportEligibility } from "../lib/payroll-calculation.mjs";
 
 test("daily pay counts unique verified payable dates and excludes unpaid dates",()=>{
   const result=calculateDailyPay(115000,["2026-11-30","2026-11-30","2026-12-01"],["2026-12-01"]);
@@ -402,4 +402,30 @@ test("daily-paid enrolled employee BPJS JHT and JP are calculated after daily ra
   assert.equal(result.jht_amount,60000);
   assert.equal(result.jp_amount,30000);
   assert.equal(result.amount,90000);
+});
+
+test("BPJS Ketenagakerjaan total assignment 3 percent resolves to JHT 2 percent plus JP 1 percent when policy employee rates are missing",()=>{
+  const resolved=resolveBpjsEmploymentEmployeeRates(3,{
+    jht:{enabled:true},
+    jp:{enabled:true,monthly_wage_cap:10547400}
+  });
+  assert.equal(resolved.status,"KNOWN");
+  assert.equal(resolved.settings.jht.employee_rate,2);
+  assert.equal(resolved.settings.jp.employee_rate,1);
+  const result=calculateBpjsEmploymentEmployeeDeduction(5000000,resolved.settings);
+  assert.equal(result.jht_amount,100000);
+  assert.equal(result.jp_amount,50000);
+  assert.equal(result.amount,150000);
+});
+test("BPJS Ketenagakerjaan assignment and configured JHT plus JP rates must match",()=>{
+  const resolved=resolveBpjsEmploymentEmployeeRates(3,{
+    jht:{enabled:true,employee_rate:2},
+    jp:{enabled:true,employee_rate:1}
+  });
+  assert.equal(resolved.status,"KNOWN");
+  const mismatch=resolveBpjsEmploymentEmployeeRates(3,{
+    jht:{enabled:true,employee_rate:2},
+    jp:{enabled:true,employee_rate:2}
+  });
+  assert.equal(mismatch.status,"PENDING");
 });
