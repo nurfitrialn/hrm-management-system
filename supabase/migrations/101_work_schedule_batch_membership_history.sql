@@ -33,90 +33,6 @@ create policy work_schedule_batch_items_hr_insert
 
 -- Membership rows are append-only from the client. No update/delete grants or policies.
 -- Batch membership insertion is atomic and never changes work_schedules.batch_id.
-create or replace function public.add_work_schedule_batch_references(
-  p_batch_id uuid,
-  p_schedule_ids uuid[],
-  p_action text default 'REFERENCED'
-)
-returns jsonb
-language plpgsql
-security invoker
-set search_path = public
-as $$
-declare
-  v_actor uuid := auth.uid();
-  v_batch public.work_schedule_batches%rowtype;
-  v_count integer := 0;
-  v_schedule_count integer := 0;
-begin
-  if v_actor is null or not public.is_hr_admin() then
-    raise exception 'Akses hanya untuk HRD atau Super Admin.';
-  end if;
-  if p_action not in ('CREATED','UPDATED','REFERENCED') then
-    raise exception 'Jenis relasi batch tidak valid.';
-  end if;
-  if p_schedule_ids is null or cardinality(p_schedule_ids) = 0 then
-    raise exception 'Pilih minimal satu jadwal untuk ditautkan.';
-  end if;
-
-  select * into v_batch
-  from public.work_schedule_batches
-  where id = p_batch_id
-  for update;
-  if not found then raise exception 'Batch jadwal tidak ditemukan.'; end if;
-  if v_batch.status = 'CANCELLED' then raise exception 'Batch yang dibatalkan tidak dapat menerima anggota.'; end if;
-
-  if (select count(distinct x) from unnest(p_schedule_ids) x) <> cardinality(p_schedule_ids) then
-    raise exception 'Daftar jadwal mengandung ID duplikat.';
-  end if;
-
-  select count(*) into v_schedule_count
-  from public.work_schedules ws
-  where ws.id = any(p_schedule_ids)
-    and ws.work_date between v_batch.start_date and v_batch.end_date;
-
-  if v_schedule_count <> cardinality(p_schedule_ids) then
-    raise exception 'Sebagian jadwal tidak ditemukan atau berada di luar periode batch.';
-  end if;
-
-  insert into public.work_schedule_batch_items(
-    batch_id, work_schedule_id, action, before_values, after_values, created_by
-  )
-  select p_batch_id, ws.id, p_action,
-    case when p_action = 'UPDATED' then
-      coalesce((select old_log.old_values
-        from public.work_schedule_audit_logs old_log
-        where old_log.work_schedule_id = ws.id and old_log.action = 'UPDATE'
-        order by old_log.changed_at desc limit 1), '{}'::jsonb)
-      else null end,
-    jsonb_build_object(
-      'employee_id', ws.employee_id,
-      'work_date', ws.work_date,
-      'schedule_status', ws.schedule_status,
-      'shift_id', ws.shift_id,
-      'notes', ws.notes,
-      'origin_batch_id', ws.batch_id
-    ),
-    v_actor
-  from public.work_schedules ws
-  where ws.id = any(p_schedule_ids)
-  on conflict (batch_id, work_schedule_id) do nothing;
-
-  get diagnostics v_count = row_count;
-  return jsonb_build_object(
-    'success', true,
-    'batch_id', p_batch_id,
-    'requested', cardinality(p_schedule_ids),
-    'linked', v_count,
-    'already_linked', cardinality(p_schedule_ids) - v_count,
-    'ownership_preserved', true
-  );
-end;
-$$;
-
-revoke all on function public.add_work_schedule_batch_references(uuid,uuid[],text) from public;
-grant execute on function public.add_work_schedule_batch_references(uuid,uuid[],text) to authenticated;
-
 create or replace function public.get_work_schedule_batch_history(p_batch_id uuid)
 returns jsonb
 language plpgsql
@@ -264,7 +180,6 @@ declare
   v_after jsonb;
   v_created integer := 0;
   v_updated integer := 0;
-  v_referenced integer := 0;
   v_seen text[] := array[]::text[];
 begin
   if v_actor is null or not public.is_hr_admin() then
@@ -307,6 +222,18 @@ begin
       if not found then raise exception 'Jadwal berubah sejak Planner dimuat. Muat ulang periode.'; end if;
       if exists(select 1 from public.attendance_records ar where ar.work_schedule_id=v_schedule_id and ar.verification_status in ('VERIFIED','LOCKED')) then
         raise exception 'Jadwal memiliki absensi VERIFIED/LOCKED dan tidak dapat diubah.';
+      end if;
+      if exists(select 1 from public.overtime_records ot where ot.status in ('APPROVED','PAID') and (ot.source_work_schedule_id=v_schedule_id or (ot.employee_id=v_employee_id and ot.work_date=v_work_date))) then
+        raise exception 'Jadwal memiliki lembur APPROVED/PAID dan tidak dapat diubah.';
+      end if;
+      if exists(
+        select 1 from public.payroll_details pd
+        join public.payroll_runs pr on pr.id=pd.payroll_run_id
+        join public.payroll_periods pp on pp.id=pr.payroll_period_id
+        where pd.employee_id=v_employee_id and v_work_date between pp.start_date and pp.end_date
+          and pr.status <> 'REJECTED'
+      ) then
+        raise exception 'Jadwal sudah masuk snapshot payroll dan tidak dapat diubah.';
       end if;
     else
       perform 1 from public.work_schedules ws
@@ -375,7 +302,7 @@ begin
 
   return jsonb_build_object(
     'success',true,'batch_id',v_batch.id,'batch_code',v_batch.batch_code,
-    'total_created',v_created,'total_updated',v_updated,'total_referenced',v_referenced,
+    'total_created',v_created,'total_updated',v_updated,'total_referenced',0,
     'membership_count',jsonb_array_length(p_changes),'ownership_preserved',true
   );
 end;
