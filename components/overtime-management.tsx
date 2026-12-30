@@ -27,10 +27,21 @@ function saturdayNormalStart(row:AttendanceCandidate):string|null{
   if(code==="S2")return "13:00";
   return null;
 }
+function isSaturdayAttendance(row:AttendanceCandidate){
+  const date=new Date(row.attendance_date+"T00:00:00");
+  return Number.isFinite(date.getTime())&&date.getDay()===6;
+}
+function saturdayNormalStart(row:AttendanceCandidate):string|null{
+  if(!isSaturdayAttendance(row))return null;
+  const code=String(row.shift?.shift_code||"").toUpperCase();
+  if(code==="S1")return "08:00";
+  if(code==="S2")return "13:00";
+  return null;
+}
 function scheduledEndForCandidate(row:AttendanceCandidate){
-  const saturdayStart=saturdayNormalStart(row);
-  if(saturdayStart){
-    const [hour,minute]=saturdayStart.split(":").map(Number);
+  const start=saturdayNormalStart(row);
+  if(start){
+    const [hour,minute]=start.split(":").map(Number);
     const end=new Date(row.attendance_date+"T00:00:00");
     end.setHours(hour,minute+300,0,0);
     return {time:end.toTimeString().slice(0,5),overnight:end.getDate()!==new Date(row.attendance_date+"T00:00:00").getDate()};
