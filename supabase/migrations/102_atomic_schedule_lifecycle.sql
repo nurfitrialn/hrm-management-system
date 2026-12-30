@@ -230,8 +230,8 @@ begin
         raise exception 'Batch ini hanya diizinkan membuat jadwal baru; jadwal existing tidak boleh ditimpa.';
       end if;
       if exists(select 1 from public.attendance_records ar
-        where ar.work_schedule_id=v_schedule_id and ar.verification_status in ('VERIFIED','LOCKED')) then
-        raise exception 'Jadwal % memiliki absensi VERIFIED/LOCKED dan tidak dapat diubah.',v_key;
+        where ar.work_schedule_id=v_schedule_id) then
+        raise exception 'Jadwal % sudah memiliki record absensi. Koreksi jadwal harus melalui prosedur pemeriksaan absensi; data absensi tidak diubah.',v_key;
       end if;
       if exists(select 1 from public.overtime_records ot
         where ot.status in ('APPROVED','PAID')
