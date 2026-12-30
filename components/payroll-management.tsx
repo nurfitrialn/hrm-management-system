@@ -1,6 +1,6 @@
 "use client";
 
-import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, calculateBpjsEmploymentEmployeeDeduction, resolveBpjsEmploymentEmployeeRates, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "@/lib/payroll-calculation.mjs";
+import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, calculateBpjsEmploymentEmployeeDeduction, resolveBpjsEmploymentEmployeeRates, resolveBpjsPayrollDisplayResult, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "@/lib/payroll-calculation.mjs";
 import {useEffect, useMemo, useState, type FormEvent, useRef} from "react";
 import { createClient } from "@/lib/supabase/client";
 import { calculateHolidayOvertimeTransport } from "@/lib/holiday-overtime-transport.mjs";
@@ -259,6 +259,10 @@ export function PayrollManagement() {
   const [previewVariancePosition,setPreviewVariancePosition]=useState("ALL");
   const [previewVarianceSearch,setPreviewVarianceSearch]=useState("");
   const [previewOpen,setPreviewOpen]=useState(false);
+  const [bpjsCalculationRows,setBpjsCalculationRows]=useState<Array<{employeeId:string;payType:string|null;basePay:number|null;dailyRate:number|null;payableDays:number;roleAllowance:number;healthAmount:number;employmentAmount:number;healthStatus:"KNOWN"|"PENDING";employmentStatus:"KNOWN"|"PENDING";healthAssigned:boolean;employmentAssigned:boolean;healthReason:string;employmentReason:string}>>([]);
+  const [bpjsCalculationPeriodId,setBpjsCalculationPeriodId]=useState<string|null>(null);
+  const [bpjsCalculationUpdatedAt,setBpjsCalculationUpdatedAt]=useState<string|null>(null);
+  const bpjsAutoRequestedRef=useRef<string|null>(null);
   const [previewEmployees,setPreviewEmployees]=useState<Array<{employee:Employee;compensation:Compensation|null;items:Array<{code:string;name:string;type:string;method:string;amount:number;note:string}>;offDays:number;scheduledDays:number;unpaidAbsenceDays:number;presentDays:number;lateMinutes:number;payableDays:number;unresolvedDays:number;paidSkdDays:number;workAccidentDays:number;unpaidSkdDays:number;basePay:number|null;fixedEarnings:number;fixedDeductions:number;transportAmount:number|null;transportStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE";transportDetail:string;holidayOvertimeTransportAmount:number;holidayOvertimeTransportDays:number;holidayOvertimeTransportDetail:string;overtimeMinutes:number;overtimeAmount:number|null;overtimeStatus:"KNOWN"|"PENDING"|"NOT_APPLICABLE";bpjsAmount:number;bpjsHealthAmount:number;bpjsEmploymentAmount:number;bpjsHealthAssigned:boolean;bpjsEmploymentAssigned:boolean;bpjsStatus:"KNOWN"|"PENDING";bpjsHealthStatus:"KNOWN"|"PENDING";bpjsEmploymentStatus:"KNOWN"|"PENDING";otherDeductions:number;previousNet:number|null;netDelta:number|null;grossKnown:number|null;deductionKnown:number;netKnown:number|null;lateDispensation:{eligibleCount:number;unverifiedCount:number;pendingCount:number;approvedCount:number;rejectedCount:number;notSubmittedCount:number;deductionRequiredCount:number};issues:string[];blockers:string[]}>>([]);
   const [previewPolicySet,setPreviewPolicySet]=useState<EffectivePolicySet|null>(null);
   const [previewAudit,setPreviewAudit]=useState<Array<{employee:Employee;category:string;component:string;amount:number|null;status:"KNOWN"|"PENDING"|"EXCLUDED";detail:string}>>([]);
@@ -296,7 +300,7 @@ export function PayrollManagement() {
 
 
   async function load() {
-    setLoading(true);setError("");
+    setLoading(true);setError("");setBpjsCalculationPeriodId(null);setBpjsCalculationRows([]);setBpjsCalculationUpdatedAt(null);bpjsAutoRequestedRef.current=null;
     try {
       const db=createClient();
       const {data:{user},error:authError}=await db.auth.getUser();
@@ -1124,6 +1128,27 @@ export function PayrollManagement() {
         return {employee,compensation:comp,items,offDays,scheduledDays,unpaidAbsenceDays,presentDays,lateMinutes,payableDays,unresolvedDays:unresolvedScheduleDates.length,paidSkdDays,workAccidentDays,unpaidSkdDays,workAccidentDates:Array.from(workAccidentDates),excludedAllowanceDates:Array.from(excludedAllowanceDates),basePay:resolvedBasePay,fixedEarnings,fixedDeductions,transportAmount,transportStatus,transportDetail,holidayOvertimeTransportAmount,holidayOvertimeTransportDays:holidayOvertimeEligible.length,holidayOvertimeTransportDetail,overtimeMinutes,overtimeAmount,overtimeStatus,bpjsHealthAmount,bpjsEmploymentAmount,bpjsHealthAssigned,bpjsEmploymentAssigned,bpjsAmount,bpjsStatus,bpjsHealthStatus,bpjsEmploymentStatus,otherDeductions:fixedNonBpjsDeductions,previousNet:previousPayroll?previousPayroll.net:null,netDelta:previousPayroll&&currentNet!==null?currentNet-previousPayroll.net:null,grossKnown,deductionKnown:fixedDeductions+(bpjsAmount-bpjsFixedItems.reduce((sum,x)=>sum+x.amount,0)),netKnown:currentNet,lateDispensation,issues,blockers};
       }));
       setPreviewEmployees(rows);setPreviewOpen(true);setPreviewPolicySet(effectivePolicySet);
+      // Persist the latest calculation result in a dedicated BPJS model, separate
+      // from the transient previewEmployees UI state. Both surfaces consume this
+      // exact payroll-engine result for the selected period.
+      setBpjsCalculationRows(rows.map(row=>({
+        employeeId:row.employee.id,
+        payType:row.compensation?.pay_type||null,
+        basePay:row.basePay,
+        dailyRate:Number(row.compensation?.daily_rate||0),
+        payableDays:row.payableDays,
+        roleAllowance:row.items.filter(item=>item.code==="TUNJ_JABATAN"&&item.method==="FIXED").reduce((sum,item)=>sum+Number(item.amount||0),0),
+        healthAmount:Number(row.bpjsHealthAmount||0),
+        employmentAmount:Number(row.bpjsEmploymentAmount||0),
+        healthStatus:row.bpjsHealthStatus,
+        employmentStatus:row.bpjsEmploymentStatus,
+        healthAssigned:row.bpjsHealthAssigned,
+        employmentAssigned:row.bpjsEmploymentAssigned,
+        healthReason:row.issues.find(issue=>issue.startsWith("BPJS Kesehatan:"))||"",
+        employmentReason:row.issues.find(issue=>issue.startsWith("BPJS Ketenagakerjaan:"))||""
+      })));
+      setBpjsCalculationPeriodId(currentPeriod.id);
+      setBpjsCalculationUpdatedAt(new Date().toISOString());
       const auditRows=rows.flatMap(row=>[
         {employee:row.employee,category:"Gaji pokok",component:row.compensation?.pay_type==="DAILY"?"Tarif harian × hari dibayar":"Gaji bulanan/prorata",amount:row.basePay,status:row.unresolvedDays>0?"PENDING" as const:row.basePay!==null?"KNOWN" as const:"PENDING" as const,detail:row.compensation?.pay_type==="DAILY"?row.scheduledDays+" hari kerja terjadwal; "+row.payableDays+" hari dibayar dari absensi/pengecualian valid. "+(row.unresolvedDays?row.unresolvedDays+" hari belum terverifikasi; nominal sementara.":""):row.compensation?.pay_type==="MONTHLY"?"Gaji bulanan dan prorata parsial berdasarkan tanggal efektif serta basis 22/25 hari.":"Kalkulasi gaji belum tersedia."},
         {employee:row.employee,category:"Absensi",component:"Hadir "+row.presentDays+" hari · Terlambat "+row.lateMinutes+" menit",amount:null,status:row.unresolvedDays===0?"KNOWN" as const:"PENDING" as const,detail:row.unresolvedDays===0?"Data jadwal dan absensi terverifikasi/pengecualian terselesaikan.":row.unresolvedDays+" hari jadwal belum terverifikasi; hanya nominal hari terverifikasi yang ditampilkan dan proses final tetap ditahan."},
@@ -1143,6 +1168,16 @@ export function PayrollManagement() {
     }catch(e){setError(errorText(e));}
     finally{setPreviewLoading(false);}
   }
+
+  // Entering the BPJS tab automatically rebuilds period calculations from payroll
+  // source data. This makes the BPJS menu usable after a full page reload without
+  // requiring the user to open Pratinjau Payroll first.
+  useEffect(()=>{
+    if(activeTab!=="bpjs"||!currentPeriod||!authorized||loading||employees.length===0||previewLoading)return;
+    if(bpjsCalculationPeriodId===currentPeriod.id||bpjsAutoRequestedRef.current===currentPeriod.id)return;
+    bpjsAutoRequestedRef.current=currentPeriod.id;
+    void buildPayrollPreview();
+  },[activeTab,currentPeriod?.id,authorized,loading,employees.length,previewLoading,bpjsCalculationPeriodId]);
 
   async function savePolicyDraft(){
     setSaving(true);setError("");setNotice("");
@@ -1937,36 +1972,35 @@ export function PayrollManagement() {
     const employee=employees.find(e=>e.id===item.employee_id)||null;
     const component=components.find(c=>c.id===item.salary_component_id)||null;
     const type=component?.code==="BPJS_KESEHATAN"?"HEALTH":component?.code==="BPJS_KETENAGAKERJAAN"?"EMPLOYMENT":"OTHER";
-    const preview=previewEmployees.find(row=>row.employee.id===item.employee_id)||null;
+    const calculation=bpjsCalculationPeriodId===currentPeriod?.id?bpjsCalculationRows.find(row=>row.employeeId===item.employee_id)||null:null;
     const comp=activeComp.get(item.employee_id)||null;
     const policyApproved=effectiveBpjsVersion?.status==="APPROVED";
     const sameComponentRows=bpjsPeriodAssignments.filter(other=>other.employee_id===item.employee_id&&other.salary_component_id===item.salary_component_id);
     const duplicate=sameComponentRows.length>1;
+    const setting=type==="HEALTH"?effectiveBpjsSettings.health:type==="EMPLOYMENT"?effectiveBpjsSettings.employment:null;
     let basis=component?.calculation_method==="PERCENTAGE"?"Dasar upah sesuai kebijakan BPJS":"Nominal tetap per periode";
     let amount:number|null=null;
     let amountNote="";
-    if(duplicate){amountNote="Terdapat lebih dari satu penetapan aktif untuk komponen ini; perlu rekonsiliasi."; }
+    if(duplicate){amountNote="Terdapat lebih dari satu penetapan aktif untuk komponen ini; perlu rekonsiliasi.";}
     else if(!policyApproved){amountNote="Menunggu versi kebijakan BPJS APPROVED yang efektif pada periode ini.";}
     else if(component?.calculation_method==="FIXED"){amount=Number(item.amount||0);amountNote="Nominal tetap dari penetapan karyawan.";}
     else if(component?.calculation_method==="PERCENTAGE"){
-      const setting=type==="HEALTH"?effectiveBpjsSettings.health:type==="EMPLOYMENT"?effectiveBpjsSettings.employment:null;
-      const previewBpjsStatus=type==="HEALTH"?preview?.bpjsHealthStatus:preview?.bpjsEmploymentStatus;
-      if(!preview||previewBpjsStatus!=="KNOWN"||(preview.basePay===null&&comp?.pay_type!=="DAILY")||!setting?.wage_base){
-        amountNote="Nominal tersedia setelah Pratinjau Payroll berhasil menghitung dasar upah.";
+      if(type!=="HEALTH"&&type!=="EMPLOYMENT"){
+        amountNote="Kode komponen BPJS tidak dikenali; periksa master komponen gaji.";
       }else{
-        const roleAllowance=preview.items.filter(row=>row.code==="TUNJ_JABATAN"&&row.method==="FIXED").reduce((sum,row)=>sum+Number(row.amount||0),0);
-        const periodBase=comp?.pay_type==="DAILY"?Number(comp.daily_rate||0)*preview.payableDays:Number(preview.basePay||0);
-        const wageBase=setting.wage_base==="BASIC_PLUS_FIXED"?periodBase+roleAllowance:periodBase;
-        if(type==="HEALTH"){
-          const cap=Number(setting.monthly_wage_cap||0);
-          const cappedBase=cap>0?Math.min(wageBase,cap):wageBase;
-          amount=cappedBase*Number(item.amount||0)/100;
-          basis=setting.wage_base==="BASIC_PLUS_FIXED"?"Gaji pokok + tunjangan tetap (dibatasi plafon kebijakan)":"Gaji pokok (dibatasi plafon kebijakan)";
-        }else if(type==="EMPLOYMENT"){
-          amount=wageBase*Number(item.amount||0)/100;
-          basis=setting.wage_base==="BASIC_PLUS_FIXED"?"Gaji pokok + tunjangan tetap":"Gaji pokok";
+        const displayResult=resolveBpjsPayrollDisplayResult(calculation,type);
+        if(displayResult.status!=="KNOWN"){
+          amountNote=displayResult.reason;
+        }else{
+          amount=displayResult.amount;
+          const basisLabel=setting?.wage_base==="BASIC_PLUS_FIXED"?"gaji pokok + tunjangan tetap":"gaji pokok";
+          basis=calculation?.payType==="DAILY"
+            ?(Number(calculation.dailyRate||0).toLocaleString("id-ID")+" × "+calculation.payableDays+" hari dibayar")
+            :basisLabel+(calculation?.payType==="MONTHLY"&&calculation.basePay===null?" (dasar upah kosong)":"");
+          amountNote=type==="EMPLOYMENT"
+            ?"Hasil kalkulasi payroll bersama: dasar upah periode × "+Number(item.amount||0)+"% (JHT + JP gabungan)."
+            :"Hasil kalkulasi payroll bersama: dasar upah sesuai kebijakan, termasuk plafon jika dikonfigurasi.";
         }
-        amountNote=amount===null?"Dasar perhitungan tidak tersedia.":"Hasil memakai dasar upah pada Pratinjau Payroll dan kebijakan BPJS efektif.";
       }
     }else amountNote="Metode komponen belum dikenali.";
     const status=duplicate?"DUPLICATE":!policyApproved?"PENDING":amount===null?"PENDING":"ACTIVE";
@@ -2160,8 +2194,9 @@ export function PayrollManagement() {
       </div>
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><h2 className="font-semibold text-slate-900">Daftar Potongan BPJS Karyawan</h2><p className="mt-1 text-xs text-slate-500">{currentPeriod?currentPeriod.period_label:"Pilih periode payroll untuk menentukan kepesertaan yang berlaku."} · Satu tabel untuk BPJS Kesehatan dan Ketenagakerjaan.</p></div>
+          <div><h2 className="font-semibold text-slate-900">Daftar Potongan BPJS Karyawan</h2><p className="mt-1 text-xs text-slate-500">{currentPeriod?currentPeriod.period_label:"Pilih periode payroll untuk menentukan kepesertaan yang berlaku."} · Satu tabel untuk BPJS Kesehatan dan Ketenagakerjaan.</p><p className="mt-1 text-[11px] text-slate-500">{bpjsCalculationPeriodId===currentPeriod?.id&&bpjsCalculationUpdatedAt?"Kalkulasi otomatis sumber payroll diperbarui "+new Date(bpjsCalculationUpdatedAt).toLocaleString("id-ID")+".":"Nominal sedang dihitung otomatis dari kompensasi, absensi terverifikasi, jadwal, dan kebijakan efektif."}</p></div>
           <div className="flex flex-wrap gap-2">
+            <button onClick={()=>void buildPayrollPreview()} disabled={previewLoading||!currentPeriod} className="h-9 rounded-lg bg-[#176044] px-3 text-xs font-semibold text-white disabled:opacity-50">{previewLoading?"Menghitung...":"Hitung Ulang BPJS"}</button>
             <button onClick={exportBpjsRows} disabled={!bpjsFilteredRows.length} className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold disabled:opacity-40"><Download size={14} className="mr-1 inline"/> Ekspor Excel</button>
             <button onClick={()=>void openBpjsBulk()} disabled={bpjsBulkLoading||!bpjsBulkSchemaReady} title={!bpjsBulkSchemaReady?"Jalankan migration 074 di Supabase terlebih dahulu":""} className="h-9 rounded-lg border border-emerald-200 px-3 text-xs font-semibold text-emerald-800 disabled:opacity-50"><Users size={14} className="mr-1 inline"/>{bpjsBulkLoading?"Memuat PKWTT...":bpjsBulkSchemaReady?"Atur BPJS Massal":"BPJS Massal (Perlu Migrasi)"}</button><button onClick={()=>void openBpjsSetup()} disabled={saving} className="h-9 rounded-lg bg-[#176044] px-3 text-xs font-semibold text-white disabled:opacity-50"><Plus size={14} className="mr-1 inline"/> Atur Individual</button>
           </div>
@@ -2172,7 +2207,7 @@ export function PayrollManagement() {
           <select value={bpjsTableDepartment} onChange={e=>setBpjsTableDepartment(e.target.value)} className="h-10 rounded-lg border border-slate-200 px-3 text-xs"><option value="ALL">Semua Departemen</option>{Array.from(new Set(employees.map(e=>(Array.isArray(e.departments)?e.departments[0]?.name:e.departments?.name)||"").filter(Boolean))).sort().map(name=><option key={name} value={name}>{name}</option>)}</select>
           <select value={bpjsTableStatus} onChange={e=>setBpjsTableStatus(e.target.value)} className="h-10 rounded-lg border border-slate-200 px-3 text-xs"><option value="ALL">Semua Status</option><option value="ACTIVE">Aktif / Dapat dihitung</option><option value="PENDING">Perlu pemeriksaan</option></select>
         </div>
-        <p className="mt-3 text-xs text-slate-500">Menampilkan {bpjsFilteredRows.length} dari {bpjsTableRows.length} penetapan BPJS untuk periode terpilih. Nominal persentase memakai dasar upah hasil Pratinjau Payroll; nilai belum final ditandai perlu pratinjau atau validasi kebijakan.</p>{!bpjsBulkSchemaReady&&<p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Fitur pengaturan massal belum aktif. Jalankan file <b>supabase/migrations/074_bpjs_bulk_pkwtt_assignment.sql</b> pada Supabase SQL Editor, lalu klik Muat Ulang.</p>}
+        <p className="mt-3 text-xs text-slate-500">Menampilkan {bpjsFilteredRows.length} dari {bpjsTableRows.length} penetapan BPJS untuk periode terpilih. Nominal dihitung otomatis dari mesin payroll yang sama dengan Payroll Preview; tidak memerlukan state Pratinjau Payroll yang dibuka manual. Komponen yang belum valid menampilkan alasan pemeriksaan.</p>{!bpjsBulkSchemaReady&&<p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Fitur pengaturan massal belum aktif. Jalankan file <b>supabase/migrations/074_bpjs_bulk_pkwtt_assignment.sql</b> pada Supabase SQL Editor, lalu klik Muat Ulang.</p>}
         <div className="mt-3 overflow-x-auto rounded-lg border border-slate-100">
           <table className="w-full min-w-[1250px] text-left text-xs">
             <thead className="sticky top-0 bg-slate-50 text-slate-500"><tr><th className="px-3 py-3">No.</th><th className="px-3 py-3">NPK</th><th className="px-3 py-3">Nama Karyawan</th><th className="px-3 py-3">Hubungan Kerja</th><th className="px-3 py-3">Sumber</th><th className="px-3 py-3">Jenis BPJS</th><th className="px-3 py-3">Komponen Potongan</th><th className="px-3 py-3">Dasar Perhitungan</th><th className="px-3 py-3 text-right">Persentase</th><th className="px-3 py-3 text-right">Nominal Potongan</th><th className="px-3 py-3">Berlaku Sejak</th><th className="px-3 py-3">Status</th><th className="px-3 py-3 text-right">Aksi</th></tr></thead>

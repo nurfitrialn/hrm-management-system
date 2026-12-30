@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, calculateBpjsEmploymentEmployeeDeduction, resolveBpjsEmploymentEmployeeRates, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes, resolvePtAppTransportEligibility } from "../lib/payroll-calculation.mjs";
+import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, calculateBpjsEmploymentEmployeeDeduction, resolveBpjsEmploymentEmployeeRates, resolveBpjsPayrollDisplayResult, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes, resolvePtAppTransportEligibility } from "../lib/payroll-calculation.mjs";
 
 test("daily pay counts unique verified payable dates and excludes unpaid dates",()=>{
   const result=calculateDailyPay(115000,["2026-11-30","2026-11-30","2026-12-01"],["2026-12-01"]);
@@ -442,6 +442,23 @@ test("daily-paid BPJS combined 3 percent uses daily rate multiplied by payable w
 });
 test("BPJS combined assignment rate rejects invalid percentage",()=>{
   const result=calculateBpjsEmploymentEmployeeDeduction(5000000,{},101);
+  assert.equal(result.status,"PENDING");
+  assert.equal(result.amount,null);
+});
+
+test("BPJS menu reads the shared payroll result for health and employment independently",()=>{
+  const calculation={healthStatus:"KNOWN",healthAmount:50000,healthReason:"Health ready",employmentStatus:"PENDING",employmentAmount:0,employmentReason:"Employment base missing"};
+  assert.deepEqual(resolveBpjsPayrollDisplayResult(calculation,"HEALTH"),{amount:50000,status:"KNOWN",reason:"Health ready"});
+  assert.deepEqual(resolveBpjsPayrollDisplayResult(calculation,"EMPLOYMENT"),{amount:null,status:"PENDING",reason:"Employment base missing"});
+});
+test("BPJS menu requires a fresh period calculation after page reload",()=>{
+  const result=resolveBpjsPayrollDisplayResult(null,"EMPLOYMENT");
+  assert.equal(result.status,"PENDING");
+  assert.equal(result.amount,null);
+  assert.match(result.reason,/hitung ulang dari sumber payroll/);
+});
+test("BPJS display resolver rejects negative or non-numeric calculation amounts",()=>{
+  const result=resolveBpjsPayrollDisplayResult({healthStatus:"KNOWN",healthAmount:-1,healthReason:""}, "HEALTH");
   assert.equal(result.status,"PENDING");
   assert.equal(result.amount,null);
 });
