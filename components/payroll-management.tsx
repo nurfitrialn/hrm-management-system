@@ -1063,7 +1063,8 @@ export function PayrollManagement() {
           comp?.pay_type||"",
           transportDistance,
           transportItem?.amount??null,
-          isPlant1HeadOfProduction?25:comp?.monthly_prorata_days??Number(holidayTransportPolicySettings.monthly_prorata_days||holidayTransportPolicySettings.monthly_prorata_basis_days||0)
+          isPlant1HeadOfProduction?25:comp?.monthly_prorata_days??Number(holidayTransportPolicySettings.monthly_prorata_days||holidayTransportPolicySettings.monthly_prorata_basis_days||0),
+          employee.npk||null
         ):null;
         const holidayOvertimeEligible=holidayResult?.dates||[];
         const holidayOvertimeTransportAmount=holidayResult?.status==="KNOWN"?Number(holidayResult.amount||0):0;
