@@ -38,7 +38,7 @@ test("membership references preserve schedule ownership and append-only history"
   assert.match(migration, /work_schedule_batch_items/);
   assert.match(migration, /unique \(batch_id, work_schedule_id\)/);
   assert.match(migration, /ownership_preserved/);
-  assert.match(migration, /create or replace function public\.add_work_schedule_batch_references/);
+  assert.match(migration, /create or replace function public\.reference_existing_work_schedules_to_batch/);
   assert.match(migration, /create or replace function public\.get_work_schedule_batch_history/);
   assert.doesNotMatch(migration, /grant\s+(update|delete).*work_schedule_batch_items/i);
 });
