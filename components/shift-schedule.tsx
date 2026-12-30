@@ -309,6 +309,55 @@ export function ShiftSchedule(){
   finally{setBatchDetailLoading(false);}
  }
 
+ async function searchCrossBatchScheduleReferences(){
+  if(!selectedBatch)return;
+  const term=batchReferenceSearch.trim();
+  if(term.length<2){setBatchReferenceError("Masukkan minimal 2 karakter NPK atau nama karyawan.");return;}
+  setBatchReferenceLoading(true);setBatchReferenceError("");setBatchReferenceResults([]);
+  try{
+   const db=createClient();
+   const safeTerm=term.replace(/[%,]/g," ").trim();
+   const [npkResult,nameResult]=await Promise.all([
+    db.from("employees").select("id,npk,full_name,department_id,placement,departments:department_id(name)").ilike("npk","%"+safeTerm+"%").limit(30),
+    db.from("employees").select("id,npk,full_name,department_id,placement,departments:department_id(name)").ilike("full_name","%"+safeTerm+"%").limit(30)
+   ]);
+   if(npkResult.error)throw npkResult.error;
+   if(nameResult.error)throw nameResult.error;
+   const employeeMap=new Map<string,any>();
+   for(const employee of [...(npkResult.data||[]),...(nameResult.data||[])])employeeMap.set(employee.id,employee);
+   const employeeIds=Array.from(employeeMap.keys());
+   if(!employeeIds.length){setBatchReferenceResults([]);setBatchReferenceError("Karyawan tidak ditemukan.");return;}
+   const rows=await fetchPagedRows((from,to)=>db.from("work_schedules")
+    .select("id,batch_id,employee_id,work_date,schedule_status,shift_id,notes,shifts:shift_id(shift_code,start_time,end_time)")
+    .in("employee_id",employeeIds)
+    .gte("work_date",selectedBatch.start_date).lte("work_date",selectedBatch.end_date)
+    .order("work_date",{ascending:true}).range(from,to));
+   if(!rows.length){setBatchReferenceResults([]);setBatchReferenceError("Tidak ada jadwal pada periode batch ini untuk karyawan yang dicari.");return;}
+   const scheduleIds=rows.map((row:any)=>row.id);
+   const memberships=await fetchPagedRows((from,to)=>db.from("work_schedule_batch_items")
+    .select("work_schedule_id,action,created_at")
+    .eq("batch_id",selectedBatch.id).in("work_schedule_id",scheduleIds).order("created_at",{ascending:false}).range(from,to));
+   const memberIds=new Set(memberships.map((item:any)=>item.work_schedule_id));
+   const originIds=Array.from(new Set(rows.map((row:any)=>row.batch_id).filter(Boolean)));
+   let originBatches:any[]=[];
+   if(originIds.length){
+    originBatches=await fetchPagedRows((from,to)=>db.from("work_schedule_batches")
+     .select("id,batch_code").in("id",originIds).range(from,to));
+   }
+   const originMap=new Map(originBatches.map((batch:any)=>[batch.id,batch.batch_code]));
+   setBatchReferenceResults(rows.map((row:any)=>({
+    ...row,employees:employeeMap.get(row.employee_id),
+    history_source_batch:row.batch_id?(originMap.get(row.batch_id)||"Batch asal"):"Legacy / Belum tertaut",
+    history_can_reference:row.batch_id!==selectedBatch.id&&!memberIds.has(row.id),
+    history_action:memberIds.has(row.id)?"SUDAH TERTAUT":row.batch_id?"BATCH LAIN":"UNLINKED"
+   })));
+   if(rows.every((row:any)=>row.batch_id===selectedBatch.id||memberIds.has(row.id))){
+    setBatchReferenceError("Semua jadwal yang ditemukan sudah menjadi anggota atau referensi batch ini.");
+   }
+  }catch(e){setBatchReferenceError(errorText(e));}
+  finally{setBatchReferenceLoading(false);}
+ }
+
  async function referenceSchedulesToBatch(batch:any,rows:any[]){
   if(!batch||!rows.length)return;
   const candidates=rows.filter((row:any)=>row.history_can_reference);
