@@ -1,6 +1,6 @@
 "use client";
 
-import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, calculateBpjsEmploymentEmployeeDeduction, resolveBpjsEmploymentEmployeeRates, resolveBpjsPayrollDisplayResult, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "@/lib/payroll-calculation.mjs";
+import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, calculateBpjsEmploymentEmployeeDeduction, resolveBpjsEmploymentEmployeeRates, resolveBpjsPayrollDisplayResult, resolveBpjsWageBaseSetting, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "@/lib/payroll-calculation.mjs";
 import {useEffect, useMemo, useState, type FormEvent, useRef} from "react";
 import { createClient } from "@/lib/supabase/client";
 import { calculateHolidayOvertimeTransport } from "@/lib/holiday-overtime-transport.mjs";
@@ -1027,12 +1027,13 @@ export function PayrollManagement() {
           if(component.calculation_method==="FIXED")continue;
           if(component.calculation_method==="PERCENTAGE"){
             const basisSetting=component.code==="BPJS_KESEHATAN"?bpjsSettings.health:bpjsSettings.employment;
+            const resolvedWageBaseSetting=resolveBpjsWageBaseSetting(basisSetting);
             const policyIsApproved=bpjsVersion?.status==="APPROVED";
-            if(!policyIsApproved||!basisSetting?.wage_base||(comp?.pay_type!=="DAILY"&&resolvedBasePay===null)){
+            if(!policyIsApproved||!resolvedWageBaseSetting||(comp?.pay_type!=="DAILY"&&resolvedBasePay===null)){
               bpjsStatus="PENDING";
               if(component.code==="BPJS_KESEHATAN")bpjsHealthStatus="PENDING";
               if(component.code==="BPJS_KETENAGAKERJAAN")bpjsEmploymentStatus="PENDING";
-              issues.push(component.name+": persentase tersimpan, tetapi dasar upah atau kebijakan BPJS APPROVED belum tersedia.");
+              issues.push((component.code==="BPJS_KETENAGAKERJAAN"?"BPJS Ketenagakerjaan":"BPJS Kesehatan")+": persentase tersimpan, tetapi pengaturan dasar upah atau kebijakan BPJS APPROVED belum tersedia/valid.");
               continue;
             }
             // Daily-paid employees: first aggregate verified payable workdays,
@@ -1040,7 +1041,7 @@ export function PayrollManagement() {
             const periodBasicWage=comp?.pay_type==="DAILY"
               ?Number(comp.daily_rate||0)*payableDays
               :Number(resolvedBasePay);
-            const wageBase=basisSetting.wage_base==="BASIC_PLUS_FIXED"?periodBasicWage+roleAllowance:periodBasicWage;
+            const wageBase=resolvedWageBaseSetting==="BASIC_PLUS_FIXED"?periodBasicWage+roleAllowance:periodBasicWage;
             if(component.code==="BPJS_KESEHATAN"){
               const cap=Number(basisSetting.monthly_wage_cap||0);
               bpjsHealthAmount+=(cap>0?Math.min(wageBase,cap):wageBase)*Number(assignment.amount||0)/100;
