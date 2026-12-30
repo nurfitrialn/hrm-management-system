@@ -6,7 +6,7 @@ const source = readFileSync(new URL("../components/shift-schedule.tsx", import.m
 
 test("only rows owned by the selected batch can be edited in the history detail", () => {
   assert.match(source, /showBatchEditor&&row\.batch_id===selectedBatch\.id/);
-  assert.match(source, /Jadwal dari batch lain atau Legacy ditampilkan sebagai referensi dan bersifat hanya-baca/);
+  assert.match(source, /Referensi murni tetap hanya-baca/);
 });
 
 test("revision submission rejects any edit whose schedule id is not owned by the selected batch", () => {
