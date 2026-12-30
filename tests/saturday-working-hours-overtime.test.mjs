@@ -13,13 +13,13 @@ function extractArrow(name, nextMarker) {
 
 test("Saturday shift 1 uses 08:00 start and five-hour normal duration", () => {
   const helper = extractArrow("saturdayNormalStart", "function scheduledEndForCandidate");
-  assert.match(helper, /code==="S1")return "08:00"/);
+  assert.ok(helper.includes('code==="S1")return "08:00"'));
   assert.match(source, /end\.setHours\(hour,minute\+300,0,0\)/);
 });
 
 test("Saturday shift 2 uses 13:00 start and five-hour normal duration", () => {
   const helper = extractArrow("saturdayNormalStart", "function scheduledEndForCandidate");
-  assert.match(helper, /code==="S2")return "13:00"/);
+  assert.ok(helper.includes('code==="S2")return "13:00"'));
 });
 
 test("Saturday overtime no longer subtracts the old 50-minute break", () => {
