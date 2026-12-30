@@ -16,7 +16,10 @@ test("batch detail loads only schedule records linked to the selected batch", ()
 test("batch detail does not mix rows from other batches or legacy schedules", () => {
   const detail = schedules.slice(schedules.indexOf("async function openBatchDetail"), schedules.indexOf("async function cancelBatch"));
   assert.doesNotMatch(detail, /\.in\("employee_id",employeePage\)/);
-  assert.doesNotMatch(detail, /\.in\("employee_id",batchEmployeeIds\)/);
+  // The separate Plant 1 anomaly check may inspect the same employees across the date range;
+  // batch history itself must remain sourced exclusively from linkedRows.
+  assert.match(detail, /\.in\("employee_id",batchEmployeeIds\)/);
+  assert.match(detail, /const sortedRows=\(linkedRows\|\|\[\]\)/);
   assert.match(detail, /const linkedCount=sortedRows\.length/);
   assert.match(detail, /const expectedCount=Number\(batch\.total_created\|\|0\)/);
   assert.match(detail, /Ketidaksesuaian data batch/);
