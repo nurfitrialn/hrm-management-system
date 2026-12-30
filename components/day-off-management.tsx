@@ -275,42 +275,19 @@ export function DayOffManagement(){
   const message=targets.length===rows.length
    ?"Hapus SEMUA "+targets.length+" jadwal OFF pada rentang tanggal yang ditampilkan?"
    :"Hapus "+targets.length+" jadwal OFF yang dipilih?";
-  if(!window.confirm(message+" Jadwal dengan batch, absensi, lembur, payroll, atau histori batch akan menolak seluruh transaksi."));
-  else {
-   const reason=window.prompt("Alasan penghapusan massal jadwal OFF (minimal 5 karakter):");
-   if(!reason||reason.trim().length<5){setError("Alasan penghapusan wajib diisi minimal 5 karakter.");return;}
-   setSaving(true);setError("");setNotice("");
-   try{
-    const db=createClient();
-    const {data,error}=await db.rpc("delete_legacy_work_schedules_safely",{
-     p_schedule_ids:targets.map(row=>row.id),p_reason:reason.trim()
-    });
-    if(error)throw error;
-    if(!data?.success||Number(data.deleted_count)!==targets.length)throw new Error("Database tidak mengonfirmasi seluruh penghapusan.");
-    setSelectedRows([]);
-    setNotice(Number(data.deleted_count)+" jadwal OFF berhasil dihapus dalam satu transaksi.");
-    await load();
-   }catch(e){setError(errorText(e));}
-   finally{setSaving(false);}
-  }
- }
-
- function toggleRow(id:string){setSelectedRows(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id]);}
- function toggleAllRows(){setSelectedRows(old=>rows.length>0&&rows.every(r=>old.includes(r.id))?[]:rows.map(r=>r.id));}
- async function removeSelectedRows(){
-  const targets=rows.filter(r=>selectedRows.includes(r.id));
-  if(!targets.length){setError("Pilih minimal satu jadwal OFF pada tabel.");return;}
-  const message=targets.length===rows.length
-   ?"Hapus SEMUA "+targets.length+" jadwal OFF pada rentang tanggal yang ditampilkan? Tindakan ini tidak dapat dibatalkan."
-   :"Hapus "+targets.length+" jadwal OFF yang dipilih? Tindakan ini tidak dapat dibatalkan.";
-  if(!window.confirm(message))return;
+  if(!window.confirm(message+" Jadwal dengan batch, absensi, lembur, payroll, atau histori batch akan menolak seluruh transaksi."))return;
+  const reason=window.prompt("Alasan penghapusan massal jadwal OFF (minimal 5 karakter):");
+  if(!reason||reason.trim().length<5){setError("Alasan penghapusan wajib diisi minimal 5 karakter.");return;}
   setSaving(true);setError("");setNotice("");
   try{
    const db=createClient();
-   const {error:e}=await db.from("work_schedules").delete().in("id",targets.map(r=>r.id)).eq("schedule_status","DAY_OFF");
-   if(e)throw e;
+   const {data,error}=await db.rpc("delete_legacy_work_schedules_safely",{
+    p_schedule_ids:targets.map(row=>row.id),p_reason:reason.trim()
+   });
+   if(error)throw error;
+   if(!data?.success||Number(data.deleted_count)!==targets.length)throw new Error("Database tidak mengonfirmasi seluruh penghapusan.");
    setSelectedRows([]);
-   setNotice(targets.length+" jadwal OFF berhasil dihapus. Periksa kembali jadwal kerja pengganti bila diperlukan.");
+   setNotice(Number(data.deleted_count)+" jadwal OFF berhasil dihapus dalam satu transaksi.");
    await load();
   }catch(e){setError(errorText(e));}
   finally{setSaving(false);}
