@@ -14,7 +14,7 @@ type Overtime = {
   employee?: { npk: string; full_name: string; placement?: string | null; departments?: OrgRelation; positions?: OrgRelation } | null;
 };
 type Filter = "ALL" | Status;
-type AttendanceCandidate = {id:string;employee_id:string;attendance_date:string;check_in:string|null;check_out:string|null;verification_status:string;status:string;employee?:{npk:string;full_name:string;departments?:OrgRelation;positions?:OrgRelation}|null;shift?:{shift_code:string;start_time:string;end_time:string;is_overnight:boolean}|null};
+type AttendanceCandidate = {id:string;employee_id:string;attendance_date:string;check_in:string|null;check_out:string|null;verification_status:string;status:string;early_overtime_authorized?:boolean;early_overtime_approved_start?:string|null;employee?:{npk:string;full_name:string;departments?:OrgRelation;positions?:OrgRelation}|null;shift?:{shift_code:string;start_time:string;end_time:string;is_overnight:boolean}|null};
 type HolidayCandidate = {id:string;employee_id:string;work_date:string;start_at:string;end_at:string;source_work_schedule_id:string;source_fingerprint_in_log_id:string|null;source_fingerprint_out_log_id:string|null;needs_review:boolean;detected_minutes:number;schedule_status:string;placement:string|null;employee?:{npk:string;full_name:string;departments?:OrgRelation;positions?:OrgRelation}|null};
 function isSaturdayAttendance(row:AttendanceCandidate){
   const date=new Date(row.attendance_date+"T00:00:00");
@@ -54,7 +54,7 @@ function saturdayOvertimeWorkedMinutes(row:AttendanceCandidate){
   if(!start||!row.check_out)return null;
   const startAt=localJakartaDateTime(row.attendance_date,start);
   const checkOut=new Date(row.check_out);
-  return Math.max(0,Math.floor((checkOut.getTime()-startAt.getTime())/60000)-300);
+  const normalMinutes=300;const authorizedEarlyStart=row.early_overtime_authorized&&row.early_overtime_approved_start?localJakartaDateTime(row.attendance_date,row.early_overtime_approved_start):startAt;const recognizedMinutes=Math.max(0,Math.floor((checkOut.getTime()-authorizedEarlyStart.getTime())/60000));return Math.max(0,recognizedMinutes-normalMinutes);
 }
 type HolidayFingerprintLog = {id:string;scan_at:string;raw_payload?:Record<string,unknown>|null};
 type HolidayFingerprintPair = {schedule:any;firstIn:HolidayFingerprintLog|null;lastOut:HolidayFingerprintLog|null;needsReview:boolean;detectedMinutes:number};
@@ -327,8 +327,9 @@ export function OvertimeManagement() {
     const suggestedHours=roundedMinutes/60;
     if(!Number.isInteger(suggestedHours)||suggestedHours<=0){setError("Durasi lembur hasil deteksi kurang dari satu jam; tidak diajukan otomatis.");return;}
     const saturdayStart=saturdayNormalStart(row);
+    const approvedEarlyStart=row.early_overtime_authorized&&row.early_overtime_approved_start?localJakartaDateTime(row.attendance_date,row.early_overtime_approved_start):null;
     const startAt=saturdayStart
-      ? localJakartaDateTime(row.attendance_date,saturdayStart)
+      ? (approvedEarlyStart||localJakartaDateTime(row.attendance_date,saturdayStart))
       : (()=>{const boundary=scheduledEndForCandidate(row);const [hour,minute]=boundary.time.split(":").map(Number);const value=new Date(row.attendance_date+"T00:00:00");value.setHours(hour,minute,0,0);if(boundary.overnight)value.setDate(value.getDate()+1);return value;})();
     const endAt=new Date(row.check_out!);
     if(endAt<=startAt){setError("Jam pulang aktual tidak melewati titik awal waktu kerja yang diakui.");return;}
