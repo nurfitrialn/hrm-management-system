@@ -526,21 +526,28 @@ async function cancelBatch(){
    });
    const locationLabel=schedulePlacement!=="ALL"?schedulePlacement:
      (employees.every(isPlantOne)?"Plant 1":employees.every((e:any)=>String(e.placement||"").toLowerCase().includes("plant 2"))?"Plant 2":"Semua Lokasi");
-   const {data:batch,error:batchError}=await db.from("work_schedule_batches").insert({
+   const batchPayload={
     batch_code:"WS-"+new Date().toISOString().replace(/[-:TZ.]/g,"").slice(0,14)+"-"+Math.random().toString(36).slice(2,6).toUpperCase(),
     department_id:scheduleDepartment==="ALL"?null:scheduleDepartment,
     location_label:locationLabel,
     position_id:schedulePosition==="ALL"?null:schedulePosition,
-    start_date:scheduleFrom,end_date:scheduleTo,schedule_pattern:scheduleMode==="PLANT1"?"PLANT1":"AUTO / SHIFT PER KELOMPOK",
-    total_employees:employees.length,total_created:inserts.length,total_skipped:validRows.length+needsCorrectionRows.length+protectedRows.length,status:"ACTIVE",created_by:user.id
-   }).select("*").single();
-   if(batchError)throw batchError;
-   const rowsWithBatch=inserts.map(row=>({...row,batch_id:batch.id}));
-   for(let i=0;i<rowsWithBatch.length;i+=500){
-    const {error}=await db.from("work_schedules").insert(rowsWithBatch.slice(i,i+500));
-    if(error)throw error;
-   }
-   setScheduleNotice(scheduleSummary+" Dibuat "+inserts.length+" jadwal yang benar-benar belum tersedia. Jadwal salah mapping tidak diduplikasi atau ditimpa. Batch "+batch.batch_code+" berstatus ACTIVE.");
+    start_date:scheduleFrom,end_date:scheduleTo,
+    schedule_pattern:scheduleMode==="PLANT1"?"PLANT1":"AUTO / SHIFT PER KELOMPOK",
+    total_employees:employees.length,
+    total_slots:employees.length*scheduleDayKeys.length,
+    total_skipped:needsCorrectionRows.length,
+    total_unchanged:validRows.length,
+    total_protected:protectedRows.length
+   };
+   const {data:result,error:saveError}=await db.rpc("apply_work_schedule_batch_changes",{
+    p_batch:batchPayload,
+    p_changes:inserts,
+    p_allow_updates:false,
+    p_reason:"Pembuatan jadwal otomatis melalui Planner"
+   });
+   if(saveError)throw saveError;
+   if(!result?.success||!result?.batch_id)throw new Error("Database tidak mengonfirmasi penyimpanan batch secara utuh.");
+   setScheduleNotice(scheduleSummary+" Batch "+result.batch_code+" berhasil disimpan secara atomik: "+Number(result.total_created||0)+" jadwal baru, "+Number(result.total_unchanged||0)+" tetap, "+Number(result.total_skipped||0)+" anomali dilewati, dan "+Number(result.total_protected||0)+" terlindungi.");
    await loadScheduleData();
   }catch(e){setScheduleError(errorText(e));}finally{setScheduleSaving(false);}
  }
