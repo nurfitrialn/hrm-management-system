@@ -30,5 +30,16 @@ test("calendar report displays saved DAY_OFF as OFF before stale attendance rows
   assert.notEqual(dayOffRule, -1, "saved DAY_OFF must resolve to OFF");
   assert.notEqual(attendanceRule, -1, "attendance fallback must still exist");
   assert.ok(dayOffRule < attendanceRule, "DAY_OFF must take priority over older attendance records");
+  const sicknessRule = source.indexOf("if(sicknessMap.has(k))return sicknessMap.get(k)!;");
+  const leaveRule = source.indexOf("if(leaveMap.has(k))return leaveMap.get(k)!;");
+  assert.ok(dayOffRule < sicknessRule, "DAY_OFF must not be masked by sickness records");
+  assert.ok(dayOffRule < leaveRule, "DAY_OFF must not be masked by approved leave records");
   assert.match(source, /if\(sch\?\.schedule_status==="HOLIDAY"\)return "LIBUR";/);
+});
+
+
+test("calendar schedule map deterministically prefers DAY_OFF and HOLIDAY over duplicate SCHEDULED rows", () => {
+  assert.ok(source.includes("const schedulePriority:Record<string,number>={SCHEDULED:1,DAY_OFF:2,HOLIDAY:3};"));
+  assert.ok(source.includes("if(!current||nextPriority>=currentPriority)scheduleMap.set(scheduleKey,schedule);"));
+  assert.ok(source.includes("// Duplicate employee/date rows can exist"));
 });

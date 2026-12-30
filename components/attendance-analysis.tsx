@@ -172,7 +172,17 @@ export function AttendanceAnalysis(){
   const staff=employees.filter(e=>(department==="ALL"||e.departments?.name===department)&&(position==="ALL"||e.positions?.name===position)&&(!search.trim()||[e.npk,e.full_name,e.departments?.name||"",e.positions?.name||""].some(v=>v.toLowerCase().includes(search.trim().toLowerCase()))));
   const key=(employeeId:string,date:string)=>employeeId+"|"+date;
   const attendanceMap=new Map(rows.filter(r=>r.record_type==="ATTENDANCE").map(r=>[key(r.employee_id,r.attendance_date),r]));
-  const scheduleMap=new Map(schedules.map(r=>[key(r.employee_id,r.work_date),r]));
+  // Duplicate employee/date rows can exist after legacy imports or historical revisions.
+  // Never let an arbitrary query-return order replace a saved DAY_OFF/HOLIDAY with SCHEDULED.
+  const schedulePriority:Record<string,number>={SCHEDULED:1,DAY_OFF:2,HOLIDAY:3};
+  const scheduleMap=new Map<string,(typeof schedules)[number]>();
+  for(const schedule of schedules){
+   const scheduleKey=key(schedule.employee_id,schedule.work_date);
+   const current=scheduleMap.get(scheduleKey);
+   const nextPriority=schedulePriority[String(schedule.schedule_status||"").toUpperCase()]||0;
+   const currentPriority=current?(schedulePriority[String(current.schedule_status||"").toUpperCase()]||0):-1;
+   if(!current||nextPriority>=currentPriority)scheduleMap.set(scheduleKey,schedule);
+  }
   const offCodes=new Map<string,string>();
   const sicknessMap=new Map<string,string>();
   for(const r of rows.filter(x=>x.record_type==="SICKNESS")){
@@ -198,13 +208,13 @@ export function AttendanceAnalysis(){
    const k=key(emp.id,date);const a=attendanceMap.get(k);const sch=scheduleMap.get(k);
    // Sunday is always displayed as LIBUR in this report; source schedules remain unchanged.
    if(new Date(date+"T00:00:00").getDay()===0)return "LIBUR";
-   // Approved sick and leave documents take precedence over a raw attendance placeholder.
-   if(sicknessMap.has(k))return sicknessMap.get(k)!;
-   if(leaveMap.has(k))return leaveMap.get(k)!;
-   // A saved work schedule is authoritative for the calendar day type.
-   // DAY_OFF must remain OFF even if an older attendance placeholder exists.
+   // Saved work schedule is authoritative for the calendar day type.
+   // DAY_OFF/HOLIDAY must not be masked by attendance, sickness, or leave records.
    if(sch?.schedule_status==="DAY_OFF")return "OFF";
    if(sch?.schedule_status==="HOLIDAY")return "LIBUR";
+   // Approved sick and leave documents take precedence over ordinary attendance placeholders.
+   if(sicknessMap.has(k))return sicknessMap.get(k)!;
+   if(leaveMap.has(k))return leaveMap.get(k)!;
    if(a){
     const isVerified=a.verification_status==="VERIFIED"||a.verification_status==="LOCKED";
     const hasFingerprintTime=Boolean(a.check_in||a.check_out);
