@@ -450,7 +450,7 @@ export function OvertimeManagement() {
   const overtimeRangeLabel = (row: Overtime) => `${jakartaDateTime(row.start_at)} – ${jakartaDateTime(row.end_at)} WIB`;
   const crossesPayrollBoundary = (row: Overtime) => { const start = jakartaDate(row.start_at); const end = jakartaDate(row.end_at); const monthStart = (d: string) => { const [y,m] = d.split("-"); return Number(y)*12+Number(m); }; return start.slice(0,7)!==end.slice(0,7) || start.slice(0,7)!==row.work_date.slice(0,7); };
   // Kebijakan PT APP: tambahan 30 menit dibulatkan menjadi 1 jam; kurang dari 30 menit tidak dihitung.
-  const roundedOvertimeMinutes = (rawMinutes: number) => rawMinutes < 30 ? 0 : Math.floor((rawMinutes + 30) / 60) * 60;
+  const roundedOvertimeMinutes = (rawMinutes: number) => { const safe=Math.max(0,Math.floor(Number.isFinite(rawMinutes)?rawMinutes:0)); return safe<30?0:Math.floor(safe/60)*60+(safe%60>=30?60:0); };
   const roundedOvertimeHours = (rawMinutes: number) => roundedOvertimeMinutes(rawMinutes) / 60;
   const hourLabel = (hours: number) => `${hours.toLocaleString("id-ID", { maximumFractionDigits: 2 })} jam`;
   async function decide(row: Overtime, next: "APPROVED" | "REJECTED") {
