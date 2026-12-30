@@ -1027,7 +1027,12 @@ export function PayrollManagement() {
               issues.push(component.name+": persentase tersimpan, tetapi dasar upah atau kebijakan BPJS APPROVED belum tersedia.");
               continue;
             }
-            const wageBase=basisSetting.wage_base==="BASIC_PLUS_FIXED"?resolvedBasePay+roleAllowance:resolvedBasePay;
+            // Daily-paid employees: first aggregate verified payable workdays,
+            // then apply BPJS percentage to the resulting period wage base.
+            const periodBasicWage=comp?.pay_type==="DAILY"
+              ?Number(comp.daily_rate||0)*payableDays
+              :resolvedBasePay;
+            const wageBase=basisSetting.wage_base==="BASIC_PLUS_FIXED"?periodBasicWage+roleAllowance:periodBasicWage;
             if(component.code==="BPJS_KESEHATAN"){
               const cap=Number(basisSetting.monthly_wage_cap||0);
               bpjsHealthAmount+=(cap>0?Math.min(wageBase,cap):wageBase)*Number(assignment.amount||0)/100;
