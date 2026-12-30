@@ -36,6 +36,20 @@ const dateLabel = (v:string) => new Date(v+"T00:00:00").toLocaleDateString("id-I
 const today = () => getJakartaDate();
 const errorText = (e:unknown) => e && typeof e==="object" && "message" in e ? String((e as {message:unknown}).message) : "Terjadi kesalahan.";
 
+// Payroll lateness must use the employee's assigned shift start, not a fixed 09:00 threshold.
+function payrollEffectiveLateMinutes(row:any):number|null {
+  if(!row?.check_in)return null;
+  const schedule=Array.isArray(row.work_schedules)?row.work_schedules[0]:row.work_schedules;
+  const shift=Array.isArray(schedule?.shifts)?schedule.shifts[0]:schedule?.shifts;
+  const start=String(shift?.start_time||"").slice(0,5);
+  if(!/^\\d{2}:\\d{2}$/.test(start))return null;
+  const actual=new Date(row.check_in).toLocaleTimeString("en-GB",{timeZone:"Asia/Jakarta",hour:"2-digit",minute:"2-digit",hour12:false});
+  const [ah,am]=actual.split(":").map(Number);
+  const [sh,sm]=start.split(":").map(Number);
+  if(![ah,am,sh,sm].every(Number.isFinite))return null;
+  return Math.max(0,ah*60+am-(sh*60+sm));
+}
+
 function defaultPeriod(anchor:string) {
   const d = new Date(anchor+"T00:00:00");
   let y=d.getFullYear(),m=d.getMonth();
@@ -599,7 +613,7 @@ export function PayrollManagement() {
       if(!effectivePolicy)throw new Error("Belum ada kebijakan payroll yang disetujui dan efektif untuk periode ini.");
       // PPh 21 is intentionally excluded by company decision and does not block payroll readiness.
       const [attendanceResult,overtimeResult,leaveResult,dayOffResult,sicknessResult,scheduledResult,lateExemptionResult]=await Promise.all([
-        db.from("attendance_records").select("id,employee_id,attendance_date,status,verification_status,check_in,check_out,effective_work_minutes,late_minutes,work_schedule_id").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",previewCutoffDate).limit(30000),
+        db.from("attendance_records").select("id,employee_id,attendance_date,status,verification_status,check_in,check_out,effective_work_minutes,late_minutes,work_schedule_id,work_schedules:work_schedules(id,shift_id,shifts:shifts(start_time))").gte("attendance_date",currentPeriod.start_date).lte("attendance_date",previewCutoffDate).limit(30000),
         db.from("overtime_records").select("id,employee_id,work_date,start_at,end_at,approved_minutes,status,source_type,source_work_schedule_id").lte("start_at",new Date(previewCutoffDate+"T23:59:59+07:00").toISOString()).gte("end_at",new Date(currentPeriod.start_date+"T00:00:00+07:00").toISOString()).eq("status","APPROVED").limit(20000),
         db.from("leave_requests").select("employee_id,start_date,end_date,requested_days,status,is_paid").lte("start_date",previewCutoffDate).gte("end_date",currentPeriod.start_date).eq("status","APPROVED").limit(10000),
         db.from("work_schedules").select("id,employee_id,work_date,schedule_status").in("schedule_status",["DAY_OFF","HOLIDAY"]).gte("work_date",currentPeriod.start_date).lte("work_date",previewCutoffDate).limit(30000),
@@ -715,9 +729,9 @@ export function PayrollManagement() {
         const employeeLateExemptions=(lateExemptionResult.data||[]).filter(x=>x.employee_id===employee.id);
         const lateExemptionsByAttendance=new Map(employeeLateExemptions.map((x:any)=>[x.attendance_record_id,x]));
         const eligibleLateAttendance=attendanceRows.filter((x:any)=>{
-          if(Number(x.late_minutes||0)<=0||!x.check_in||!["LATE","PRESENT"].includes(String(x.status||"").toUpperCase()))return false;
-          const clock=new Date(x.check_in).toLocaleTimeString("en-GB",{timeZone:"Asia/Jakarta",hour:"2-digit",minute:"2-digit",hour12:false});
-          return clock>="09:00";
+          if(!x.check_in||!["LATE","PRESENT"].includes(String(x.status||"").toUpperCase()))return false;
+          const effectiveLate=payrollEffectiveLateMinutes(x);
+          return effectiveLate!==null&&effectiveLate>0;
         });
         const unverifiedLateRows=eligibleLateAttendance.filter((x:any)=>x.verification_status==="UNVERIFIED");
         const verifiedLateRows=eligibleLateAttendance.filter((x:any)=>["VERIFIED","LOCKED"].includes(String(x.verification_status||"").toUpperCase()));
@@ -843,7 +857,7 @@ export function PayrollManagement() {
         // Daily payroll follows scheduled workdays, less only explicitly unpaid absence days.
         // OFF/HOLIDAY are excluded because they are not SCHEDULED rows.
         const presentDays=attendanceReconciliation.presentDays;
-        const lateMinutes=verifiedAttendanceRows.reduce((sum,x)=>sum+Math.max(0,Number(x.late_minutes||0)),0);
+        const lateMinutes=verifiedAttendanceRows.reduce((sum,x)=>sum+Math.max(0,payrollEffectiveLateMinutes(x)||0),0);
         const unpaidAlphaDates=new Set(verifiedAttendanceRows.filter(x=>scheduledDates.has(x.attendance_date)&&String(x.status).toUpperCase()==="ABSENT"&&absencePolicy.ALPHA==="UNPAID").map(x=>x.attendance_date));
         const unpaidPermissionDates=new Set(verifiedAttendanceRows.filter(x=>scheduledDates.has(x.attendance_date)&&String(x.status).toUpperCase()==="PERMISSION"&&absencePolicy.PERMISSION==="UNPAID").map(x=>x.attendance_date));
         const unpaidLeaveRows=approvedLeaveRows.filter(x=>!x.is_paid);
@@ -1068,9 +1082,9 @@ export function PayrollManagement() {
         const previousPayroll=previousPayrollByEmployee.get(employee.id);
         const currentNet=netKnown;
         const blockers:string[]=[];
-        if(lateDispensation.unverifiedCount>0)blockers.push(lateDispensation.unverifiedCount+" keterlambatan setelah pukul 09.00 belum diverifikasi HRD.");
+        if(lateDispensation.unverifiedCount>0)blockers.push(lateDispensation.unverifiedCount+" keterlambatan setelah jam mulai shift belum diverifikasi HRD.");
         if(lateDispensation.pendingCount>0)blockers.push(lateDispensation.pendingCount+" pengajuan dispensasi keterlambatan masih menunggu keputusan HRD.");
-        if(lateDispensation.deductionRequiredCount>0)blockers.push(lateDispensation.deductionRequiredCount+" keterlambatan setelah pukul 09.00 memerlukan potongan 1 jam, tetapi formula nominal resmi belum tersedia. Payroll ditahan sampai kebijakan nominal potongan ditetapkan dan dicatat.");
+        if(lateDispensation.deductionRequiredCount>0)blockers.push(lateDispensation.deductionRequiredCount+" keterlambatan setelah jam mulai shift memerlukan potongan 1 jam, tetapi formula nominal resmi belum tersedia. Payroll ditahan sampai kebijakan nominal potongan ditetapkan dan dicatat.");
         if(roleAllowanceAmbiguous)blockers.push("Record Tunjangan Jabatan pada tanggal efektif terbaru tidak unik; periksa ID record sumber.");
         if(matchingCompensations.length!==1)blockers.push(matchingCompensations.length===0?"Kompensasi tidak ditemukan pada periode.":"Riwayat kompensasi bertumpang tindih.");
 
