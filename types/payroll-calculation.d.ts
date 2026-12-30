@@ -4,7 +4,7 @@ declare module "@/lib/payroll-calculation.mjs" {
   export function calculateMonthlyProrata(amount: number|null, basisDays: number, eligibleDays: number): { amount: number|null; status: string; reason: string };
   export function resolvePtAppDailyTransportRate(distanceKm: number|null): { rate: number|null; status: string; tier?: string; reason?: string };
   export function calculateBpjsFixedAssignment(assignments: Array<{ component_code?: string; code?: string; amount: number|string; calculation_method?: string; effective_from?: string; active?: boolean }>): { amount: number|null; status: string; reason: string };
-  export function calculateBpjsEmploymentEmployeeDeduction(wageBase: number, employmentSettings: { jht?: { enabled?: boolean; employee_rate?: number }; jp?: { enabled?: boolean; employee_rate?: number; monthly_wage_cap?: number } }): { amount: number|null; jht_amount?: number; jp_amount?: number; status: string; reason: string };
+  export function calculateBpjsEmploymentEmployeeDeduction(wageBase: number, employmentSettings: { jht?: { enabled?: boolean; employee_rate?: number }; jp?: { enabled?: boolean; employee_rate?: number; monthly_wage_cap?: number } }, assignedCombinedRate?: number|null): { amount: number|null; jht_amount?: number; jp_amount?: number; status: string; reason: string };
   export function getJakartaDate(now?: Date): string;
   export function resolvePayrollPreviewCutoff(periodStart: string, periodEnd: string, asOfDate: string): string|null;
   export type PayrollAttendanceRow = { attendance_date: string; status: string; verification_status: string; check_in?: string|null; check_out?: string|null; effective_work_minutes?: number|null };
