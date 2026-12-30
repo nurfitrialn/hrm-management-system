@@ -133,12 +133,12 @@ export function DayOffManagement(){
   setDetectionLoading(true);setError("");setNotice("");setDetectionDone(false);setDetectionRows([]);setSelectedCandidates([]);
   try{
    const db=createClient();
-   const [{data:schedules,error:scheduleError},{data:mappingData,error:mappingError},{data:reviewData,error:reviewError}]=await Promise.all([
-    db.from("work_schedules").select("id,employee_id,work_date,schedule_status").gte("work_date",from).lte("work_date",to),
+   const [schedules,mappingResult,reviewData]=await Promise.all([
+    fetchPagedRows((start,end)=>db.from("work_schedules").select("id,employee_id,work_date,schedule_status").gte("work_date",from).lte("work_date",to).order("work_date").range(start,end)),
     db.from("fingerprint_employee_mappings").select("device_user_id,employee_id,effective_from,effective_to,is_active").eq("source_device","SOLUTION"),
-    db.from("fingerprint_off_day_reviews").select("employee_id,work_date,status").gte("work_date",from).lte("work_date",to)
+    fetchPagedRows((start,end)=>db.from("fingerprint_off_day_reviews").select("employee_id,work_date,status").gte("work_date",from).lte("work_date",to).range(start,end))
    ]);
-   if(scheduleError)throw scheduleError;if(mappingError)throw mappingError;if(reviewError)throw new Error("Riwayat pemeriksaan OFF fingerprint belum tersedia. Terapkan migration 078 terlebih dahulu. "+reviewError.message);
+   if(mappingResult.error)throw mappingResult.error;
    const rawLogs:RawFingerprint[]=[];const fromIso=start.toISOString();const until=new Date(end.getTime()+86400000).toISOString();
    for(let offset=0;offset<100000;offset+=1000){
     const {data,error:rawError}=await db.from("attendance_raw_logs").select("id,npk,device_user_id,scan_at,raw_payload").gte("scan_at",fromIso).lt("scan_at",until).order("scan_at").order("id").range(offset,offset+999);
@@ -147,7 +147,7 @@ export function DayOffManagement(){
     if(batch.length<1000)break;
     if(offset>=99000)throw new Error("Log fingerprint melebihi 100.000 baris. Pecah rentang pemeriksaan.");
    }
-   const mappings=(mappingData||[]) as FingerprintMapping[];
+   const mappings=(mappingResult.data||[]) as FingerprintMapping[];
    const logCounts=new Map<string,number>();const mappingIssues=new Set<string>();
    for(const log of rawLogs){
     if(!log.scan_at)continue;
