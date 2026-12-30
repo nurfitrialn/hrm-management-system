@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, calculateBpjsEmploymentEmployeeDeduction, resolveBpjsEmploymentEmployeeRates, resolveBpjsPayrollDisplayResult, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes, resolvePtAppTransportEligibility } from "../lib/payroll-calculation.mjs";
+import { calculateDailyPay, calculateMonthlyProrata, calculateDailyDistanceTransport, calculateDailyTransport, calculateApprovedOvertime, uniqueDates, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, calculateBpjsEmploymentEmployeeDeduction, resolveBpjsEmploymentEmployeeRates, resolveBpjsPayrollDisplayResult, resolveBpjsWageBaseSetting, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes, resolvePtAppTransportEligibility } from "../lib/payroll-calculation.mjs";
 
 test("daily pay counts unique verified payable dates and excludes unpaid dates",()=>{
   const result=calculateDailyPay(115000,["2026-11-30","2026-11-30","2026-12-01"],["2026-12-01"]);
@@ -444,6 +444,13 @@ test("BPJS combined assignment rate rejects invalid percentage",()=>{
   const result=calculateBpjsEmploymentEmployeeDeduction(5000000,{},101);
   assert.equal(result.status,"PENDING");
   assert.equal(result.amount,null);
+});
+
+test("BPJS legacy approved employment policy defaults missing wage base to the form default",()=>{
+  assert.equal(resolveBpjsWageBaseSetting({jht:{enabled:true},jp:{enabled:true}}),"BASIC_PLUS_FIXED");
+  assert.equal(resolveBpjsWageBaseSetting({wage_base:"BASIC_ONLY"}),"BASIC_ONLY");
+  assert.equal(resolveBpjsWageBaseSetting({wage_base:"INVALID"}),null);
+  assert.equal(resolveBpjsWageBaseSetting(null),null);
 });
 
 test("BPJS menu reads the shared payroll result for health and employment independently",()=>{
