@@ -1,6 +1,6 @@
 "use client";
 
-import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, calculateBpjsEmploymentEmployeeDeduction, resolveBpjsEmploymentEmployeeRates, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "@/lib/payroll-calculation.mjs";
+import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, calculateBpjsEmploymentEmployeeDeduction, resolveBpjsEmploymentEmployeeRates, resolveBpjsPayrollDisplayResult, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "@/lib/payroll-calculation.mjs";
 import {useEffect, useMemo, useState, type FormEvent, useRef} from "react";
 import { createClient } from "@/lib/supabase/client";
 import { calculateHolidayOvertimeTransport } from "@/lib/holiday-overtime-transport.mjs";
@@ -1984,19 +1984,15 @@ export function PayrollManagement() {
     else if(!policyApproved){amountNote="Menunggu versi kebijakan BPJS APPROVED yang efektif pada periode ini.";}
     else if(component?.calculation_method==="FIXED"){amount=Number(item.amount||0);amountNote="Nominal tetap dari penetapan karyawan.";}
     else if(component?.calculation_method==="PERCENTAGE"){
-      const calculationStatus=type==="HEALTH"?calculation?.healthStatus:calculation?.employmentStatus;
-      const calculatedAmount=type==="HEALTH"?calculation?.healthAmount:calculation?.employmentAmount;
-      const calculationReason=type==="HEALTH"?calculation?.healthReason:calculation?.employmentReason;
-      if(!calculation){
-        amountNote="Kalkulasi otomatis untuk periode ini sedang disiapkan dari data kompensasi, absensi terverifikasi, jadwal, dan kebijakan BPJS.";
-      }else if(calculationStatus!=="KNOWN"){
-        amountNote=calculationReason||"Dasar upah atau penetapan BPJS belum valid. Periksa data kompensasi, absensi, dan kebijakan efektif.";
+      const displayResult=resolveBpjsPayrollDisplayResult(calculation,type);
+      if(displayResult.status!=="KNOWN"){
+        amountNote=displayResult.reason;
       }else{
-        amount=Number(calculatedAmount||0);
+        amount=displayResult.amount;
         const basisLabel=setting?.wage_base==="BASIC_PLUS_FIXED"?"gaji pokok + tunjangan tetap":"gaji pokok";
-        basis=calculation.payType==="DAILY"
+        basis=calculation?.payType==="DAILY"
           ?(calculation.dailyRate.toLocaleString("id-ID")+" × "+calculation.payableDays+" hari dibayar")
-          :basisLabel+(calculation.payType==="MONTHLY"&&calculation.basePay===null?" (dasar upah kosong)":"");
+          :basisLabel+(calculation?.payType==="MONTHLY"&&calculation.basePay===null?" (dasar upah kosong)":"");
         amountNote=type==="EMPLOYMENT"
           ?"Hasil kalkulasi payroll bersama: dasar upah periode × "+Number(item.amount||0)+"% (JHT + JP gabungan)."
           :"Hasil kalkulasi payroll bersama: dasar upah sesuai kebijakan, termasuk plafon jika dikonfigurasi.";
