@@ -635,12 +635,8 @@ async function cancelBatch(){
  async function saveScheduleChanges(){
   setScheduleSaving(true);setScheduleError("");setScheduleNotice("");
   try{
-   const db=createClient();
-   const {data:{user},error:authError}=await db.auth.getUser();
-   if(authError)throw authError;
-   if(!user)throw new Error("Sesi login berakhir.");
-   const changedRows=scheduleRows.filter(r=>r.id.startsWith("new:")||Boolean(r._dirty));
-   if(!changedRows.length){setScheduleNotice("Tidak ada perubahan jadwal untuk disimpan.");return;}
+   const changedRows=scheduleRows.filter(r=>String(r.id).startsWith("new:")||Boolean(r._dirty));
+   if(!changedRows.length){setScheduleNotice("Tidak ada perubahan jadwal untuk disimpan. Tidak ada batch baru dibuat.");return;}
    if(!scheduleFrom||!scheduleTo||scheduleTo<scheduleFrom)throw new Error("Rentang tanggal batch tidak valid.");
    const keys=new Set<string>();
    for(const row of changedRows){
@@ -650,6 +646,7 @@ async function cancelBatch(){
     keys.add(key);
     if(row.schedule_status==="SCHEDULED"&&!row.shift_id)throw new Error("Shift wajib dipilih untuk jadwal berstatus Kerja.");
    }
+   const db=createClient();
    const batchEmployees=Array.from(new Set(changedRows.map(r=>r.employee_id)));
    const batchPayload={
     batch_code:"WS-MANUAL-"+Date.now()+"-"+Math.random().toString(36).slice(2,6).toUpperCase(),
@@ -658,29 +655,43 @@ async function cancelBatch(){
     position_id:schedulePosition==="ALL"?null:schedulePosition,
     start_date:scheduleFrom,end_date:scheduleTo,
     schedule_pattern:"MANUAL / SIMPAN PERUBAHAN",
-    total_employees:batchEmployees.length,total_skipped:0
+    total_employees:batchEmployees.length,total_slots:changedRows.length,
+    total_skipped:0,total_unchanged:0,total_protected:0
    };
    const changes=changedRows.map((row:any)=>({
-    id:row.id.startsWith("new:")?null:row.id,
+    id:String(row.id).startsWith("new:")?null:row.id,
     employee_id:row.employee_id,work_date:row.work_date,
     schedule_status:row.schedule_status,
     shift_id:row.schedule_status==="SCHEDULED"?row.shift_id:null,
     notes:row.notes||null
    }));
-   const {data:result,error:saveError}=await db.rpc("save_manual_work_schedule_batch",{
-    p_batch:batchPayload,p_changes:changes
+   const {data:result,error}=await db.rpc("apply_work_schedule_batch_changes",{
+    p_batch:batchPayload,p_changes:changes,p_allow_updates:true,
+    p_reason:"Penyesuaian manual HRD melalui Planner"
    });
-   if(saveError)throw saveError;
-   if(!result?.success||!result?.batch_id)throw new Error("Penyimpanan batch tidak mengembalikan konfirmasi yang valid.");
-   setScheduleNotice("Batch "+result.batch_code+": "+Number(result.total_created||0)+" jadwal baru dan "+Number(result.total_updated||0)+" jadwal diperbarui. Kepemilikan batch asal dipertahankan; histori perubahan tersimpan.");
+   if(error)throw error;
+   if(!result?.success||!result?.batch_id)throw new Error("Database tidak mengonfirmasi penyimpanan batch secara utuh.");
+   setScheduleNotice("Batch "+result.batch_code+" berhasil disimpan secara atomik: "+Number(result.total_created||0)+" jadwal baru dan "+Number(result.total_updated||0)+" jadwal diperbarui. Batch asal jadwal lama tidak dipindahkan.");
    await Promise.all([loadScheduleData(),loadScheduleBatches()]);
-  }catch(e){setScheduleError(errorText(e));}finally{setScheduleSaving(false);}
+  }catch(e){setScheduleError(errorText(e));}
+  finally{setScheduleSaving(false);}
  }
 
  async function deleteScheduleCell(row:any){
-  if(row.id.startsWith("new:")){setScheduleRows(old=>old.filter(r=>r.id!==row.id));return;}
-  if(!window.confirm("Hapus jadwal ini? Pastikan tidak ada absensi terkait."))return;
-  setScheduleSaving(true);try{const db=createClient();const {error}=await db.from("work_schedules").delete().eq("id",row.id);if(error)throw error;await loadScheduleData();setScheduleNotice("Jadwal dihapus.");}catch(e){setScheduleError(errorText(e));}finally{setScheduleSaving(false);}
+  if(String(row.id).startsWith("new:")){setScheduleRows(old=>old.filter(r=>r.id!==row.id));return;}
+  if(!window.confirm("Hapus jadwal legacy ini? Jadwal yang sudah memiliki batch, absensi, lembur, payroll, atau histori batch akan otomatis ditolak oleh database."))return;
+  const reason=window.prompt("Alasan penghapusan jadwal (minimal 5 karakter):");
+  if(!reason||reason.trim().length<5){setScheduleError("Alasan penghapusan wajib diisi minimal 5 karakter.");return;}
+  setScheduleSaving(true);setScheduleError("");
+  try{
+   const db=createClient();
+   const {data,error}=await db.rpc("delete_legacy_work_schedule_safely",{p_schedule_id:row.id,p_reason:reason.trim()});
+   if(error)throw error;
+   if(!data?.success)throw new Error("Database tidak mengonfirmasi penghapusan.");
+   await loadScheduleData();
+   setScheduleNotice("Jadwal legacy berhasil dihapus dengan alasan tercatat.");
+  }catch(e){setScheduleError(errorText(e));}
+  finally{setScheduleSaving(false);}
  }
 
  async function load(){
