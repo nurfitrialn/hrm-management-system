@@ -322,23 +322,38 @@ export function OvertimeManagement() {
     return matchesText&&(holidayDayFilter==="ALL"||row.schedule_status===holidayDayFilter);
   }),[holidayCandidates,candidateSearch,holidayDayFilter]);
   async function submitCandidate(row:AttendanceCandidate){
-    const suggested=candidateDuration(row);
-    const suggestedHours=roundedOvertimeMinutes(suggested)/60;
+    const suggested=overtimeNetMinutes(row);
+    const roundedMinutes=roundedOvertimeMinutes(suggested);
+    const suggestedHours=roundedMinutes/60;
     if(!Number.isInteger(suggestedHours)||suggestedHours<=0){setError("Durasi lembur hasil deteksi kurang dari satu jam; tidak diajukan otomatis.");return;}
-    const boundary=scheduledEndForCandidate(row);
-    const [endHour,endMinute]=boundary.time.split(":").map(Number);
-    const scheduledStart=new Date(row.attendance_date+"T00:00:00");
-    scheduledStart.setHours(endHour,endMinute,0,0);
-    if(boundary.overnight)scheduledStart.setDate(scheduledStart.getDate()+1);
-    const startAt=scheduledStart;
+    const saturdayStart=saturdayNormalStart(row);
+    const startAt=saturdayStart
+      ? localJakartaDateTime(row.attendance_date,saturdayStart)
+      : (()=>{const boundary=scheduledEndForCandidate(row);const [hour,minute]=boundary.time.split(":").map(Number);const value=new Date(row.attendance_date+"T00:00:00");value.setHours(hour,minute,0,0);if(boundary.overnight)value.setDate(value.getDate()+1);return value;})();
     const endAt=new Date(row.check_out!);
-    if(endAt<=startAt){setError("Jam pulang aktual tidak melewati jam akhir jadwal.");return;}
+    if(endAt<=startAt){setError("Jam pulang aktual tidak melewati titik awal waktu kerja yang diakui.");return;}
     setBusy(row.id);setError("");setNotice("");
     try{
-      const db=createClient();const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
-      const {error}=await db.from("overtime_records").insert({employee_id:row.employee_id,work_date:row.attendance_date,start_at:startAt.toISOString(),end_at:endAt.toISOString(),approved_minutes:0,status:"SUBMITTED",approved_by:null,approved_at:null,source_attendance_id:row.id,notes:"Kandidat lembur dari fingerprint. Absensi telah diverifikasi HRD. Selisih waktu pulang: "+hourLabel(roundedOvertimeHours(suggested+saturdayBreakDeduction(row)))+"; dikurangi istirahat Sabtu "+saturdayBreakDeduction(row)+" menit; usulan bersih: "+hourLabel(roundedOvertimeHours(suggested))+". Menunggu pemeriksaan dan persetujuan HRD."});
+      const db=createClient();
+      const {data:{user},error:authError}=await db.auth.getUser();
+      if(authError)throw authError;
+      if(!user)throw new Error("Sesi login berakhir.");
+      const isSaturday=Boolean(saturdayStart);
+      const overtimeStart=isSaturday
+        ? localJakartaDateTime(row.attendance_date,scheduledEndForCandidate(row).time)
+        : startAt;
+      const {error}=await db.from("overtime_records").insert({
+        employee_id:row.employee_id,work_date:row.attendance_date,
+        start_at:overtimeStart.toISOString(),end_at:endAt.toISOString(),
+        approved_minutes:0,status:"SUBMITTED",approved_by:null,approved_at:null,
+        source_attendance_id:row.id,
+        notes:isSaturday
+          ? "Kandidat lembur Sabtu berdasarkan kebijakan 5 jam normal. Jam kerja yang diakui mulai "+saturdayStart+" WIB; jam sebelum shift tidak dihitung otomatis. Batas akhir normal "+scheduledEndForCandidate(row).time+" WIB; potensi lembur "+hourLabel(roundedMinutes/60)+". Absensi tetap mengikuti status aslinya dan menunggu pemeriksaan HRD."
+          : "Kandidat lembur dari fingerprint. Absensi telah diverifikasi HRD. Selisih waktu pulang dari jadwal: "+hourLabel(roundedMinutes/60)+". Menunggu pemeriksaan dan persetujuan HRD."
+      });
       if(error){if(error.code==="23505")throw new Error("Kandidat ini sudah pernah dikirim ke menu Lembur.");throw error;}
-      setNotice("Kandidat lembur berhasil dikirim ke antrean persetujuan HRD.");await load();
+      setNotice("Kandidat lembur berhasil dikirim ke antrean persetujuan HRD.");
+      await load();
     }catch(e){setError(errText(e));}finally{setBusy("");}
   }
   async function submitHolidayCandidate(row:HolidayCandidate){
