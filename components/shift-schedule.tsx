@@ -281,6 +281,9 @@ export function ShiftSchedule(){
    const {data:dependencies,error:dependencyError}=await db.rpc("get_work_schedule_batch_dependencies",{p_batch_id:batch.id});
    if(dependencyError)throw dependencyError;
    setBatchDependencies(dependencies as any);
+   const referenceCount=historyItems.length;
+   setBatchDependencies({...((dependencies||{}) as any),history_count:referenceCount,visible_row_count:annotatedRows.length});
+
 
   }catch(e){setBatchError(errorText(e));}
   finally{setBatchDetailLoading(false);}
