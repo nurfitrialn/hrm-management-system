@@ -403,3 +403,27 @@ test("daily-paid enrolled employee BPJS JHT and JP are calculated after daily ra
   assert.equal(result.jp_amount,30000);
   assert.equal(result.amount,90000);
 });
+
+test("BPJS Ketenagakerjaan uses the employee assignment combined 3 percent directly for monthly payroll",()=>{
+  const result=calculateBpjsEmploymentEmployeeDeduction(5000000,{},3);
+  assert.equal(result.status,"KNOWN");
+  assert.equal(result.amount,150000);
+  assert.equal(result.employee_rate,3);
+  assert.match(result.reason,/JHT \+ JP/);
+});
+
+test("BPJS Ketenagakerjaan combined 3 percent for daily-paid employee uses period wage after payable days",()=>{
+  const dailyRate=150000;
+  const payableDays=20;
+  const periodWage=dailyRate*payableDays;
+  const result=calculateBpjsEmploymentEmployeeDeduction(periodWage,{},3);
+  assert.equal(periodWage,3000000);
+  assert.equal(result.status,"KNOWN");
+  assert.equal(result.amount,90000);
+});
+
+test("BPJS Ketenagakerjaan combined assignment rate rejects invalid percentages",()=>{
+  const result=calculateBpjsEmploymentEmployeeDeduction(5000000,{},101);
+  assert.equal(result.status,"PENDING");
+  assert.equal(result.amount,null);
+});
