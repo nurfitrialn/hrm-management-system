@@ -107,6 +107,17 @@ export function OvertimeManagement() {
   const [decisionNote, setDecisionNote] = useState("");
   const [approvedMinutesInput, setApprovedMinutesInput] = useState("");
 
+  async function fetchPagedRows<T=any>(buildPage:(from:number,to:number)=>any):Promise<T[]>{
+    const result:T[]=[];const pageSize=1000;
+    for(let from=0;from<50000;from+=pageSize){
+      const {data,error}=await buildPage(from,from+pageSize-1);
+      if(error)throw error;
+      const page=(data||[]) as T[];result.push(...page);
+      if(page.length<pageSize)return result;
+    }
+    throw new Error("Data fingerprint melebihi 50.000 baris. Persempit periode deteksi.");
+  }
+
   async function load() {
     setLoading(true); setError("");
     try {
@@ -128,13 +139,14 @@ export function OvertimeManagement() {
       if(candidateFrom>candidateTo)throw new Error("Tanggal awal periode tidak boleh melewati tanggal akhir.");
       const savedSourceIds=new Set(((overtime.data||[]) as any[]).map(x=>x.source_attendance_id).filter(Boolean));
       const savedHolidayScheduleIds=new Set(((overtime.data||[]) as any[]).map(x=>x.source_work_schedule_id).filter(Boolean));
-      const [{data:attendanceData,error:attendanceError},{data:scheduleData,error:scheduleError},{data:rawData,error:rawError},{data:mappingData,error:mappingError}]=await Promise.all([
-        db.from("attendance_records").select("id,work_schedule_id,employee_id,attendance_date,check_in,check_out,verification_status,status,employee:employees(npk,full_name,placement,departments(name),positions(name))").in("verification_status",["VERIFIED","LOCKED"]).gte("attendance_date",candidateFrom).lte("attendance_date",candidateTo).order("attendance_date",{ascending:false}).limit(3000),
-        db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shift_id,shifts:shifts(shift_code,start_time,end_time,is_overnight)").gte("work_date",new Date(new Date(candidateFrom+"T00:00:00").getTime()-86400000).toISOString().slice(0,10)).lte("work_date",candidateTo),
-        db.from("attendance_raw_logs").select("id,npk,device_user_id,scan_at,raw_payload").gte("scan_at",new Date(new Date(candidateFrom+"T00:00:00").getTime()-86400000).toISOString()).lt("scan_at",new Date(new Date(candidateTo+"T23:59:59.999").getTime()+86400000).toISOString()).order("scan_at",{ascending:true}).limit(10000),
+      const [attendanceData,scheduleData,rawData,mappingResult]=await Promise.all([
+        fetchPagedRows((from,to)=>db.from("attendance_records").select("id,work_schedule_id,employee_id,attendance_date,check_in,check_out,verification_status,status,employee:employees(npk,full_name,placement,departments(name),positions(name))").in("verification_status",["VERIFIED","LOCKED"]).gte("attendance_date",candidateFrom).lte("attendance_date",candidateTo).order("attendance_date",{ascending:false}).range(from,to)),
+        fetchPagedRows((from,to)=>db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shift_id,shifts:shifts(shift_code,start_time,end_time,is_overnight)").gte("work_date",new Date(new Date(candidateFrom+"T00:00:00").getTime()-86400000).toISOString().slice(0,10)).lte("work_date",candidateTo).order("work_date",{ascending:true}).range(from,to)),
+        fetchPagedRows((from,to)=>db.from("attendance_raw_logs").select("id,npk,device_user_id,scan_at,raw_payload").gte("scan_at",new Date(new Date(candidateFrom+"T00:00:00").getTime()-86400000).toISOString()).lt("scan_at",new Date(new Date(candidateTo+"T23:59:59.999").getTime()+86400000).toISOString()).order("scan_at",{ascending:true}).range(from,to)),
         db.from("fingerprint_employee_mappings").select("source_device,device_user_id,employee_id,effective_from,effective_to,is_active").eq("source_device","SOLUTION")
       ]);
-      if(attendanceError)throw attendanceError;if(scheduleError)throw scheduleError;if(rawError)throw rawError;if(mappingError)throw mappingError;
+      if(mappingResult.error)throw mappingResult.error;
+      const mappingData=mappingResult.data||[];
       const scheduleById=new Map((scheduleData||[]).map((row:any)=>{const sh=Array.isArray(row.shifts)?row.shifts[0]||null:row.shifts||null;return [row.id,{...row,shift:sh}];}));
       const attendanceRows=(attendanceData||[]) as any[];
       const withoutCheckout=attendanceRows.filter(row=>row.check_in&&!row.check_out).length;
@@ -161,18 +173,45 @@ export function OvertimeManagement() {
         return utc.getUTCFullYear()+"-"+String(utc.getUTCMonth()+1).padStart(2,"0")+"-"+String(utc.getUTCDate()).padStart(2,"0");
       };
       const mappings=(mappingData||[]) as Array<{source_device:string;device_user_id:string;employee_id:string;effective_from:string;effective_to:string|null;is_active:boolean}>;
+      const employeeByNpk=new Map<string,any[]>();
+      for(const employee of employeeResult.data||[]){
+        const key=String((employee as any).npk||"").trim().toUpperCase();
+        if(!key)continue;
+        const group=employeeByNpk.get(key)||[];group.push(employee);employeeByNpk.set(key,group);
+      }
       const logsByEmployee=new Map<string,any[]>();
+      let ignoredUnmatchedLogs=0,ignoredAmbiguousLogs=0,matchedByImportEvidence=0,matchedByDeviceMapping=0;
       for(const raw of rawData||[]){
         const deviceId=String(raw.device_user_id||raw.raw_payload?.no_id||"").trim();
         const scanDate=jakartaDateKey(raw.scan_at);
+        if(!scanDate){ignoredUnmatchedLogs++;continue;}
         const matching=mappings.filter(m=>m.device_user_id.trim()===deviceId&&m.effective_from<=scanDate&&(!m.effective_to||m.effective_to>=scanDate));
         const active=matching.filter(m=>m.is_active);
-        // Do not guess identity from imported NPK when the effective device mapping is missing or ambiguous.
-        if(!deviceId||!scanDate||active.length!==1)continue;
-        const employeeId=active[0].employee_id;
+        let employeeId:string|null=null;
+        if(active.length===1){
+          employeeId=active[0].employee_id;
+          matchedByDeviceMapping++;
+        }else if(active.length>1){
+          ignoredAmbiguousLogs++;continue;
+        }else{
+          // Import already stores matched_employee_id after exact master-data matching.
+          // Prefer that immutable import evidence; only use exact unique NPK as a last fallback.
+          const importedId=String(raw.raw_payload?.matched_employee_id||"").trim();
+          const importedEmployee=importedId?(employeeById.get(importedId) as any):null;
+          const rawNpk=String(raw.npk||"").trim().toUpperCase();
+          if(importedEmployee&&rawNpk&&String(importedEmployee.npk||"").trim().toUpperCase()===rawNpk){
+            employeeId=importedId;matchedByImportEvidence++;
+          }else if(rawNpk){
+            const npkMatches=employeeByNpk.get(rawNpk)||[];
+            if(npkMatches.length===1){employeeId=(npkMatches[0] as any).id;matchedByImportEvidence++;}
+            else if(npkMatches.length>1){ignoredAmbiguousLogs++;continue;}
+          }
+        }
+        if(!employeeId){ignoredUnmatchedLogs++;continue;}
         const employee=employeeById.get(employeeId) as any;
-        if(!employee)continue;
-        if(raw.npk&&String(raw.npk).trim()!==String(employee.npk||""))continue;
+        if(!employee){ignoredUnmatchedLogs++;continue;}
+        const rawNpk=String(raw.npk||"").trim().toUpperCase();
+        if(rawNpk&&rawNpk!==String(employee.npk||"").trim().toUpperCase()){ignoredAmbiguousLogs++;continue;}
         const employeeLogs=logsByEmployee.get(employeeId)||[];
         employeeLogs.push(raw);logsByEmployee.set(employeeId,employeeLogs);
       }
@@ -195,6 +234,11 @@ export function OvertimeManagement() {
         holidayRows.push({id:schedule.id,employee_id:schedule.employee_id,work_date:schedule.work_date,start_at:first.scan_at,end_at:last?.scan_at||first.scan_at,source_work_schedule_id:schedule.id,source_fingerprint_in_log_id:firstIn?.id||null,source_fingerprint_out_log_id:lastOut?.id||null,needs_review:needsReview,detected_minutes:detectedMinutes,schedule_status:schedule.schedule_status,placement:emp.placement||null,employee:{npk:emp.npk,full_name:emp.full_name}});
       }
       setHolidayCandidates(holidayRows);
+      if(ignoredUnmatchedLogs||ignoredAmbiguousLogs){
+        setNotice("Deteksi hari libur: "+holidayRows.length+" kandidat. "+matchedByDeviceMapping+" log dipetakan melalui ID mesin, "+matchedByImportEvidence+" log memakai bukti NPK hasil import; "+ignoredUnmatchedLogs+" log tidak memiliki identitas unik dan "+ignoredAmbiguousLogs+" log ambigu ditahan.");
+      }else if(matchedByImportEvidence>0){
+        setNotice("Deteksi hari libur selesai: "+holidayRows.length+" kandidat; "+matchedByImportEvidence+" log berhasil dikenali melalui bukti pencocokan saat import fingerprint.");
+      }
     } catch (e) { setError(errText(e)); setRows([]); }
     finally { setLoading(false); }
   }
