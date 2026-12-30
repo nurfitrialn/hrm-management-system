@@ -1951,11 +1951,11 @@ export function PayrollManagement() {
     else if(component?.calculation_method==="PERCENTAGE"){
       const setting=type==="HEALTH"?effectiveBpjsSettings.health:type==="EMPLOYMENT"?effectiveBpjsSettings.employment:null;
       const previewBpjsStatus=type==="HEALTH"?preview?.bpjsHealthStatus:preview?.bpjsEmploymentStatus;
-      if(!preview||previewBpjsStatus!=="KNOWN"||(preview.basePay===null&&preview.comp?.pay_type!=="DAILY")||!setting?.wage_base){
+      if(!preview||previewBpjsStatus!=="KNOWN"||(preview.basePay===null&&comp?.pay_type!=="DAILY")||!setting?.wage_base){
         amountNote="Nominal tersedia setelah Pratinjau Payroll berhasil menghitung dasar upah.";
       }else{
         const roleAllowance=preview.items.filter(row=>row.code==="TUNJ_JABATAN"&&row.method==="FIXED").reduce((sum,row)=>sum+Number(row.amount||0),0);
-        const periodBase=preview.comp?.pay_type==="DAILY"?Number(preview.comp.daily_rate||0)*preview.payableDays:Number(preview.basePay||0);
+        const periodBase=comp?.pay_type==="DAILY"?Number(comp.daily_rate||0)*preview.payableDays:Number(preview.basePay||0);
         const wageBase=setting.wage_base==="BASIC_PLUS_FIXED"?periodBase+roleAllowance:periodBase;
         if(type==="HEALTH"){
           const cap=Number(setting.monthly_wage_cap||0);
