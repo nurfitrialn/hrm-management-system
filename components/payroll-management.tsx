@@ -1,6 +1,6 @@
 "use client";
 
-import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "@/lib/payroll-calculation.mjs";
+import { calculateDailyTransport, calculateMonthlyProrata, resolvePtAppDailyTransportRate, calculateBpjsFixedAssignment, calculateBpjsEmploymentEmployeeDeduction, resolvePayrollPreviewCutoff, getJakartaDate, resolvePayrollAttendanceDays, resolveApprovedOvertimeMinutes } from "@/lib/payroll-calculation.mjs";
 import {useEffect, useMemo, useState, type FormEvent, useRef} from "react";
 import { createClient } from "@/lib/supabase/client";
 import { calculateHolidayOvertimeTransport } from "@/lib/holiday-overtime-transport.mjs";
@@ -1031,8 +1031,14 @@ export function PayrollManagement() {
             if(component.code==="BPJS_KESEHATAN"){
               const cap=Number(basisSetting.monthly_wage_cap||0);
               bpjsHealthAmount+=(cap>0?Math.min(wageBase,cap):wageBase)*Number(assignment.amount||0)/100;
-            }else{
-              bpjsEmploymentAmount+=wageBase*Number(assignment.amount||0)/100;
+            }else if(component.code==="BPJS_KETENAGAKERJAAN"){
+              const employmentSettings=bpjsSettings.employment||{};
+              const employmentResult=calculateBpjsEmploymentEmployeeDeduction(wageBase,employmentSettings);
+              if(employmentResult.status==="KNOWN")bpjsEmploymentAmount+=Number(employmentResult.amount||0);
+              else{
+                bpjsStatus="PENDING";
+                issues.push("BPJS Ketenagakerjaan: "+employmentResult.reason);
+              }
             }
             continue;
           }
