@@ -207,21 +207,18 @@ export function ShiftSchedule(){
 
    const scheduleIds=Array.from(new Set(historyItems.map((item:any)=>item.work_schedule_id).filter(Boolean)));
    // Legacy batches created before migration 101 still use their original batch_id.
-   const {data:ownedRows,error:ownedError}=await db.from("work_schedules")
+   const ownedRows=await fetchPagedRows((from,to)=>db.from("work_schedules")
     .select("id,batch_id,employee_id,work_date,schedule_status,shift_id,notes,employees:employee_id(id,npk,full_name,department_id,placement,departments:department_id(name),positions:position_id(name)),shifts:shift_id(shift_code,shift_name,start_time,end_time)")
     .eq("batch_id",batch.id)
     .gte("work_date",batch.start_date).lte("work_date",batch.end_date)
-    .order("work_date",{ascending:true}).order("employee_id",{ascending:true}).range(0,9999);
-   if(ownedError)throw ownedError;
+    .order("work_date",{ascending:true}).order("employee_id",{ascending:true}).range(from,to));
    let referencedRows:any[]=[];
    if(scheduleIds.length){
-    const {data,error}=await db.from("work_schedules")
+    referencedRows=await fetchPagedRows((from,to)=>db.from("work_schedules")
      .select("id,batch_id,employee_id,work_date,schedule_status,shift_id,notes,employees:employee_id(id,npk,full_name,department_id,placement,departments:department_id(name),positions:position_id(name)),shifts:shift_id(shift_code,shift_name,start_time,end_time)")
      .in("id",scheduleIds)
      .gte("work_date",batch.start_date).lte("work_date",batch.end_date)
-     .range(0,9999);
-    if(error)throw error;
-    referencedRows=data||[];
+     .range(from,to));
    }
    const rowsById=new Map<string,any>();
    for(const row of [...(ownedRows||[]),...referencedRows])rowsById.set(row.id,row);
@@ -261,12 +258,11 @@ export function ShiftSchedule(){
    ].filter(Boolean)));
    if(selectedEmployeeIds.length){
     const existingIds=new Set(sortedRows.map((row:any)=>row.id));
-    const {data:unlinkedRows,error:unlinkedError}=await db.from("work_schedules")
+    const unlinkedRows=await fetchPagedRows((from,to)=>db.from("work_schedules")
      .select("id,batch_id,employee_id,work_date,schedule_status,shift_id,notes,employees:employee_id(id,npk,full_name,department_id,placement,departments:department_id(name),positions:position_id(name)),shifts:shift_id(shift_code,shift_name,start_time,end_time)")
      .in("employee_id",selectedEmployeeIds)
      .gte("work_date",batch.start_date).lte("work_date",batch.end_date)
-     .is("batch_id",null).range(0,9999);
-    if(unlinkedError)throw unlinkedError;
+     .is("batch_id",null).range(from,to));
     for(const row of unlinkedRows||[]){
      if(existingIds.has(row.id))continue;
      sortedRows.push(row);existingIds.add(row.id);
