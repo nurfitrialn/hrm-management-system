@@ -208,18 +208,24 @@ begin
       raise exception 'Jadwal % berada di luar periode batch.',v_id;
     end if;
 
-    insert into public.work_schedule_batch_items(
-      batch_id,work_schedule_id,action,before_values,after_values,created_by
-    ) values (
-      p_batch_id,v_schedule.id,'REFERENCED',null,
-      jsonb_build_object(
-        'employee_id',v_schedule.employee_id,'work_date',v_schedule.work_date,
-        'schedule_status',v_schedule.schedule_status,'shift_id',v_schedule.shift_id,
-        'notes',v_schedule.notes,'origin_batch_id',v_schedule.batch_id
-      ),v_actor
-    ) on conflict(batch_id,work_schedule_id) do nothing;
-
-    if found then v_count:=v_count+1; else v_skipped:=v_skipped+1; end if;
+    if exists (
+      select 1 from public.work_schedule_batch_items
+      where batch_id=p_batch_id and work_schedule_id=v_schedule.id
+    ) then
+      v_skipped:=v_skipped+1;
+    else
+      insert into public.work_schedule_batch_items(
+        batch_id,work_schedule_id,action,before_values,after_values,created_by
+      ) values (
+        p_batch_id,v_schedule.id,'REFERENCED',null,
+        jsonb_build_object(
+          'employee_id',v_schedule.employee_id,'work_date',v_schedule.work_date,
+          'schedule_status',v_schedule.schedule_status,'shift_id',v_schedule.shift_id,
+          'notes',v_schedule.notes,'origin_batch_id',v_schedule.batch_id
+        ),v_actor
+      );
+      v_count:=v_count+1;
+    end if;
   end loop;
 
   return jsonb_build_object(
