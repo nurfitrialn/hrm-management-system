@@ -211,19 +211,42 @@ export function DayOffManagement(){
   setSaving(true);setError("");setNotice("");
   try{
    const db=createClient();
-   const {data:{user},error:authError}=await db.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Sesi login berakhir.");
-   const {data:existing,error:existingError}=await db.from("work_schedules").select("id,employee_id,work_date,schedule_status").in("employee_id",selected).eq("work_date",offDate);
+   const {data:existing,error:existingError}=await db.from("work_schedules")
+    .select("id,employee_id,work_date,schedule_status,batch_id")
+    .in("employee_id",selected).eq("work_date",offDate);
    if(existingError)throw existingError;
    const conflicts=(existing||[]).filter(r=>r.schedule_status!=="DAY_OFF");
    if(conflicts.length){
     const names=conflicts.map(r=>employeeMap.get(r.employee_id)?.full_name||"Karyawan").join(", ");
-    throw new Error("Tanggal ini sudah memiliki jadwal kerja untuk: "+names+". Ubah jadwal kerja tersebut terlebih dahulu pada menu Shift & Jadwal agar tidak tertimpa.");
+    throw new Error("Tanggal ini sudah memiliki jadwal kerja untuk: "+names+". Ubah melalui Shift & Jadwal setelah memeriksa transaksi terkait.");
    }
-   const {error:saveError}=await db.from("work_schedules").upsert(selected.map(employee_id=>({
-    employee_id,work_date:offDate,shift_id:null,schedule_status:"DAY_OFF",notes:notes.trim()||"Jadwal OFF tidak dibayar",created_by:user.id
-   })),{onConflict:"employee_id,work_date"});
-   if(saveError)throw saveError;
-   setNotice("Jadwal OFF berhasil disimpan untuk "+selected.length+" karyawan pada "+offDate+". Hari OFF tidak dihitung sebagai hari kerja berbayar PHL.");
+   const existingIds=new Set((existing||[]).map((row:any)=>row.employee_id));
+   const fresh=selected.filter(employee_id=>!existingIds.has(employee_id));
+   const unchanged=selected.length-fresh.length;
+   if(!fresh.length){
+    setNotice("Seluruh "+unchanged+" karyawan sudah memiliki jadwal OFF pada "+offDate+". Tidak ada batch baru dibuat.");
+    setSelected([]);setNotes("");return;
+   }
+   const {data:result,error}=await db.rpc("apply_work_schedule_batch_changes",{
+    p_batch:{
+     batch_code:"WS-OFF-"+Date.now()+"-"+Math.random().toString(36).slice(2,6).toUpperCase(),
+     department_id:department==="ALL"?null:department,
+     location_label:"Jadwal OFF Manual",
+     position_id:null,start_date:offDate,end_date:offDate,
+     schedule_pattern:"MANUAL / DAY OFF",
+     total_employees:fresh.length,total_slots:selected.length,
+     total_skipped:0,total_unchanged:unchanged,total_protected:0
+    },
+    p_changes:fresh.map(employee_id=>({
+     id:null,employee_id,work_date:offDate,schedule_status:"DAY_OFF",
+     shift_id:null,notes:notes.trim()||"Jadwal OFF tidak dibayar"
+    })),
+    p_allow_updates:false,
+    p_reason:"Penetapan OFF manual HRD"
+   });
+   if(error)throw error;
+   if(!result?.success||!result?.batch_id)throw new Error("Database tidak mengonfirmasi pembuatan jadwal OFF secara utuh.");
+   setNotice("Batch "+result.batch_code+": "+Number(result.total_created||0)+" jadwal OFF dibuat; "+Number(result.total_unchanged||0)+" sudah tersedia. Semua perubahan tersimpan secara atomik.");
    setSelected([]);setNotes("");await load();
   }catch(e){setError(errorText(e));}
   finally{setSaving(false);}
