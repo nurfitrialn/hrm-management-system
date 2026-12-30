@@ -230,6 +230,34 @@ export function ShiftSchedule(){
     };
    });
    setBatchDetailRows(annotatedRows);
+   // Rows without an immutable origin batch are surfaced as legacy references for audit.
+   const selectedEmployeeIds=Array.from(new Set([
+    ...(ownedRows||[]).map((row:any)=>row.employee_id),
+    ...referencedRows.map((row:any)=>row.employee_id)
+   ].filter(Boolean)));
+   if(selectedEmployeeIds.length){
+    const existingIds=new Set(sortedRows.map((row:any)=>row.id));
+    const {data:unlinkedRows,error:unlinkedError}=await db.from("work_schedules")
+     .select("id,batch_id,employee_id,work_date,schedule_status,shift_id,notes,employees:employee_id(id,npk,full_name,department_id,placement,departments:department_id(name),positions:position_id(name)),shifts:shift_id(shift_code,shift_name,start_time,end_time)")
+     .in("employee_id",selectedEmployeeIds)
+     .gte("work_date",batch.start_date).lte("work_date",batch.end_date)
+     .is("batch_id",null).range(0,9999);
+    if(unlinkedError)throw unlinkedError;
+    for(const row of unlinkedRows||[]){
+     if(existingIds.has(row.id))continue;
+     sortedRows.push(row);existingIds.add(row.id);
+     annotatedRows.push({...row,
+      history_source_batch:"Legacy / Belum tertaut",
+      history_change_status:"BELUM TERTAUT",
+      history_action:"UNLINKED",
+      history_membership_id:null,
+      history_duplicate:false,
+      history_read_only:true
+     });
+    }
+    sortedRows.sort((a:any,b:any)=>String(a.work_date).localeCompare(String(b.work_date))||String(a.employee_id).localeCompare(String(b.employee_id)));
+    setBatchDetailRows(annotatedRows.sort((a:any,b:any)=>String(a.work_date).localeCompare(String(b.work_date))||String(a.employees?.full_name||"").localeCompare(String(b.employees?.full_name||""))));
+   }
    const ownedCount=(ownedRows||[]).length;
    const expectedCount=Number(batch.total_created||0);
    if(ownedCount!==expectedCount){
