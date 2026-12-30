@@ -113,7 +113,7 @@ begin
 
   return jsonb_build_object(
     'batch_id',p_batch_id,'batch_code',v_batch.batch_code,
-    'total_members',(select count(distinct x->>'work_schedule_id') from jsonb_array_elements(v_items) x),
+    'total_members',(select count(distinct item.value->>'work_schedule_id') from jsonb_array_elements(v_items) as item(value)),
     'total_events',jsonb_array_length(v_items),'items',v_items
   );
 end;
@@ -180,6 +180,7 @@ begin
   v_total_slots := greatest(0,coalesce((p_batch->>'total_slots')::integer,jsonb_array_length(p_changes)));
   v_total_skipped := greatest(0,coalesce((p_batch->>'total_skipped')::integer,0));
   v_total_protected := greatest(0,coalesce((p_batch->>'total_protected')::integer,0));
+  v_unchanged := greatest(0,coalesce((p_batch->>'total_unchanged')::integer,0));
 
   -- Validate all rows and acquire row locks before creating the batch.
   for v_item in select value from jsonb_array_elements(p_changes) loop
@@ -195,7 +196,7 @@ begin
     if v_work_date < (p_batch->>'start_date')::date or v_work_date > (p_batch->>'end_date')::date then
       raise exception 'Tanggal % berada di luar periode batch.',v_work_date;
     end if;
-    if v_status not in ('SCHEDULED','DAY_OFF','HOLIDAY') then
+    if v_status is null or v_status not in ('SCHEDULED','DAY_OFF','HOLIDAY') then
       raise exception 'Status jadwal tidak valid untuk %.',v_work_date;
     end if;
     if v_status='SCHEDULED' and v_shift_id is null then
