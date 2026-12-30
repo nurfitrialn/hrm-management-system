@@ -57,11 +57,13 @@ test("Plant 2 continues using the selected generic shift while Plant 1 requires 
   assert.match(source, /const nonShift=shifts\.find\(s=>s\.shift_code===nonShiftCode&&s\.is_active\)/);
 });
 
-test("existing history continuity and transaction references remain read-only", () => {
+test("batch detail preserves read-only history and restricts rows to the selected batch", () => {
   const start = source.indexOf("async function openBatchDetail");
   const end = source.indexOf("async function cancelBatch", start);
   const fn = source.slice(start, end);
-  assert.match(fn, /\.in\("employee_id",employeePage\)/);
+  assert.match(fn, /\.eq\("batch_id",batch\.id\)/);
   assert.match(fn, /\.gte\("work_date",batch\.start_date\)/);
   assert.match(fn, /\.lte\("work_date",batch\.end_date\)/);
+  assert.doesNotMatch(fn, /\.update\(/);
+  assert.doesNotMatch(fn, /\.delete\(/);
 });
