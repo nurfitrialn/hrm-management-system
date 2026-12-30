@@ -552,119 +552,85 @@ async function cancelBatch(){
   }catch(e){setScheduleError(errorText(e));}finally{setScheduleSaving(false);}
  }
  async function applyNonShiftSchedule(){
-  const nonShiftCode=scheduleMode;
-  if(scheduleMode==="PLANT1"){
-   if(!scheduleDayKeys.length||scheduleDayKeys.length>62){setScheduleError("Rentang jadwal harus 1–62 hari.");return;}
-   if(!visibleEmployees.length){setScheduleError("Tidak ada karyawan Plant 1 pada filter yang dipilih. Periksa kolom Penempatan master karyawan.");return;}
-   const confirmed=window.confirm("Validasi dan terapkan jadwal Plant 1 08.00–17.00 Senin–Sabtu; Minggu dapat dijadwalkan selektif dengan mengubah status karyawan menjadi Kerja di kalender untuk "+visibleEmployees.length+" karyawan pada "+scheduleDayKeys[0]+" s.d. "+scheduleDayKeys[scheduleDayKeys.length-1]+"? Jadwal yang memiliki absensi tidak akan ditimpa.");
-   if(!confirmed)return;
-   setScheduleSaving(true);setScheduleError("");setScheduleNotice("");
-   try{
-    const db=createClient();
-    const {data:plantShift,error:shiftError}=await db.from("shifts").select("id,shift_code,start_time,end_time,is_overnight,is_active").eq("shift_code","PLANT1").maybeSingle();
-    if(shiftError)throw shiftError;
-    if(!plantShift?.id||plantShift.is_active!==true||String(plantShift.start_time).slice(0,5)!=="08:00"||String(plantShift.end_time).slice(0,5)!=="17:00"||plantShift.is_overnight===true){
-     throw new Error("Konfigurasi shift PLANT1 belum valid. Pastikan shift aktif dengan jam 08:00–17:00 dan bukan overnight (Migration 067).");
-    }
-    const employeeIds=visibleEmployees.map((e:any)=>e.id);
-    const [{data:existingRows,error:existingError},{data:attendanceRows,error:attendanceError},{data:approvedOvertimeRows,error:overtimeError}]=await Promise.all([
-     db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shift_id,batch_id,notes").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",employeeIds),
-     db.from("attendance_records").select("employee_id,attendance_date").gte("attendance_date",scheduleFrom).lte("attendance_date",scheduleTo).in("employee_id",employeeIds),
-     db.from("overtime_records").select("employee_id,work_date,status").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",employeeIds).in("status",["APPROVED","PAID"])
-    ]);
-    if(existingError)throw existingError;
-    if(attendanceError)throw attendanceError;
-    if(overtimeError&&overtimeError.code!=="42P01")throw overtimeError;
-    const attendanceSet=new Set((attendanceRows||[]).map((x:any)=>x.employee_id+"|"+x.attendance_date));
-    const approvedOvertimeSet=new Set((approvedOvertimeRows||[]).map((x:any)=>x.employee_id+"|"+x.work_date));
-    const existingByKey=new Map((existingRows||[]).map((x:any)=>[x.employee_id+"|"+x.work_date,x]));
-    const inserts:any[]=[];
-    const updates:any[]=[];
-    let protectedCount=0;
-    for(const e of visibleEmployees)for(const date of scheduleDayKeys){
-     const key=e.id+"|"+date;
-     const current=existingByKey.get(key) as any;
-     const dow=new Date(date+"T00:00:00").getDay();
-     const nextStatus=current?.schedule_status==="HOLIDAY"?"HOLIDAY":(dow===0&&current?.schedule_status!=="SCHEDULED")?"DAY_OFF":"SCHEDULED";
-     const nextShiftId=nextStatus==="SCHEDULED"?plantShift.id:null;
-     if(!current){
-      inserts.push({employee_id:e.id,work_date:date,schedule_status:nextStatus,shift_id:nextShiftId,notes:nextStatus==="SCHEDULED"?"Plant 1 fixed 08:00–17:00; Minggu hanya sesuai penjadwalan selektif Kepala Produksi; absensi/lembur manual HRD.":nextStatus==="DAY_OFF"?"Libur Plant 1 — Minggu tidak dijadwalkan Kepala Produksi.":"Libur khusus Plant 1."});
-      continue;
-     }
-     const protectedByAttendance=attendanceSet.has(key)||approvedOvertimeSet.has(key);
-     if(protectedByAttendance){
-      protectedCount++;
-      continue;
-     }
-     const currentShiftId=current.shift_id||null;
-     if(current.schedule_status!==nextStatus||currentShiftId!==nextShiftId){
-      updates.push({...current,schedule_status:nextStatus,shift_id:nextShiftId,notes:nextStatus==="SCHEDULED"?"Plant 1 fixed 08:00–17:00; absensi/lembur manual HRD.":nextStatus==="DAY_OFF"?"Libur mingguan Plant 1 (Minggu).":current.notes||"Libur khusus Plant 1."});
-     }
-    }
-    if(inserts.length||updates.length){
-     const {data:{user},error:authError}=await db.auth.getUser();
-     if(authError)throw authError;
-     if(!user)throw new Error("Sesi login berakhir.");
-     const {data:batch,error:batchError}=await db.from("work_schedule_batches").insert({
-      batch_code:"WS-PLANT1-"+Date.now()+"-"+Math.random().toString(36).slice(2,6).toUpperCase(),
-      department_id:scheduleDepartment==="ALL"?null:scheduleDepartment,
-      location_label:"Plant 1",
-      position_id:schedulePosition==="ALL"?null:schedulePosition,
-      start_date:scheduleFrom,end_date:scheduleTo,
-      schedule_pattern:"PLANT1 / 08:00-17:00",
-      total_employees:visibleEmployees.length,total_created:inserts.length+updates.length,total_skipped:protectedCount,
-      status:"ACTIVE",created_by:user.id
-     }).select("*").single();
-     if(batchError)throw batchError;
-     for(let i=0;i<inserts.length;i+=500){
-      const rows=inserts.slice(i,i+500).map(x=>({...x,batch_id:batch.id}));
-      const {error}=await db.from("work_schedules").insert(rows);
-      if(error)throw error;
-     }
-     for(const row of updates){
-      const {error}=await db.from("work_schedules").update({
-       schedule_status:row.schedule_status,shift_id:row.shift_id,notes:row.notes,batch_id:batch.id
-      }).eq("id",row.id);
-      if(error)throw error;
-     }
-     setScheduleNotice("Batch "+batch.batch_code+": "+inserts.length+" jadwal baru dan "+updates.length+" jadwal diperbaiki; "+protectedCount+" jadwal dengan absensi/lembur APPROVED/PAID dilindungi.");
-    }else{
-     setScheduleNotice("Jadwal Plant 1 pada periode ini sudah sesuai. Tidak ada perubahan; "+protectedCount+" jadwal terlindungi.");
-    }
-    await loadScheduleData();
-   }catch(e){setScheduleError(errorText(e));}finally{setScheduleSaving(false);}
-   return;
-  }
-  const nonShift=shifts.find(s=>s.shift_code===nonShiftCode&&s.is_active);
-  if(!nonShift){setScheduleError("Shift "+nonShiftCode+" belum tersedia. Pastikan migration 063 sudah dijalankan.");return;}
   if(!scheduleDayKeys.length||scheduleDayKeys.length>62){setScheduleError("Rentang jadwal harus 1–62 hari.");return;}
   if(!visibleEmployees.length){setScheduleError("Tidak ada karyawan pada filter yang dipilih.");return;}
-  const modeLabel=scheduleMode==="NS5"?"Non Shift 5 Hari (08.00–17.00)":"Non Shift 6 Hari (08.00–16.00)";
-  const confirmed=window.confirm("Tetapkan "+modeLabel+" untuk "+visibleEmployees.length+" karyawan pada "+scheduleDayKeys[0]+" s.d. "+scheduleDayKeys[scheduleDayKeys.length-1]+"? Pola 5 hari: Sabtu dan Minggu Libur. Pola 6 hari: hanya Minggu Libur, Sabtu tetap kerja. Jadwal S1/S2 pada hari kerja akan diganti; libur khusus tetap dipertahankan.");
-  if(!confirmed)return;
+  const plantOneMode=scheduleMode==="PLANT1";
+  const nonShift=plantOneMode?null:shifts.find(s=>s.shift_code===scheduleMode&&s.is_active);
+  if(!plantOneMode&&!nonShift){setScheduleError("Shift "+scheduleMode+" belum tersedia atau tidak aktif.");return;}
+  let plantShift:Shift|undefined;
+  if(plantOneMode){
+   plantShift=shifts.find(s=>s.shift_code==="PLANT1"&&s.is_active);
+   if(!plantShift||String(plantShift.start_time).slice(0,5)!=="08:00"||String(plantShift.end_time).slice(0,5)!=="17:00"||plantShift.is_overnight){
+    setScheduleError("Konfigurasi shift PLANT1 harus aktif pukul 08:00–17:00 dan bukan overnight.");return;
+   }
+  }
+  const modeLabel=plantOneMode?"Plant 1 08.00–17.00":scheduleMode==="NS5"?"Non Shift 5 Hari (08.00–17.00)":"Non Shift 6 Hari (08.00–16.00)";
+  if(!window.confirm("Terapkan "+modeLabel+" untuk "+visibleEmployees.length+" karyawan pada "+scheduleDayKeys[0]+" s.d. "+scheduleDayKeys[scheduleDayKeys.length-1]+"? Jadwal yang tidak berubah tidak dibuat ulang. Jadwal dengan absensi, lembur APPROVED/PAID, atau payroll terkait akan dilindungi."))return;
   setScheduleSaving(true);setScheduleError("");setScheduleNotice("");
   try{
    const db=createClient();
-   const payload:any[]=[];
-   for(const e of visibleEmployees)for(const date of scheduleDayKeys){
-    const existing=getScheduleCell(e.id,date);
-    const dayOfWeek=new Date(date+"T00:00:00").getDay();
-    const isFixedFiveDay=scheduleMode==="NS5"||e.position?.workdays_per_week===5||e.position?.employee_group==="MANAGEMENT";
-    const isWeeklyOff=isFixedFiveDay?(dayOfWeek===0||dayOfWeek===6):(dayOfWeek===0);
-    const status=(existing?.schedule_status==="HOLIDAY"?"HOLIDAY":(isWeeklyOff?"DAY_OFF":(existing?.schedule_status||defaultDayStatus(e,date))));
-    payload.push({employee_id:e.id,work_date:date,schedule_status:status,shift_id:status==="SCHEDULED"?nonShift.id:null,notes:status==="SCHEDULED"?(scheduleMode==="NS5"?"Non Shift NS5 tetap pagi 08.00–17.00; Senin–Jumat, tidak rolling.":"Non Shift NS6 tetap pagi 08.00–16.00; Senin–Sabtu, Minggu Libur, tidak rolling.") : status==="DAY_OFF"?"Libur otomatis untuk pola Non Shift "+(scheduleMode==="NS5"?"5 hari":"6 hari")+".":existing?.notes||"Jadwal libur dipertahankan."});
+   const employeeIds=visibleEmployees.map((e:any)=>e.id);
+   const [attendanceRows,overtimeRows]=await Promise.all([
+    fetchPagedRows((from,to)=>db.from("attendance_records").select("employee_id,attendance_date").gte("attendance_date",scheduleFrom).lte("attendance_date",scheduleTo).in("employee_id",employeeIds).range(from,to)),
+    fetchPagedRows((from,to)=>db.from("overtime_records").select("employee_id,work_date,status").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",employeeIds).in("status",["APPROVED","PAID"]).range(from,to))
+   ]);
+   const attendanceSet=new Set(attendanceRows.map((x:any)=>x.employee_id+"|"+x.attendance_date));
+   const overtimeSet=new Set(overtimeRows.map((x:any)=>x.employee_id+"|"+x.work_date));
+   const changes:any[]=[];
+   let unchanged=0,protectedCount=0;
+   for(const employee of visibleEmployees){
+    for(const date of scheduleDayKeys){
+     const current=getScheduleCell(employee.id,date);
+     const dow=new Date(date+"T00:00:00").getDay();
+     let nextStatus:"SCHEDULED"|"DAY_OFF"|"HOLIDAY";
+     if(plantOneMode){
+      nextStatus=current?.schedule_status==="HOLIDAY"?"HOLIDAY":(dow===0&&current?.schedule_status!=="SCHEDULED"?"DAY_OFF":"SCHEDULED");
+     }else{
+      const fixedFiveDay=scheduleMode==="NS5"||employee.position?.workdays_per_week===5||employee.position?.employee_group==="MANAGEMENT";
+      const weeklyOff=fixedFiveDay?(dow===0||dow===6):dow===0;
+      nextStatus=current?.schedule_status==="HOLIDAY"?"HOLIDAY":weeklyOff?"DAY_OFF":(current?.schedule_status||defaultDayStatus(employee,date));
+     }
+     const nextShiftId=nextStatus==="SCHEDULED"?(plantOneMode?plantShift!.id:nonShift!.id):null;
+     const nextNotes=current?.notes||(nextStatus==="SCHEDULED"?(plantOneMode?"Plant 1 fixed 08:00–17:00.":scheduleMode+" / Jadwal tetap pagi."):"Jadwal dibentuk dari pola kerja."));
+     if(current&&current.schedule_status===nextStatus&&(current.shift_id||null)===nextShiftId){
+      unchanged++;continue;
+     }
+     const key=employee.id+"|"+date;
+     if(current&&(attendanceSet.has(key)||overtimeSet.has(key))){
+      protectedCount++;continue;
+     }
+     changes.push({
+      id:current?.id||null,employee_id:employee.id,work_date:date,
+      schedule_status:nextStatus,shift_id:nextShiftId,notes:nextNotes
+     });
+    }
    }
-   const {data:existing,error:existingError}=await db.from("work_schedules").select("employee_id,work_date").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).in("employee_id",visibleEmployees.map((e:any)=>e.id));if(existingError)throw existingError;
-   const existingSet=new Set((existing||[]).map((x:any)=>x.employee_id+"|"+x.work_date));const fresh=payload.filter(x=>!existingSet.has(x.employee_id+"|"+x.work_date));
-   if(fresh.length){
-    const {data:{user}}=await db.auth.getUser();if(!user)throw new Error("Sesi login berakhir.");
-    const {data:batch,error:batchError}=await db.from("work_schedule_batches").insert({batch_code:"WS-"+Date.now()+"-"+Math.random().toString(36).slice(2,6).toUpperCase(),department_id:scheduleDepartment==="ALL"?null:scheduleDepartment,location_label:schedulePlacement==="ALL"?"Semua Lokasi":schedulePlacement,position_id:schedulePosition==="ALL"?null:schedulePosition,start_date:scheduleFrom,end_date:scheduleTo,schedule_pattern:scheduleMode+" / "+nonShift.shift_code,total_employees:visibleEmployees.length,total_created:fresh.length,total_skipped:payload.length-fresh.length,status:"ACTIVE",created_by:user.id}).select("*").single();
-    if(batchError)throw batchError;
-    for(let i=0;i<fresh.length;i+=500){const rows=fresh.slice(i,i+500).map(x=>({...x,batch_id:batch.id}));const {error}=await db.from("work_schedules").insert(rows);if(error)throw error;}
-    setScheduleNotice("Batch "+batch.batch_code+": "+fresh.length+" jadwal "+modeLabel+" dibuat, "+(payload.length-fresh.length)+" dilewati. Hari libur dan libur khusus dipertahankan.");
-   }else setScheduleNotice("0 jadwal baru dibuat; seluruh tanggal pada periode sudah memiliki jadwal.");
-   await loadScheduleData();
-  }catch(e){setScheduleError(errorText(e));}finally{setScheduleSaving(false);}
+   if(!changes.length){
+    setScheduleNotice("Tidak ada perubahan yang perlu disimpan. "+unchanged+" jadwal sudah sesuai; "+protectedCount+" jadwal dilindungi. Tidak ada batch baru dibuat.");
+    return;
+   }
+   const locationLabel=plantOneMode?"Plant 1":schedulePlacement==="ALL"?"Semua Lokasi":schedulePlacement;
+   const batchPayload={
+    batch_code:(plantOneMode?"WS-PLANT1-":"WS-"+scheduleMode+"-")+Date.now()+"-"+Math.random().toString(36).slice(2,6).toUpperCase(),
+    department_id:scheduleDepartment==="ALL"?null:scheduleDepartment,
+    location_label:locationLabel,
+    position_id:schedulePosition==="ALL"?null:schedulePosition,
+    start_date:scheduleFrom,end_date:scheduleTo,
+    schedule_pattern:plantOneMode?"PLANT1 / 08:00-17:00":scheduleMode+" / "+nonShift!.shift_code,
+    total_employees:visibleEmployees.length,
+    total_slots:visibleEmployees.length*scheduleDayKeys.length,
+    total_skipped:0,total_unchanged:unchanged,total_protected:protectedCount
+   };
+   const {data:result,error}=await db.rpc("apply_work_schedule_batch_changes",{
+    p_batch:batchPayload,p_changes:changes,p_allow_updates:true,
+    p_reason:"Penerapan pola "+(plantOneMode?"PLANT1":scheduleMode)+" melalui Planner"
+   });
+   if(error)throw error;
+   if(!result?.success||!result?.batch_id)throw new Error("Database tidak mengonfirmasi penyimpanan batch secara utuh.");
+   setScheduleNotice("Batch "+result.batch_code+" tersimpan secara atomik: "+Number(result.total_created||0)+" jadwal baru, "+Number(result.total_updated||0)+" diperbarui, "+Number(result.total_unchanged||0)+" tidak berubah, "+Number(result.total_protected||0)+" terlindungi. Batch asal jadwal yang diperbarui tetap dipertahankan.");
+   await Promise.all([loadScheduleData(),loadScheduleBatches()]);
+  }catch(e){setScheduleError(errorText(e));}
+  finally{setScheduleSaving(false);}
  }
  async function saveScheduleChanges(){
   setScheduleSaving(true);setScheduleError("");setScheduleNotice("");
