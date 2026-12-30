@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Search, History, Eye, Pencil, Ban, X, Filter } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { DayOffManagement } from "@/components/day-off-management";
@@ -43,6 +43,7 @@ export function ShiftSchedule(){
  const [scheduleMode,setScheduleMode]=useState<"NS6"|"NS5"|"PLANT1">("NS6");
  const [scheduleShift,setScheduleShift]=useState("");
  const [scheduleLoading,setScheduleLoading]=useState(false);
+ const scheduleLoadSequence=useRef(0);
  const [scheduleSaving,setScheduleSaving]=useState(false);
  const [scheduleError,setScheduleError]=useState("");
  const [scheduleNotice,setScheduleNotice]=useState("");
@@ -388,6 +389,7 @@ async function cancelBatch(){
  const filteredScheduleBatches=scheduleBatches.filter(batch=>(batchDepartment==="ALL"||batch.department_id===batchDepartment)&&(batchLocation==="ALL"||batch.location_label===batchLocation)&&(batchStatus==="ALL"||batch.status===batchStatus)&&(!batchSearch.trim()||(batch.batch_code+" "+(batch.departments?.name||"")+" "+(batch.positions?.name||"")+" "+(batch.created_by||"")).toLowerCase().includes(batchSearch.trim().toLowerCase())));
  const filteredBatchDetails=batchDetailRows.filter(row=>!batchDetailSearch.trim()||((row.employees?.npk||"")+" "+(row.employees?.full_name||"")).toLowerCase().includes(batchDetailSearch.trim().toLowerCase()));
  async function loadScheduleData(){
+  const requestId=++scheduleLoadSequence.current;
   // Clear the previous period immediately so the planner can never display stale
   // schedule rows while a new date range is being loaded.
   setScheduleLoading(true);setScheduleError("");setScheduleRows([]);
@@ -400,6 +402,7 @@ async function cancelBatch(){
     db.from("work_schedules").select("id,employee_id,shift_id,work_date,schedule_status,batch_id,notes").gte("work_date",scheduleFrom).lte("work_date",scheduleTo).order("work_date",{ascending:true}).order("employee_id",{ascending:true}).range(0,9999),
     db.from("shifts").select("id,shift_code,shift_name,start_time,end_time,break_minutes,is_overnight,is_active").eq("is_active",true).order("shift_code")
    ]);
+   if(requestId!==scheduleLoadSequence.current)return;
    if(er.error)throw er.error;if(dr.error)throw dr.error;if(sr.error)throw sr.error;if(sh.error)throw sh.error;
    const activeShifts=(sh.data||[]) as Shift[];
    setShifts(old=>activeShifts.length?activeShifts:old);
@@ -407,7 +410,7 @@ async function cancelBatch(){
    setScheduleEmployees((er.data||[]).map((e:any)=>({...e,position:Array.isArray(e.positions)?e.positions[0]:e.positions})));
    setScheduleRows((sr.data||[]).map((row:any)=>({...row,shift:activeShifts.find(s=>s.id===row.shift_id)||null})));
    setScheduleShift(old=>old||activeShifts.find(s=>s.shift_code==="S1")?.id||activeShifts[0]?.id||"");
-  }catch(e){setScheduleError(errorText(e));}finally{setScheduleLoading(false);}
+  }catch(e){if(requestId===scheduleLoadSequence.current)setScheduleError(errorText(e));}finally{if(requestId===scheduleLoadSequence.current)setScheduleLoading(false);}
  }
  // Reload the persisted schedule whenever the selected date range changes.
  // A one-time mount effect leaves old rows in memory when users move the period.
