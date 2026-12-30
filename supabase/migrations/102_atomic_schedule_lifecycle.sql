@@ -558,3 +558,46 @@ end;
 $$;
 revoke all on function public.review_fingerprint_off_day(uuid,date,text,date,date,text,integer) from public;
 grant execute on function public.review_fingerprint_off_day(uuid,date,text,date,date,text,integer) to authenticated;
+
+-- Multi-row fingerprint OFF decisions are all-or-nothing.
+create or replace function public.review_fingerprint_off_days(
+  p_reviews jsonb,
+  p_decision text,
+  p_source_from date,
+  p_source_to date,
+  p_review_note text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_item jsonb;
+  v_count integer := 0;
+begin
+  if auth.uid() is null or not public.is_hr_admin() then
+    raise exception 'Hanya HRD dan SUPER_ADMIN yang dapat memutuskan kandidat OFF.';
+  end if;
+  if jsonb_typeof(p_reviews) is distinct from 'array' or jsonb_array_length(p_reviews)=0 then
+    raise exception 'Daftar pemeriksaan OFF kosong atau tidak valid.';
+  end if;
+  if jsonb_array_length(p_reviews)>2000 then
+    raise exception 'Maksimal 2.000 keputusan OFF dalam satu transaksi.';
+  end if;
+  if p_decision not in ('APPROVED','REJECTED') then raise exception 'Keputusan tidak valid.'; end if;
+  if length(btrim(coalesce(p_review_note,'')))=0 then raise exception 'Catatan pemeriksaan HRD wajib diisi.'; end if;
+  for v_item in select value from jsonb_array_elements(p_reviews) loop
+    perform public.review_fingerprint_off_day(
+      nullif(v_item->>'employee_id','')::uuid,
+      nullif(v_item->>'work_date','')::date,
+      p_decision,p_source_from,p_source_to,p_review_note,
+      coalesce((v_item->>'detected_log_count')::integer,0)
+    );
+    v_count:=v_count+1;
+  end loop;
+  return jsonb_build_object('success',true,'processed',v_count,'decision',p_decision);
+end;
+$$;
+revoke all on function public.review_fingerprint_off_days(jsonb,text,date,date,text) from public;
+grant execute on function public.review_fingerprint_off_days(jsonb,text,date,date,text) to authenticated;
