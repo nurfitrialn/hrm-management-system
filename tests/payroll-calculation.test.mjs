@@ -389,3 +389,17 @@ test("BPJS Ketenagakerjaan missing rates remains pending rather than inventing a
   assert.equal(result.status,"PENDING");
   assert.equal(result.amount,null);
 });
+
+test("daily-paid enrolled employee BPJS JHT and JP are calculated after daily rate is multiplied by payable workdays",()=>{
+  const dailyRate=150000;
+  const payableDays=20;
+  const periodWage=dailyRate*payableDays;
+  const result=calculateBpjsEmploymentEmployeeDeduction(periodWage,{
+    jht:{enabled:true,employee_rate:2},
+    jp:{enabled:true,employee_rate:1,monthly_wage_cap:10547400}
+  });
+  assert.equal(periodWage,3000000);
+  assert.equal(result.jht_amount,60000);
+  assert.equal(result.jp_amount,30000);
+  assert.equal(result.amount,90000);
+});
