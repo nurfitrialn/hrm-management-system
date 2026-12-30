@@ -1973,6 +1973,7 @@ export function PayrollManagement() {
     const component=components.find(c=>c.id===item.salary_component_id)||null;
     const type=component?.code==="BPJS_KESEHATAN"?"HEALTH":component?.code==="BPJS_KETENAGAKERJAAN"?"EMPLOYMENT":"OTHER";
     const calculation=bpjsCalculationPeriodId===currentPeriod?.id?bpjsCalculationRows.find(row=>row.employeeId===item.employee_id)||null:null;
+    const comp=activeComp.get(item.employee_id)||null;
     const policyApproved=effectiveBpjsVersion?.status==="APPROVED";
     const sameComponentRows=bpjsPeriodAssignments.filter(other=>other.employee_id===item.employee_id&&other.salary_component_id===item.salary_component_id);
     const duplicate=sameComponentRows.length>1;
@@ -1984,18 +1985,22 @@ export function PayrollManagement() {
     else if(!policyApproved){amountNote="Menunggu versi kebijakan BPJS APPROVED yang efektif pada periode ini.";}
     else if(component?.calculation_method==="FIXED"){amount=Number(item.amount||0);amountNote="Nominal tetap dari penetapan karyawan.";}
     else if(component?.calculation_method==="PERCENTAGE"){
-      const displayResult=resolveBpjsPayrollDisplayResult(calculation,type);
-      if(displayResult.status!=="KNOWN"){
-        amountNote=displayResult.reason;
+      if(type!=="HEALTH"&&type!=="EMPLOYMENT"){
+        amountNote="Kode komponen BPJS tidak dikenali; periksa master komponen gaji.";
       }else{
-        amount=displayResult.amount;
-        const basisLabel=setting?.wage_base==="BASIC_PLUS_FIXED"?"gaji pokok + tunjangan tetap":"gaji pokok";
-        basis=calculation?.payType==="DAILY"
-          ?(calculation.dailyRate.toLocaleString("id-ID")+" × "+calculation.payableDays+" hari dibayar")
-          :basisLabel+(calculation?.payType==="MONTHLY"&&calculation.basePay===null?" (dasar upah kosong)":"");
-        amountNote=type==="EMPLOYMENT"
-          ?"Hasil kalkulasi payroll bersama: dasar upah periode × "+Number(item.amount||0)+"% (JHT + JP gabungan)."
-          :"Hasil kalkulasi payroll bersama: dasar upah sesuai kebijakan, termasuk plafon jika dikonfigurasi.";
+        const displayResult=resolveBpjsPayrollDisplayResult(calculation,type);
+        if(displayResult.status!=="KNOWN"){
+          amountNote=displayResult.reason;
+        }else{
+          amount=displayResult.amount;
+          const basisLabel=setting?.wage_base==="BASIC_PLUS_FIXED"?"gaji pokok + tunjangan tetap":"gaji pokok";
+          basis=calculation?.payType==="DAILY"
+            ?(Number(calculation.dailyRate||0).toLocaleString("id-ID")+" × "+calculation.payableDays+" hari dibayar")
+            :basisLabel+(calculation?.payType==="MONTHLY"&&calculation.basePay===null?" (dasar upah kosong)":"");
+          amountNote=type==="EMPLOYMENT"
+            ?"Hasil kalkulasi payroll bersama: dasar upah periode × "+Number(item.amount||0)+"% (JHT + JP gabungan)."
+            :"Hasil kalkulasi payroll bersama: dasar upah sesuai kebijakan, termasuk plafon jika dikonfigurasi.";
+        }
       }
     }else amountNote="Metode komponen belum dikenali.";
     const status=duplicate?"DUPLICATE":!policyApproved?"PENDING":amount===null?"PENDING":"ACTIVE";
