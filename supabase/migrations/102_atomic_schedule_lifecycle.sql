@@ -631,3 +631,146 @@ end;
 $$;
 revoke all on function public.review_fingerprint_off_days(jsonb,text,date,date,text) from public;
 grant execute on function public.review_fingerprint_off_days(jsonb,text,date,date,text) to authenticated;
+
+-- Batch revisions may target rows owned by the batch or previously UPDATED
+-- through that batch. Pure REFERENCED rows remain read-only.
+create or replace function public.revise_work_schedule_batch(
+  p_batch_id uuid,
+  p_changes jsonb,
+  p_reason text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_batch public.work_schedule_batches%rowtype;
+  v_actor uuid := auth.uid();
+  v_change jsonb;
+  v_schedule public.work_schedules%rowtype;
+  v_status text;
+  v_shift_id uuid;
+  v_updated integer := 0;
+  v_locked_payroll integer := 0;
+  v_approved_overtime integer := 0;
+  v_seen uuid[] := array[]::uuid[];
+  v_schedule_id uuid;
+begin
+  if v_actor is null or not public.is_hr_admin() then
+    raise exception 'Akses hanya untuk HRD atau Super Admin.';
+  end if;
+  if length(btrim(coalesce(p_reason,'')))<5 then
+    raise exception 'Alasan revisi wajib diisi minimal 5 karakter.';
+  end if;
+  if jsonb_typeof(p_changes) is distinct from 'array' then
+    raise exception 'Daftar revisi tidak valid.';
+  end if;
+  if jsonb_array_length(p_changes)=0 then
+    raise exception 'Pilih minimal satu jadwal untuk direvisi.';
+  end if;
+
+  select * into v_batch from public.work_schedule_batches where id=p_batch_id for update;
+  if not found then raise exception 'Batch jadwal tidak ditemukan.'; end if;
+  if v_batch.status='CANCELLED' then raise exception 'Batch yang sudah dibatalkan tidak dapat direvisi.'; end if;
+
+  for v_change in select value from jsonb_array_elements(p_changes) loop
+    v_schedule_id:=nullif(v_change->>'id','')::uuid;
+    if v_schedule_id is null or v_schedule_id=any(v_seen) then
+      raise exception 'ID jadwal kosong atau duplikat pada payload revisi.';
+    end if;
+    v_seen:=array_append(v_seen,v_schedule_id);
+
+    select * into v_schedule from public.work_schedules ws
+    where ws.id=v_schedule_id
+      and (
+        ws.batch_id=p_batch_id
+        or exists(
+          select 1 from public.work_schedule_batch_items bi
+          where bi.batch_id=p_batch_id and bi.work_schedule_id=ws.id
+            and bi.action in ('CREATED','UPDATED','RECOVERED')
+        )
+      )
+    for update;
+    if not found then
+      raise exception 'Jadwal % bukan milik atau hasil perubahan batch ini. Referensi murni tidak dapat direvisi.',v_schedule_id;
+    end if;
+
+    v_status:=v_change->>'schedule_status';
+    if v_status is null or v_status not in ('SCHEDULED','DAY_OFF','HOLIDAY') then
+      raise exception 'Status jadwal tidak valid.';
+    end if;
+    v_shift_id:=nullif(v_change->>'shift_id','')::uuid;
+    if v_status='SCHEDULED' and v_shift_id is null then
+      raise exception 'Jadwal KERJA harus memiliki shift.';
+    end if;
+    if v_status<>'SCHEDULED' then v_shift_id:=null; end if;
+    if v_shift_id is not null and not exists(select 1 from public.shifts where id=v_shift_id and is_active=true) then
+      raise exception 'Shift tidak aktif atau tidak ditemukan.';
+    end if;
+    if exists(select 1 from public.attendance_records ar
+      where ar.work_schedule_id=v_schedule_id and ar.verification_status in ('VERIFIED','LOCKED')) then
+      raise exception 'Jadwal % memiliki absensi VERIFIED/LOCKED dan tidak dapat direvisi.',v_schedule_id;
+    end if;
+  end loop;
+
+  select count(distinct pd.id) into v_locked_payroll
+  from public.payroll_details pd
+  join public.payroll_runs pr on pr.id=pd.payroll_run_id
+  join public.payroll_periods pp on pp.id=pr.payroll_period_id
+  where pr.status<>'REJECTED'
+    and exists(
+      select 1 from public.work_schedules ws
+      where ws.id=any(v_seen) and ws.employee_id=pd.employee_id
+        and ws.work_date between pp.start_date and pp.end_date
+    );
+  if v_locked_payroll>0 then
+    raise exception 'Revisi ditolak: terdapat % rincian payroll yang harus dikoreksi melalui adjustment payroll.',v_locked_payroll;
+  end if;
+
+  select count(distinct ot.id) into v_approved_overtime
+  from public.overtime_records ot
+  where ot.status in ('APPROVED','PAID')
+    and exists(
+      select 1 from public.work_schedules ws
+      where ws.id=any(v_seen)
+        and (ot.source_work_schedule_id=ws.id or (ot.employee_id=ws.employee_id and ot.work_date=ws.work_date))
+    );
+  if v_approved_overtime>0 then
+    raise exception 'Revisi ditolak: terdapat % transaksi lembur APPROVED/PAID.',v_approved_overtime;
+  end if;
+
+  perform set_config('app.work_schedule_change_reason',btrim(p_reason),true);
+  perform set_config('app.work_schedule_change_batch_id',p_batch_id::text,true);
+  for v_change in select value from jsonb_array_elements(p_changes) loop
+    v_schedule_id:=(v_change->>'id')::uuid;
+    v_status:=v_change->>'schedule_status';
+    v_shift_id:=case when v_status='SCHEDULED' then nullif(v_change->>'shift_id','')::uuid else null end;
+    update public.work_schedules
+      set schedule_status=v_status,shift_id=v_shift_id,
+          notes=concat_ws(E'\n',nullif(notes,''),'Revisi batch ',v_batch.batch_code,': ',btrim(p_reason))
+    where id=v_schedule_id;
+    v_updated:=v_updated+1;
+  end loop;
+
+  update public.work_schedule_batches
+    set status='REVISED',total_updated=coalesce(total_updated,0)+v_updated,updated_at=now()
+  where id=p_batch_id;
+
+  insert into public.audit_logs(actor_id,action,entity_table,entity_id,before_data,after_data)
+  values(
+    v_actor,'WORK_SCHEDULE_BATCH_REVISED','work_schedule_batches',p_batch_id,
+    to_jsonb(v_batch),
+    to_jsonb(v_batch)||jsonb_build_object(
+      'status','REVISED','updated_at',now(),'changed_rows',v_updated,'reason',btrim(p_reason)
+    )
+  );
+
+  return jsonb_build_object(
+    'success',true,'updated_rows',v_updated,
+    'history_preserved',true,'origin_batch_preserved',true,'reason',btrim(p_reason)
+  );
+end;
+$$;
+revoke all on function public.revise_work_schedule_batch(uuid,jsonb,text) from public;
+grant execute on function public.revise_work_schedule_batch(uuid,jsonb,text) to authenticated;
