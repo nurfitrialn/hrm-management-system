@@ -77,6 +77,12 @@ test("Saturday overtime record starts after the normal five-hour shift, not at s
   assert.match(submit, /Kandidat lembur Sabtu berdasarkan kebijakan 5 jam normal/);
 });
 
+
+test("authorized early Saturday work is used only when HRD approval is present", () => {
+  assert.match(source, /row\.early_overtime_authorized&&row\.early_overtime_approved_start/);
+  assert.match(source, /Jam sebelum shift tidak dihitung otomatis/);
+});
+
 test("weekday overtime remains tied to the configured shift end", () => {
   const helper = source.slice(source.indexOf("function scheduledEndForCandidate"),source.indexOf("function saturdayBreakDeduction"));
   assert.match(helper, /return \{time:String\(row\.shift\?\.end_time/);
