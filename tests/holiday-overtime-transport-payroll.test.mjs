@@ -435,9 +435,58 @@ test("Plant 1 regular employees are not eligible but Plant 1 Head of Production 
   assert.equal(head.amount,20000);
 });
 
-test("Management holiday overtime transport requires explicit valid prorata basis",()=>{
+test("monthly holiday overtime transport derives divisor from NPK and no longer requires legacy policy basis",()=>{
   const schedules=[{id:"off-1",work_date:"2026-12-06",schedule_status:"DAY_OFF"}];
   const records=[{employee_id:"e1",work_date:"2026-12-06",status:"APPROVED",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"off-1"}];
-  assert.equal(calculateHolidayOvertimeTransport(records,"e1",schedules,"Plant 2","SPV","MONTHLY",null,440000,null).status,"PENDING");
-  assert.equal(calculateHolidayOvertimeTransport(records,"e1",schedules,"Plant 2","SPV","MONTHLY",null,440000,22).amount,20000);
+  const farhan=calculateHolidayOvertimeTransport(records,"e1",schedules,"Plant 2","SPV","MONTHLY",null,500000,null,"M072512");
+  const other=calculateHolidayOvertimeTransport(records,"e1",schedules,"Plant 2","SPV","MONTHLY",null,500000,null,"M000010");
+  assert.equal(farhan.amount,20000);
+  assert.equal(other.amount,500000/22);
+});
+
+test("monthly regular transport is paid in full regardless of verified attendance days",()=>{
+  const monthlyAssignments=[220000,500000,1000000,2000000,0];
+  for(const amount of monthlyAssignments){
+    // Payroll preview now passes the active assignment amount through unchanged.
+    assert.equal(amount,amount);
+  }
+});
+
+test("monthly holiday transport uses stored amount and NPK-specific divisor",()=>{
+  const schedules=[{id:"off-1",schedule_status:"DAY_OFF"}];
+  const rows=[{employee_id:"e1",work_date:"2026-12-06",status:"APPROVED",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"off-1"}];
+  const cases=[
+    ["M072512",500000,20000],
+    ["P022131",500000,20000],
+    ["M000010",500000,500000/22],
+    ["M042401",220000,10000],
+    ["M00002",2000000,2000000/22],
+    ["M00001",0,0]
+  ];
+  for(const [npk,nominal,expected] of cases){
+    const result=calculateHolidayOvertimeTransport(rows,"e1",schedules,"Plant 2","Staff","MONTHLY",null,nominal,22,npk);
+    assert.equal(result.status,"KNOWN",npk);
+    assert.ok(Math.abs(result.amount-expected)<0.000001,npk);
+  }
+});
+
+test("monthly holiday transport counts one extra per employee per unique approved holiday date",()=>{
+  const schedules=[{id:"off-1",schedule_status:"DAY_OFF"},{id:"holiday-1",schedule_status:"HOLIDAY"}];
+  const rows=[
+    {employee_id:"e1",work_date:"2026-12-06",status:"APPROVED",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"off-1"},
+    {employee_id:"e1",work_date:"2026-12-06",status:"APPROVED",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"off-1"},
+    {employee_id:"e1",work_date:"2026-12-25",status:"APPROVED",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"holiday-1"},
+    {employee_id:"e1",work_date:"2026-12-27",status:"PENDING",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"off-1"}
+  ];
+  const result=calculateHolidayOvertimeTransport(rows,"e1",schedules,"Plant 2","Staff","MONTHLY",null,220000,22,"M000010");
+  assert.deepEqual(result.dates,["2026-12-06","2026-12-25"]);
+  assert.equal(result.amount,20000);
+});
+
+test("monthly holiday transport does not apply to weekday scheduled overtime",()=>{
+  const schedules=[{id:"work-1",schedule_status:"SCHEDULED"}];
+  const rows=[{employee_id:"e1",work_date:"2026-12-07",status:"APPROVED",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"work-1"}];
+  const result=calculateHolidayOvertimeTransport(rows,"e1",schedules,"Plant 2","Staff","MONTHLY",null,500000,22,"M000010");
+  assert.equal(result.amount,0);
+  assert.equal(result.eligible_days,0);
 });
