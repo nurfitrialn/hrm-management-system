@@ -32,3 +32,10 @@ test("calendar report displays saved DAY_OFF as OFF before stale attendance rows
   assert.ok(dayOffRule < attendanceRule, "DAY_OFF must take priority over older attendance records");
   assert.match(source, /if\(sch\?\.schedule_status==="HOLIDAY"\)return "LIBUR";/);
 });
+
+
+test("calendar schedule map deterministically prefers DAY_OFF and HOLIDAY over duplicate SCHEDULED rows", () => {
+  assert.match(source, /const schedulePriority:Record<string,number>=\\{SCHEDULED:1,DAY_OFF:2,HOLIDAY:3\\}/);
+  assert.match(source, /if\\(!current\\|\\|nextPriority>=currentPriority\\)scheduleMap\\.set\\(scheduleKey,schedule\\)/);
+  assert.match(source, /Duplicate employee\\/date rows can exist/);
+});
