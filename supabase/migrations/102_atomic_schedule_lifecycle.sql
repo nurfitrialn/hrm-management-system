@@ -1,0 +1,381 @@
+-- Migration 102: one atomic write path for every schedule-generation workflow.
+-- work_schedules remains the operational source of truth. batch_id is immutable
+-- origin ownership; later changes are recorded as append-only batch events.
+
+alter table public.work_schedule_batches
+  add column if not exists total_updated integer not null default 0 check (total_updated >= 0),
+  add column if not exists total_referenced integer not null default 0 check (total_referenced >= 0),
+  add column if not exists total_slots integer not null default 0 check (total_slots >= 0),
+  add column if not exists total_unchanged integer not null default 0 check (total_unchanged >= 0),
+  add column if not exists total_protected integer not null default 0 check (total_protected >= 0);
+
+-- A schedule may be revised more than once in the same batch. Preserve every
+-- event rather than overwriting history; only duplicate REFERENCED membership
+-- is forbidden for a given target batch and schedule.
+alter table public.work_schedule_batch_items
+  drop constraint if exists work_schedule_batch_items_batch_schedule_unique;
+
+create unique index if not exists work_schedule_batch_items_reference_unique
+  on public.work_schedule_batch_items(batch_id, work_schedule_id)
+  where action = 'REFERENCED';
+
+-- Automatically record batch-originated inserts and audited updates. This also
+-- captures revisions performed by the existing revise_work_schedule_batch RPC.
+create or replace function public.capture_work_schedule_batch_event()
+returns trigger
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_batch_id uuid;
+  v_reason text;
+  v_before jsonb;
+  v_after jsonb;
+begin
+  if tg_op = 'INSERT' then
+    v_batch_id := new.batch_id;
+    if v_batch_id is null then return new; end if;
+    v_before := null;
+    v_after := jsonb_build_object(
+      'employee_id',new.employee_id,'work_date',new.work_date,
+      'schedule_status',new.schedule_status,'shift_id',new.shift_id,
+      'notes',new.notes,'origin_batch_id',new.batch_id
+    );
+    insert into public.work_schedule_batch_items(
+      batch_id,work_schedule_id,action,before_values,after_values,created_by
+    ) values(v_batch_id,new.id,'CREATED',v_before,v_after,auth.uid());
+    return new;
+  end if;
+
+  v_reason := nullif(current_setting('app.work_schedule_change_reason',true),'');
+  if v_reason is null then return new; end if;
+  v_batch_id := nullif(current_setting('app.work_schedule_change_batch_id',true),'')::uuid;
+  v_batch_id := coalesce(v_batch_id,new.batch_id);
+  if v_batch_id is null then return new; end if;
+  if to_jsonb(old) = to_jsonb(new) then return new; end if;
+
+  v_before := jsonb_build_object(
+    'employee_id',old.employee_id,'work_date',old.work_date,
+    'schedule_status',old.schedule_status,'shift_id',old.shift_id,
+    'notes',old.notes,'origin_batch_id',old.batch_id
+  );
+  v_after := jsonb_build_object(
+    'employee_id',new.employee_id,'work_date',new.work_date,
+    'schedule_status',new.schedule_status,'shift_id',new.shift_id,
+    'notes',new.notes,'origin_batch_id',new.batch_id,
+    'change_reason',v_reason
+  );
+  insert into public.work_schedule_batch_items(
+    batch_id,work_schedule_id,action,before_values,after_values,created_by
+  ) values(v_batch_id,new.id,'UPDATED',v_before,v_after,auth.uid());
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_capture_work_schedule_batch_event on public.work_schedules;
+create trigger trg_capture_work_schedule_batch_event
+after insert or update on public.work_schedules
+for each row execute function public.capture_work_schedule_batch_event();
+
+revoke all on function public.capture_work_schedule_batch_event() from public;
+
+create or replace function public.get_work_schedule_batch_history(p_batch_id uuid)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_batch public.work_schedule_batches%rowtype;
+  v_items jsonb;
+begin
+  if auth.uid() is null or not public.is_hr_admin() then
+    raise exception 'Akses hanya untuk HRD atau Super Admin.';
+  end if;
+  select * into v_batch from public.work_schedule_batches where id=p_batch_id;
+  if not found then raise exception 'Batch jadwal tidak ditemukan.'; end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'membership_id',bi.id,'batch_id',bi.batch_id,
+    'work_schedule_id',ws.id,'employee_id',ws.employee_id,
+    'work_date',ws.work_date,'schedule_status',ws.schedule_status,
+    'shift_id',ws.shift_id,'notes',ws.notes,
+    'origin_batch_id',ws.batch_id,'action',bi.action,
+    'before_values',bi.before_values,'after_values',bi.after_values,
+    'created_by',bi.created_by,'created_at',bi.created_at
+  ) order by bi.created_at,bi.id),'[]'::jsonb)
+  into v_items
+  from public.work_schedule_batch_items bi
+  join public.work_schedules ws on ws.id=bi.work_schedule_id
+  where bi.batch_id=p_batch_id
+    and ws.work_date between v_batch.start_date and v_batch.end_date;
+
+  return jsonb_build_object(
+    'batch_id',p_batch_id,'batch_code',v_batch.batch_code,
+    'total_members',(select count(distinct x->>'work_schedule_id') from jsonb_array_elements(v_items) x),
+    'total_events',jsonb_array_length(v_items),'items',v_items
+  );
+end;
+$$;
+
+revoke all on function public.get_work_schedule_batch_history(uuid) from public;
+grant execute on function public.get_work_schedule_batch_history(uuid) to authenticated;
+
+-- One transaction for create/update schedule batch operations.
+-- New schedules receive batch_id; updates retain their original batch_id.
+create or replace function public.apply_work_schedule_batch_changes(
+  p_batch jsonb,
+  p_changes jsonb,
+  p_allow_updates boolean default false,
+  p_reason text default null
+)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_actor uuid := auth.uid();
+  v_batch public.work_schedule_batches%rowtype;
+  v_item jsonb;
+  v_schedule public.work_schedules%rowtype;
+  v_schedule_id uuid;
+  v_employee_id uuid;
+  v_work_date date;
+  v_status text;
+  v_shift_id uuid;
+  v_notes text;
+  v_key text;
+  v_seen text[] := array[]::text[];
+  v_created integer := 0;
+  v_updated integer := 0;
+  v_unchanged integer := 0;
+  v_total_slots integer;
+  v_total_skipped integer;
+  v_total_protected integer;
+begin
+  if v_actor is null or not public.is_hr_admin() then
+    raise exception 'Akses hanya untuk HRD atau Super Admin.';
+  end if;
+  if jsonb_typeof(p_batch) is distinct from 'object'
+     or jsonb_typeof(p_changes) is distinct from 'array'
+     or jsonb_array_length(p_changes)=0 then
+    raise exception 'Payload batch tidak valid atau tidak memiliki perubahan.';
+  end if;
+  if jsonb_array_length(p_changes)>20000 then
+    raise exception 'Maksimal 20.000 perubahan per batch. Pecah proses berdasarkan periode atau departemen.';
+  end if;
+  if nullif(btrim(p_batch->>'batch_code'),'') is null then
+    raise exception 'Kode batch wajib diisi.';
+  end if;
+  if nullif(p_batch->>'start_date','') is null or nullif(p_batch->>'end_date','') is null
+     or (p_batch->>'end_date')::date < (p_batch->>'start_date')::date then
+    raise exception 'Periode batch tidak valid.';
+  end if;
+  if coalesce(p_allow_updates,false) and length(btrim(coalesce(p_reason,'')))<5 then
+    raise exception 'Alasan perubahan jadwal wajib diisi minimal 5 karakter.';
+  end if;
+
+  v_total_slots := greatest(0,coalesce((p_batch->>'total_slots')::integer,jsonb_array_length(p_changes)));
+  v_total_skipped := greatest(0,coalesce((p_batch->>'total_skipped')::integer,0));
+  v_total_protected := greatest(0,coalesce((p_batch->>'total_protected')::integer,0));
+
+  -- Validate all rows and acquire row locks before creating the batch.
+  for v_item in select value from jsonb_array_elements(p_changes) loop
+    v_employee_id := nullif(v_item->>'employee_id','')::uuid;
+    v_work_date := nullif(v_item->>'work_date','')::date;
+    v_status := v_item->>'schedule_status';
+    v_shift_id := nullif(v_item->>'shift_id','')::uuid;
+    v_notes := v_item->>'notes';
+
+    if v_employee_id is null or v_work_date is null then
+      raise exception 'Karyawan dan tanggal kerja wajib diisi.';
+    end if;
+    if v_work_date < (p_batch->>'start_date')::date or v_work_date > (p_batch->>'end_date')::date then
+      raise exception 'Tanggal % berada di luar periode batch.',v_work_date;
+    end if;
+    if v_status not in ('SCHEDULED','DAY_OFF','HOLIDAY') then
+      raise exception 'Status jadwal tidak valid untuk %.',v_work_date;
+    end if;
+    if v_status='SCHEDULED' and v_shift_id is null then
+      raise exception 'Shift wajib dipilih untuk jadwal Kerja tanggal %.',v_work_date;
+    end if;
+    if v_status<>'SCHEDULED' then v_shift_id:=null; end if;
+    if v_shift_id is not null and not exists(
+      select 1 from public.shifts where id=v_shift_id and is_active=true
+    ) then raise exception 'Shift tidak aktif atau tidak ditemukan.'; end if;
+
+    v_key:=v_employee_id::text||'|'||v_work_date::text;
+    if v_key=any(v_seen) then raise exception 'Duplikasi employee_id + work_date pada payload: %.',v_key; end if;
+    v_seen:=array_append(v_seen,v_key);
+
+    v_schedule_id:=nullif(v_item->>'id','')::uuid;
+    if v_schedule_id is null then
+      perform 1 from public.work_schedules
+       where employee_id=v_employee_id and work_date=v_work_date
+       for update;
+      if found then
+        raise exception 'Jadwal % sudah dibuat oleh proses lain. Muat ulang Planner sebelum menyimpan.',v_key;
+      end if;
+    else
+      select * into v_schedule from public.work_schedules
+       where id=v_schedule_id and employee_id=v_employee_id and work_date=v_work_date
+       for update;
+      if not found then
+        raise exception 'Jadwal % berubah sejak Planner dimuat. Muat ulang sebelum menyimpan.',v_key;
+      end if;
+      if not coalesce(p_allow_updates,false) then
+        raise exception 'Batch ini hanya diizinkan membuat jadwal baru; jadwal existing tidak boleh ditimpa.';
+      end if;
+      if exists(select 1 from public.attendance_records ar
+        where ar.work_schedule_id=v_schedule_id and ar.verification_status in ('VERIFIED','LOCKED')) then
+        raise exception 'Jadwal % memiliki absensi VERIFIED/LOCKED dan tidak dapat diubah.',v_key;
+      end if;
+      if exists(select 1 from public.overtime_records ot
+        where ot.status in ('APPROVED','PAID')
+          and (ot.source_work_schedule_id=v_schedule_id or (ot.employee_id=v_employee_id and ot.work_date=v_work_date))) then
+        raise exception 'Jadwal % memiliki lembur APPROVED/PAID dan tidak dapat diubah.',v_key;
+      end if;
+      if exists(
+        select 1 from public.payroll_details pd
+        join public.payroll_runs pr on pr.id=pd.payroll_run_id
+        join public.payroll_periods pp on pp.id=pr.payroll_period_id
+        where pd.employee_id=v_employee_id and v_work_date between pp.start_date and pp.end_date
+          and pr.status<>'REJECTED'
+      ) then raise exception 'Jadwal % sudah masuk snapshot payroll dan tidak dapat diubah.',v_key; end if;
+    end if;
+  end loop;
+
+  insert into public.work_schedule_batches(
+    batch_code,department_id,location_label,position_id,start_date,end_date,
+    schedule_pattern,total_employees,total_created,total_skipped,total_updated,
+    total_referenced,total_slots,total_unchanged,total_protected,status,created_by
+  ) values(
+    p_batch->>'batch_code',nullif(p_batch->>'department_id','')::uuid,
+    coalesce(nullif(p_batch->>'location_label',''),'Semua Lokasi'),
+    nullif(p_batch->>'position_id','')::uuid,
+    (p_batch->>'start_date')::date,(p_batch->>'end_date')::date,
+    coalesce(p_batch->>'schedule_pattern','MANUAL'),
+    greatest(0,coalesce((p_batch->>'total_employees')::integer,0)),
+    0,v_total_skipped,0,0,v_total_slots,0,v_total_protected,'ACTIVE',v_actor
+  ) returning * into v_batch;
+
+  perform set_config('app.work_schedule_change_reason',
+    coalesce(nullif(btrim(p_reason),''),'Pembuatan / pembaruan jadwal melalui Planner'),true);
+  perform set_config('app.work_schedule_change_batch_id',v_batch.id::text,true);
+
+  for v_item in select value from jsonb_array_elements(p_changes) loop
+    v_employee_id := (v_item->>'employee_id')::uuid;
+    v_work_date := (v_item->>'work_date')::date;
+    v_status := v_item->>'schedule_status';
+    v_shift_id := case when v_status='SCHEDULED' then nullif(v_item->>'shift_id','')::uuid else null end;
+    v_notes := v_item->>'notes';
+    v_schedule_id := nullif(v_item->>'id','')::uuid;
+
+    if v_schedule_id is null then
+      insert into public.work_schedules(employee_id,work_date,schedule_status,shift_id,notes,batch_id,created_by)
+      values(v_employee_id,v_work_date,v_status,v_shift_id,v_notes,v_batch.id,v_actor);
+      v_created:=v_created+1;
+    else
+      select * into v_schedule from public.work_schedules where id=v_schedule_id;
+      if v_schedule.schedule_status=v_status and v_schedule.shift_id is not distinct from v_shift_id
+         and v_schedule.notes is not distinct from v_notes then
+        v_unchanged:=v_unchanged+1;
+      else
+        update public.work_schedules
+          set schedule_status=v_status,shift_id=v_shift_id,notes=v_notes
+        where id=v_schedule_id;
+        v_updated:=v_updated+1;
+      end if;
+    end if;
+  end loop;
+
+  if v_created+v_updated=0 then
+    raise exception 'Tidak ada perubahan jadwal yang perlu disimpan. Batch tidak dibuat.';
+  end if;
+
+  update public.work_schedule_batches
+    set total_created=v_created,total_updated=v_updated,total_unchanged=v_unchanged,
+        total_skipped=v_total_skipped, total_protected=v_total_protected,
+        updated_at=now()
+  where id=v_batch.id;
+
+  return jsonb_build_object(
+    'success',true,'batch_id',v_batch.id,'batch_code',v_batch.batch_code,
+    'total_created',v_created,'total_updated',v_updated,
+    'total_unchanged',v_unchanged,'total_skipped',v_total_skipped,
+    'total_protected',v_total_protected,'total_slots',v_total_slots,
+    'membership_count',v_created+v_updated,'ownership_preserved',true
+  );
+end;
+$$;
+
+revoke all on function public.apply_work_schedule_batch_changes(jsonb,jsonb,boolean,text) from public;
+grant execute on function public.apply_work_schedule_batch_changes(jsonb,jsonb,boolean,text) to authenticated;
+
+-- Keep the old RPC name as a compatibility wrapper while clients roll forward.
+create or replace function public.save_manual_work_schedule_batch(p_batch jsonb,p_changes jsonb)
+returns jsonb
+language sql
+security invoker
+set search_path = public
+as $$
+  select public.apply_work_schedule_batch_changes(
+    p_batch,p_changes,true,'Perubahan manual dari Planner'
+  );
+$$;
+revoke all on function public.save_manual_work_schedule_batch(jsonb,jsonb) from public;
+grant execute on function public.save_manual_work_schedule_batch(jsonb,jsonb) to authenticated;
+
+-- Safe deletion is intentionally restricted to legacy, unbatched schedules
+-- without any operational dependencies or history references.
+create or replace function public.delete_legacy_work_schedule_safely(
+  p_schedule_id uuid,
+  p_reason text
+)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_schedule public.work_schedules%rowtype;
+begin
+  if auth.uid() is null or not public.is_hr_admin() then
+    raise exception 'Akses hanya untuk HRD atau Super Admin.';
+  end if;
+  if length(btrim(coalesce(p_reason,'')))<5 then
+    raise exception 'Alasan penghapusan wajib diisi minimal 5 karakter.';
+  end if;
+  select * into v_schedule from public.work_schedules where id=p_schedule_id for update;
+  if not found then raise exception 'Jadwal tidak ditemukan.'; end if;
+  if v_schedule.batch_id is not null then
+    raise exception 'Jadwal sudah memiliki batch asal. Gunakan pembatalan batch yang aman; jangan hapus jadwal langsung.';
+  end if;
+  if exists(select 1 from public.work_schedule_batch_items where work_schedule_id=p_schedule_id) then
+    raise exception 'Jadwal memiliki histori batch dan tidak boleh dihapus.';
+  end if;
+  if exists(select 1 from public.attendance_records where work_schedule_id=p_schedule_id) then
+    raise exception 'Jadwal memiliki histori absensi dan tidak boleh dihapus.';
+  end if;
+  if exists(select 1 from public.overtime_records where source_work_schedule_id=p_schedule_id
+      or (employee_id=v_schedule.employee_id and work_date=v_schedule.work_date and status in ('APPROVED','PAID'))) then
+    raise exception 'Jadwal memiliki histori lembur dan tidak boleh dihapus.';
+  end if;
+  if exists(
+    select 1 from public.payroll_details pd
+    join public.payroll_runs pr on pr.id=pd.payroll_run_id
+    join public.payroll_periods pp on pp.id=pr.payroll_period_id
+    where pd.employee_id=v_schedule.employee_id
+      and v_schedule.work_date between pp.start_date and pp.end_date
+      and pr.status<>'REJECTED'
+  ) then raise exception 'Jadwal sudah masuk payroll dan tidak boleh dihapus.'; end if;
+
+  perform set_config('app.work_schedule_change_reason',btrim(p_reason),true);
+  delete from public.work_schedules where id=p_schedule_id;
+  return jsonb_build_object('success',true,'deleted',true,'schedule_id',p_schedule_id);
+end;
+$$;
+revoke all on function public.delete_legacy_work_schedule_safely(uuid,text) from public;
+grant execute on function public.delete_legacy_work_schedule_safely(uuid,text) to authenticated;
