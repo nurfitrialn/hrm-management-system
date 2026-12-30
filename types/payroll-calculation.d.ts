@@ -6,6 +6,7 @@ declare module "@/lib/payroll-calculation.mjs" {
   export function calculateBpjsFixedAssignment(assignments: Array<{ component_code?: string; code?: string; amount: number|string; calculation_method?: string; effective_from?: string; active?: boolean }>): { amount: number|null; status: string; reason: string };
   export function resolveBpjsEmploymentEmployeeRates(assignedTotalRate: number, employmentSettings: Record<string, any>): { status: string; settings: Record<string, any>|null; reason: string };
   export function calculateBpjsEmploymentEmployeeDeduction(wageBase: number, employmentSettings: { jht?: { enabled?: boolean; employee_rate?: number }; jp?: { enabled?: boolean; employee_rate?: number; monthly_wage_cap?: number } }, assignedCombinedRate?: number|null): { amount: number|null; jht_amount?: number; jp_amount?: number; status: string; reason: string };
+  export function resolveBpjsWageBaseSetting(settings: Record<string, any>|null|undefined): "BASIC_ONLY"|"BASIC_PLUS_FIXED"|null;
   export function resolveBpjsPayrollDisplayResult(calculation: { healthStatus: string; healthAmount: number; healthReason?: string; employmentStatus: string; employmentAmount: number; employmentReason?: string }|null, componentType: "HEALTH"|"EMPLOYMENT"): { amount: number|null; status: string; reason: string };
   export function getJakartaDate(now?: Date): string;
   export function resolvePayrollPreviewCutoff(periodStart: string, periodEnd: string, asOfDate: string): string|null;
