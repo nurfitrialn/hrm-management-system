@@ -429,7 +429,7 @@ async function cancelBatch(){
   const batchOwnedIds=new Set(batchDetailRows.filter((row:any)=>row.history_editable).map((row:any)=>row.id));
   const edits=Object.entries(batchEditRows).filter(([id])=>batchOwnedIds.has(id));
   if(edits.length!==Object.keys(batchEditRows).length){
-   setBatchError("Revisi hanya dapat dilakukan pada jadwal yang benar-benar terhubung dengan batch ini. Muat ulang detail dan pilih baris berlabel Batch ini.");
+   setBatchError("Revisi hanya dapat dilakukan pada jadwal milik batch ini atau jadwal yang pernah diperbarui melalui batch ini. Referensi murni tidak dapat direvisi.");
    return;
   }
   if(!edits.length){setBatchError("Belum ada perubahan jadwal pada batch ini.");return;}
