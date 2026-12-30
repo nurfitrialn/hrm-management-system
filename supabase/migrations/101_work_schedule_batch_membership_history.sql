@@ -168,6 +168,70 @@ revoke all on function public.get_work_schedule_batch_history(uuid) from public;
 grant execute on function public.get_work_schedule_batch_history(uuid) to authenticated;
 
 
+
+-- Convert an existing unbatched or already-owned schedule into a history reference.
+-- The source work_schedules.batch_id is never changed by this operation.
+create or replace function public.reference_existing_work_schedules_to_batch(
+  p_batch_id uuid,
+  p_schedule_ids uuid[]
+)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_actor uuid := auth.uid();
+  v_batch public.work_schedule_batches%rowtype;
+  v_schedule public.work_schedules%rowtype;
+  v_id uuid;
+  v_count integer := 0;
+  v_skipped integer := 0;
+begin
+  if v_actor is null or not public.is_hr_admin() then
+    raise exception 'Akses hanya untuk HRD atau Super Admin.';
+  end if;
+  if p_schedule_ids is null or cardinality(p_schedule_ids)=0 then
+    raise exception 'Pilih minimal satu jadwal.';
+  end if;
+  select * into v_batch from public.work_schedule_batches where id=p_batch_id for update;
+  if not found then raise exception 'Batch jadwal tidak ditemukan.'; end if;
+  if v_batch.status='CANCELLED' then raise exception 'Batch yang dibatalkan tidak dapat menerima referensi.'; end if;
+  if (select count(distinct id) from unnest(p_schedule_ids) id)<>cardinality(p_schedule_ids) then
+    raise exception 'Daftar jadwal mengandung ID duplikat.';
+  end if;
+
+  foreach v_id in array p_schedule_ids loop
+    select * into v_schedule from public.work_schedules where id=v_id for update;
+    if not found then raise exception 'Jadwal % tidak ditemukan.',v_id; end if;
+    if v_schedule.work_date < v_batch.start_date or v_schedule.work_date > v_batch.end_date then
+      raise exception 'Jadwal % berada di luar periode batch.',v_id;
+    end if;
+
+    insert into public.work_schedule_batch_items(
+      batch_id,work_schedule_id,action,before_values,after_values,created_by
+    ) values (
+      p_batch_id,v_schedule.id,'REFERENCED',null,
+      jsonb_build_object(
+        'employee_id',v_schedule.employee_id,'work_date',v_schedule.work_date,
+        'schedule_status',v_schedule.schedule_status,'shift_id',v_schedule.shift_id,
+        'notes',v_schedule.notes,'origin_batch_id',v_schedule.batch_id
+      ),v_actor
+    ) on conflict(batch_id,work_schedule_id) do nothing;
+
+    if found then v_count:=v_count+1; else v_skipped:=v_skipped+1; end if;
+  end loop;
+
+  return jsonb_build_object(
+    'success',true,'batch_id',p_batch_id,'linked',v_count,'already_linked',v_skipped,
+    'ownership_preserved',true
+  );
+end;
+$$;
+
+revoke all on function public.reference_existing_work_schedules_to_batch(uuid,uuid[]) from public;
+grant execute on function public.reference_existing_work_schedules_to_batch(uuid,uuid[]) to authenticated;
+
 -- Atomic manual schedule batch persistence. Existing schedule ownership is immutable:
 -- updates create a new membership event but never rewrite work_schedules.batch_id.
 create or replace function public.save_manual_work_schedule_batch(
