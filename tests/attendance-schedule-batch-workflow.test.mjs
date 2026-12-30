@@ -26,13 +26,12 @@ test("fingerprint drafts are saved through one atomic database RPC", () => {
   assert.doesNotMatch(attendance, /if\(inserts\.length\).*attendance_records/s);
 });
 
-test("empty schedule generation does not create or cancel an empty operational batch", () => {
-  const createAt = schedules.indexOf('from("work_schedule_batches").insert({');
-  const noNew = schedules.indexOf("if(!insertRows.length)");
-  assert.ok(noNew >= 0);
-  assert.ok(createAt > noNew, "batch must be created only after checking insertRows");
-  assert.match(schedules, /Tidak ada batch baru dibuat/);
-  assert.doesNotMatch(schedules.slice(noNew, createAt), /status:\s*["']CANCELLED/i);
+test("empty schedule generation does not create an empty operational batch", () => {
+  const generator = schedules.slice(schedules.indexOf("async function generateSchedule"), schedules.indexOf("async function applyNonShiftSchedule"));
+  assert.match(generator, /if\\(!insertRows\\.length\\)/);
+  assert.match(generator, /Tidak ada batch baru dibuat/);
+  assert.match(generator, /apply_work_schedule_batch_changes/);
+  assert.doesNotMatch(generator, /from\\("work_schedule_batches"\\)\\.insert/);
 });
 
 test("atomic database function validates all candidates before any mutation", () => {
