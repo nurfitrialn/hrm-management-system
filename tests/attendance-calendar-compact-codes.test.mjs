@@ -12,9 +12,13 @@ test("monthly calendar keeps compact status display mappings", () => {
   assert.match(source, /"SKD"/);
 });
 
-test("Sunday is always rendered as LIBUR and OFF is reserved for scheduled Monday-Saturday", () => {
+test("Sunday is always rendered as LIBUR and saved DAY_OFF takes priority over attendance", () => {
   assert.match(source, /getDay\(\)===0\)return "LIBUR"/);
-  assert.match(source, /OFF appears only on scheduled days Monday-Saturday/);
+  const dayOffRule = source.indexOf('if(sch?.schedule_status==="DAY_OFF")return "OFF";');
+  const attendanceRule = source.indexOf("   if(a){", dayOffRule);
+  assert.notEqual(dayOffRule, -1, "DAY_OFF schedule must render as OFF");
+  assert.ok(attendanceRule > dayOffRule, "DAY_OFF must be checked before attendance records");
+  assert.match(source, /if\(sch\?\.schedule_status==="HOLIDAY"\)return "LIBUR";/);
 });
 
 test("approved overtime calendar labels are numeric hours without j or m suffix", () => {

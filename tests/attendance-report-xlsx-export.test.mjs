@@ -23,3 +23,12 @@ test("attendance export buttons identify Excel format", () => {
   assert.equal((source.match(/Ekspor Excel \(\.xlsx\)/g) || []).length, 2);
   assert.doesNotMatch(source, /Ekspor Matriks CSV|Ekspor CSV/);
 });
+
+test("calendar report displays saved DAY_OFF as OFF before stale attendance rows", () => {
+  const dayOffRule = source.indexOf('if(sch?.schedule_status==="DAY_OFF")return "OFF";');
+  const attendanceRule = source.indexOf("   if(a){", dayOffRule);
+  assert.notEqual(dayOffRule, -1, "saved DAY_OFF must resolve to OFF");
+  assert.notEqual(attendanceRule, -1, "attendance fallback must still exist");
+  assert.ok(dayOffRule < attendanceRule, "DAY_OFF must take priority over older attendance records");
+  assert.match(source, /if\(sch\?\.schedule_status==="HOLIDAY"\)return "LIBUR";/);
+});

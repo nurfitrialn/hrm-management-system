@@ -201,6 +201,10 @@ export function AttendanceAnalysis(){
    // Approved sick and leave documents take precedence over a raw attendance placeholder.
    if(sicknessMap.has(k))return sicknessMap.get(k)!;
    if(leaveMap.has(k))return leaveMap.get(k)!;
+   // A saved work schedule is authoritative for the calendar day type.
+   // DAY_OFF must remain OFF even if an older attendance placeholder exists.
+   if(sch?.schedule_status==="DAY_OFF")return "OFF";
+   if(sch?.schedule_status==="HOLIDAY")return "LIBUR";
    if(a){
     const isVerified=a.verification_status==="VERIFIED"||a.verification_status==="LOCKED";
     const hasFingerprintTime=Boolean(a.check_in||a.check_out);
@@ -216,15 +220,6 @@ export function AttendanceAnalysis(){
     if(resolved==="HADIR"&&!isVerified)return "PERLU VERIFIKASI";
     return resolved;
    }
-   if(sch?.schedule_status==="DAY_OFF"){
-    const dayOfWeek=new Date(date+"T00:00:00").getDay();
-    const employeePayType=String((emp as any).pay_type||"").toUpperCase();
-    const isDaily=["DAILY","HARIAN"].includes(employeePayType);
-    // OFF appears only on scheduled days Monday-Saturday; Sunday is rendered as LIBUR above.
-    if(dayOfWeek===0)return "LIBUR";
-    return "OFF";
-   }
-   if(sch?.schedule_status==="HOLIDAY")return "LIBUR";
    if(overtimeMap.has(k))return "LEMBUR";
    if(sch?.schedule_status==="SCHEDULED")return "·";
    return "—";
