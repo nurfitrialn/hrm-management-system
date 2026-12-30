@@ -15,12 +15,39 @@ alter table public.work_schedule_batches
 alter table public.work_schedule_batch_items
   drop constraint if exists work_schedule_batch_items_batch_schedule_unique;
 
+alter table public.work_schedule_batch_items
+  drop constraint if exists work_schedule_batch_items_action_check;
+alter table public.work_schedule_batch_items
+  add constraint work_schedule_batch_items_action_check
+  check (action in ('CREATED','UPDATED','REFERENCED','RECOVERED'));
+
+
 create unique index if not exists work_schedule_batch_items_reference_unique
   on public.work_schedule_batch_items(batch_id, work_schedule_id)
   where action = 'REFERENCED';
 
 -- Automatically record batch-originated inserts and audited updates. This also
 -- captures revisions performed by the existing revise_work_schedule_batch RPC.
+create or replace function public.guard_work_schedule_batch_origin()
+returns trigger
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  if old.batch_id is not null and new.batch_id is not null and old.batch_id<>new.batch_id then
+    raise exception 'Batch asal jadwal tidak boleh dipindahkan. Gunakan relasi REFERENCED untuk batch lain.';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_guard_work_schedule_batch_origin on public.work_schedules;
+create trigger trg_guard_work_schedule_batch_origin
+before update of batch_id on public.work_schedules
+for each row execute function public.guard_work_schedule_batch_origin();
+revoke all on function public.guard_work_schedule_batch_origin() from public;
+
 create or replace function public.capture_work_schedule_batch_event()
 returns trigger
 language plpgsql
@@ -30,45 +57,48 @@ as $$
 declare
   v_batch_id uuid;
   v_reason text;
+  v_action text;
   v_before jsonb;
   v_after jsonb;
 begin
-  if tg_op = 'INSERT' then
-    v_batch_id := new.batch_id;
+  if tg_op='INSERT' then
+    v_batch_id:=new.batch_id;
     if v_batch_id is null then return new; end if;
-    v_before := null;
-    v_after := jsonb_build_object(
+    v_action:='CREATED';
+    v_before:=null;
+    v_after:=jsonb_build_object(
       'employee_id',new.employee_id,'work_date',new.work_date,
       'schedule_status',new.schedule_status,'shift_id',new.shift_id,
       'notes',new.notes,'origin_batch_id',new.batch_id
     );
-    insert into public.work_schedule_batch_items(
-      batch_id,work_schedule_id,action,before_values,after_values,created_by
-    ) values(v_batch_id,new.id,'CREATED',v_before,v_after,auth.uid());
-    return new;
+  else
+    v_reason:=nullif(current_setting('app.work_schedule_change_reason',true),'');
+    if new.batch_id is distinct from old.batch_id and new.batch_id is not null then
+      v_batch_id:=new.batch_id;
+      v_action:=case when old.batch_id is null then 'RECOVERED' else 'UPDATED' end;
+    elsif v_reason is not null then
+      v_batch_id:=coalesce(nullif(current_setting('app.work_schedule_change_batch_id',true),'')::uuid,new.batch_id);
+      v_action:='UPDATED';
+    else
+      return new;
+    end if;
+    if v_batch_id is null or to_jsonb(old)=to_jsonb(new) then return new; end if;
+    v_before:=jsonb_build_object(
+      'employee_id',old.employee_id,'work_date',old.work_date,
+      'schedule_status',old.schedule_status,'shift_id',old.shift_id,
+      'notes',old.notes,'origin_batch_id',old.batch_id
+    );
+    v_after:=jsonb_build_object(
+      'employee_id',new.employee_id,'work_date',new.work_date,
+      'schedule_status',new.schedule_status,'shift_id',new.shift_id,
+      'notes',new.notes,'origin_batch_id',new.batch_id,
+      'change_reason',v_reason
+    );
   end if;
 
-  v_reason := nullif(current_setting('app.work_schedule_change_reason',true),'');
-  if v_reason is null then return new; end if;
-  v_batch_id := nullif(current_setting('app.work_schedule_change_batch_id',true),'')::uuid;
-  v_batch_id := coalesce(v_batch_id,new.batch_id);
-  if v_batch_id is null then return new; end if;
-  if to_jsonb(old) = to_jsonb(new) then return new; end if;
-
-  v_before := jsonb_build_object(
-    'employee_id',old.employee_id,'work_date',old.work_date,
-    'schedule_status',old.schedule_status,'shift_id',old.shift_id,
-    'notes',old.notes,'origin_batch_id',old.batch_id
-  );
-  v_after := jsonb_build_object(
-    'employee_id',new.employee_id,'work_date',new.work_date,
-    'schedule_status',new.schedule_status,'shift_id',new.shift_id,
-    'notes',new.notes,'origin_batch_id',new.batch_id,
-    'change_reason',v_reason
-  );
   insert into public.work_schedule_batch_items(
     batch_id,work_schedule_id,action,before_values,after_values,created_by
-  ) values(v_batch_id,new.id,'UPDATED',v_before,v_after,auth.uid());
+  ) values(v_batch_id,new.id,v_action,v_before,v_after,auth.uid());
   return new;
 end;
 $$;
