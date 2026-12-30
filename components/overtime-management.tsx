@@ -27,17 +27,6 @@ function saturdayNormalStart(row:AttendanceCandidate):string|null{
   if(code==="S2")return "13:00";
   return null;
 }
-function isSaturdayAttendance(row:AttendanceCandidate){
-  const date=new Date(row.attendance_date+"T00:00:00");
-  return Number.isFinite(date.getTime())&&date.getDay()===6;
-}
-function saturdayNormalStart(row:AttendanceCandidate):string|null{
-  if(!isSaturdayAttendance(row))return null;
-  const code=String(row.shift?.shift_code||"").toUpperCase();
-  if(code==="S1")return "08:00";
-  if(code==="S2")return "13:00";
-  return null;
-}
 function scheduledEndForCandidate(row:AttendanceCandidate){
   const start=saturdayNormalStart(row);
   if(start){
