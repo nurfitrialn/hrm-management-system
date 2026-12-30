@@ -28,16 +28,26 @@ function jakartaClock(value:string|null){
   if(!value)return "";
   return new Date(value).toLocaleTimeString("en-GB",{timeZone:"Asia/Jakarta",hour:"2-digit",minute:"2-digit",hour12:false});
 }
-function isLateDeductionEligible(row:Pick<Attendance,"check_in"|"late_minutes">){
-  const clock=jakartaClock(row.check_in);
-  return Number(row.late_minutes||0)>0&&clock>="09:00";
+function effectiveLateMinutes(row:Pick<Attendance,"check_in"|"late_minutes"|"work_schedules">){
+  if(!row.check_in)return 0;
+  const schedule=Array.isArray(row.work_schedules)?row.work_schedules[0]:row.work_schedules;
+  const shift=Array.isArray(schedule?.shifts)?schedule.shifts[0]:schedule?.shifts;
+  const start=String(shift?.start_time||"").slice(0,5);
+  if(!start)return Math.max(0,Number(row.late_minutes||0));
+  const [startHour,startMinute]=start.split(":").map(Number);
+  const [actualHour,actualMinute]=jakartaClock(row.check_in).split(":").map(Number);
+  if(!Number.isFinite(startHour)||!Number.isFinite(startMinute)||!Number.isFinite(actualHour)||!Number.isFinite(actualMinute))return 0;
+  return Math.max(0,actualHour*60+actualMinute-(startHour*60+startMinute));
 }
-function attendanceStatusForDisplay(row:Pick<Attendance,"status"|"check_in"|"check_out"|"late_minutes">):AttendanceStatus{
+function isLateDeductionEligible(row:Pick<Attendance,"check_in"|"late_minutes"|"work_schedules">){
+  return effectiveLateMinutes(row)>0;
+}
+function attendanceStatusForDisplay(row:Pick<Attendance,"status"|"check_in"|"check_out"|"late_minutes"|"work_schedules">):AttendanceStatus{
   // Only derive PRESENT/LATE from both scans; a single scan remains incomplete
   // and non-attendance statuses are always preserved.
   if(row.status==="ABSENT"||row.status==="SICK"||row.status==="WORK_ACCIDENT"||row.status==="LEAVE"||row.status==="PERMISSION"||row.status==="HOLIDAY"||row.status==="MISSING_IN"||row.status==="MISSING_OUT")return row.status;
   if(!row.check_in||!row.check_out)return "PENDING";
-  if(Number(row.late_minutes||0)>0||row.status==="LATE")return "LATE";
+  if(effectiveLateMinutes(row)>0)return "LATE";
   if(row.status==="PRESENT"||row.status==="PENDING")return "PRESENT";
   return row.status;
 }
@@ -164,8 +174,8 @@ export function AttendanceDaily(){
   function toggleAllSelected(checked:boolean){setSelectedIds(current=>checked?Array.from(new Set([...current,...selectableIds])):current.filter(id=>!selectableIds.includes(id)));}
   const count=(s:AttendanceStatus)=>visibleRows.filter(r=>attendanceStatusForDisplay(r)===s).length;
   const verified=visibleRows.filter(r=>r.verification_status==="VERIFIED"||r.verification_status==="LOCKED").length;
-  const lateRows=useMemo(()=>visibleRows.filter(r=>r.late_minutes>0||r.status==="LATE").sort((a,b)=>b.late_minutes-a.late_minutes),[visibleRows]);
-  const totalLateMinutes=lateRows.reduce((sum,r)=>sum+Math.max(0,r.late_minutes||0),0);
+  const lateRows=useMemo(()=>visibleRows.filter(r=>effectiveLateMinutes(r)>0).sort((a,b)=>effectiveLateMinutes(b)-effectiveLateMinutes(a)),[visibleRows]);
+  const totalLateMinutes=lateRows.reduce((sum,r)=>sum+effectiveLateMinutes(r),0);
   const exemptionsByAttendance=useMemo(()=>new Map(lateExemptions.map(x=>[x.attendance_record_id,x])),[lateExemptions]);
   const selectedLateRows=useMemo(()=>lateRows.filter(r=>{
     const e=employeeMap.get(r.employee_id);const q=lateSearch.trim().toLowerCase();
