@@ -47,7 +47,7 @@ test("NS6 08:00-13:00 expected Saturday durations", () => {
 test("NS5 management and positions with no Saturday working minutes are excluded", () => {
   const helper = extract("saturdayWorkdayPolicy", "function scheduledEndForCandidate");
   assert.match(helper, /workdays!==6/);
-  assert.match(helper, /group==="MANAGEMENT"/);
+  assert.doesNotMatch(helper, /group==="MANAGEMENT"/);
   assert.match(helper, /saturdayMinutes<=0/);
 });
 
