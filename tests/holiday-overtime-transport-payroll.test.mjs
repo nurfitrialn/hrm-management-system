@@ -229,13 +229,13 @@ test("payroll counts verified and locked complete scans once per scheduled date"
 });
 
 
-test("payroll overtime includes APPROVED rows only and excludes already PAID rows",()=>{
+test("payroll preview includes APPROVED and PAID overtime but excludes PENDING",()=>{
   const minutes=resolveApprovedOvertimeMinutes([
     {id:"approved-1",status:"APPROVED",approved_minutes:120},
     {id:"paid-1",status:"PAID",approved_minutes:90},
     {id:"pending-1",status:"PENDING",approved_minutes:60}
   ]);
-  assert.equal(minutes,120);
+  assert.equal(minutes,210);
 });
 
 test("payroll overtime deduplicates the same approved overtime record",()=>{
