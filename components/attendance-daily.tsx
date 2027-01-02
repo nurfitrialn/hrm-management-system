@@ -535,7 +535,10 @@ export function AttendanceDaily(){
           const inScans=shiftScans.filter(scan=>scan.direction==="IN");
           const unknownScans=shiftScans.filter(scan=>scan.direction==="UNKNOWN");
           const shift2Candidates=inScans.filter(scan=>scan.stamp>=shift2Start);
-          const shift1Candidates=inScans.filter(scan=>scan.stamp<shift2Start);
+          // Shift 1 ownership is determined by the schedule, not a hard-coded
+          // 14:00 cutoff. Late IN scans must remain visible for HRD review.
+          // Shift 2 still uses its evening window to avoid cross-shift pairing.
+          const shift1Candidates=inScans;
           const entryCandidates=shift2?shift2Candidates:shift1Candidates;
           if(!entryCandidates.length){
             const checkoutScans=shiftScans.filter(scan=>scan.direction==="OUT");
