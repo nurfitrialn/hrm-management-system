@@ -14,7 +14,7 @@ type Overtime = {
   employee?: { npk: string; full_name: string; placement?: string | null; departments?: OrgRelation; positions?: OrgRelation } | null;
 };
 type Filter = "ALL" | Status;
-type AttendanceCandidate = {id:string;employee_id:string;attendance_date:string;check_in:string|null;check_out:string|null;verification_status:string;status:string;early_overtime_authorized?:boolean;early_overtime_approved_start?:string|null;employee?:{npk:string;full_name:string;departments?:OrgRelation;positions?:OrgRelation;position?:{employee_group?:string;workdays_per_week?:number;saturday_effective_minutes?:number}|null}|null;shift?:{shift_code:string;start_time:string;end_time:string;is_overnight:boolean}|null};
+type AttendanceCandidate = {id:string;employee_id:string;attendance_date:string;check_in:string|null;check_out:string|null;verification_status:string;status:string;early_overtime_authorized?:boolean;early_overtime_approved_start?:string|null;employee?:{npk:string;full_name:string;placement?:string|null;departments?:OrgRelation;positions?:OrgRelation;position?:{employee_group?:string;workdays_per_week?:number;saturday_effective_minutes?:number}|null}|null;shift?:{shift_code:string;start_time:string;end_time:string;is_overnight:boolean}|null};
 type HolidayCandidate = {id:string;employee_id:string;work_date:string;start_at:string;end_at:string;source_work_schedule_id:string;source_fingerprint_in_log_id:string|null;source_fingerprint_out_log_id:string|null;needs_review:boolean;detected_minutes:number;schedule_status:string;placement:string|null;employee?:{npk:string;full_name:string;departments?:OrgRelation;positions?:OrgRelation}|null};
 function isSaturdayAttendance(row:AttendanceCandidate){
   const parts=row.attendance_date.split("-").map(Number);
@@ -24,6 +24,10 @@ function isSaturdayAttendance(row:AttendanceCandidate){
 }
 function saturdayWorkdayPolicy(row:AttendanceCandidate){
   if(!isSaturdayAttendance(row))return null;
+  // Plant 1 follows its own fixed 08:00–17:00 schedule; never apply the
+  // Plant 2 / NS6 Saturday effective-minutes override to Plant 1 employees.
+  const placement=String(row.employee?.placement||"").trim().toUpperCase().replace(/\\s+/g," ");
+  if(placement==="PLANT 1"||placement==="PLANT1")return null;
   const position=row.employee?.position;
   const workdays=Number(position?.workdays_per_week||0);
   const saturdayMinutes=Number(position?.saturday_effective_minutes??0);
