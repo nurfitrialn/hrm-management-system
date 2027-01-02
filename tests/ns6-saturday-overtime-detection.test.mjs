@@ -40,7 +40,8 @@ test("NS6 custom shift uses its scheduled end rather than a hard-coded 13:00 bou
 
 test("NS5 remains excluded, while NS6 is governed by configured workdays rather than employee group", () => {
   assert.equal(overtimeMinutes({workdays:5,group:"MANAGEMENT",saturdayMinutes:0,shiftStart:"08:00",shiftEnd:"13:00",checkOut:"16:00"}),null);
-  assert.equal(overtimeMinutes({workdays:5,group:"OTHER",saturdayMinutes:0,shiftStart:"08:00",shiftEnd:"13:00",checkOut:"16:00"}),null);\n  assert.equal(overtimeMinutes({workdays:6,group:"MANAGEMENT",saturdayMinutes:300,shiftStart:"08:00",shiftEnd:"13:00",checkOut:"15:00"}),120);
+  assert.equal(overtimeMinutes({workdays:5,group:"OTHER",saturdayMinutes:0,shiftStart:"08:00",shiftEnd:"13:00",checkOut:"16:00"}),null);
+  assert.equal(overtimeMinutes({workdays:6,group:"MANAGEMENT",saturdayMinutes:300,shiftStart:"08:00",shiftEnd:"13:00",checkOut:"15:00"}),120);
 });
 
 test("Saturday policy requires a valid schedule end consistent with effective normal minutes", () => {
