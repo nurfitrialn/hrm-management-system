@@ -61,17 +61,32 @@ function buildHolidayFingerprintPairs(
     const [year,month,day]=workDate.split("-").map(Number);
     return Date.UTC(year,month-1,day,0,0,0)-7*60*60*1000;
   };
+  const scheduleWindow=(schedule:any)=>{
+    const dayStart=jakartaStart(String(schedule.work_date));
+    const shift=Array.isArray(schedule.shifts)?schedule.shifts[0]||null:schedule.shifts||schedule.shift||null;
+    const startTime=String(shift?.start_time||"").slice(0,5);
+    const endTime=String(shift?.end_time||"").slice(0,5);
+    if(!/^\\d{2}:\\d{2}$/.test(startTime)||!/^\\d{2}:\\d{2}$/.test(endTime)){
+      return {start:dayStart,end:dayStart+24*60*60*1000};
+    }
+    const [sh,sm]=startTime.split(":").map(Number),[eh,em]=endTime.split(":").map(Number);
+    const overnight=Boolean(shift.is_overnight)||(eh*60+em)<=(sh*60+sm);
+    const shiftStart=dayStart+((sh*60+sm)-7*60)*60000;
+    const shiftEnd=dayStart+((eh*60+em)-7*60+(overnight?24*60:0))*60000;
+    return {start:Math.max(dayStart,shiftStart-4*60*60*1000),end:overnight?shiftEnd+4*60*60*1000:Math.min(dayStart+24*60*60*1000,shiftEnd+4*60*60*1000)};
+  };
   for(const schedule of schedules){
     const employeeLogs=[...(logsByEmployee.get(schedule.employee_id)||[])].sort((a,b)=>instant(a.scan_at)-instant(b.scan_at));
-    const start=jakartaStart(schedule.work_date);
-    const end=start+2*24*60*60*1000;
-    const within=employeeLogs.filter(row=>instant(row.scan_at)>=start&&instant(row.scan_at)<end);
-    const firstIn=within.find(isIn)||null;
+    const window=scheduleWindow(schedule);
+    const within=employeeLogs.filter(row=>instant(row.scan_at)>=window.start&&instant(row.scan_at)<window.end);
+    const directedIn=within.find(isIn)||null;
+    const firstIn=directedIn||within[0]||null;
     const firstTime=firstIn?instant(firstIn.scan_at):NaN;
-    const lastOut=firstIn?[...within].reverse().find(row=>isOut(row)&&instant(row.scan_at)>firstTime&&instant(row.scan_at)-firstTime<=maximumMinutes*60000)||null:null;
+    const directedOut=firstIn?[...within].reverse().find(row=>isOut(row)&&instant(row.scan_at)>firstTime&&instant(row.scan_at)-firstTime<=maximumMinutes*60000)||null:null;
+    const lastOut=directedOut||(firstIn?[...within].reverse().find(row=>instant(row.scan_at)>firstTime&&instant(row.scan_at)-firstTime<=maximumMinutes*60000)||null:null);
     const minutes=firstIn&&lastOut?Math.floor((instant(lastOut.scan_at)-firstTime)/60000):0;
     const valid=Boolean(firstIn&&lastOut&&minutes>0&&minutes<=maximumMinutes);
-    results.push({schedule,firstIn,lastOut,needsReview:!valid,detectedMinutes:valid?minutes:0});
+    results.push({schedule,firstIn,lastOut,needsReview:!valid||!Boolean(directedIn&&directedOut),detectedMinutes:valid?minutes:0});
   }
   return results;
 }
@@ -260,11 +275,20 @@ export function OvertimeManagement() {
         const {schedule,firstIn,lastOut,needsReview,detectedMinutes}=pair;
         const emp=employeeById.get(schedule.employee_id) as any;
         if(!emp)continue;
+        const [year,month,day]=String(schedule.work_date).split("-").map(Number);
+        const dayStart=Date.UTC(year,month-1,day)-7*60*60*1000;
+        const shift=Array.isArray(schedule.shifts)?schedule.shifts[0]||null:schedule.shifts||null;
+        const startTime=String(shift?.start_time||"").slice(0,5),endTime=String(shift?.end_time||"").slice(0,5);
+        let fallbackStart=dayStart,fallbackEnd=dayStart+24*60*60*1000;
+        if(/^\\d{2}:\\d{2}$/.test(startTime)&&/^\\d{2}:\\d{2}$/.test(endTime)){
+          const [sh,sm]=startTime.split(":").map(Number),[eh,em]=endTime.split(":").map(Number);
+          const overnight=Boolean(shift.is_overnight)||(eh*60+em)<=(sh*60+sm);
+          fallbackStart=Math.max(dayStart,dayStart+((sh*60+sm)-7*60)*60000-4*60*60*1000);
+          fallbackEnd=overnight?dayStart+((eh*60+em)-7*60+24*60)*60000+4*60*60*1000:Math.min(dayStart+24*60*60*1000,dayStart+((eh*60+em)-7*60)*60000+4*60*60*1000);
+        }
         const fallback=[...(logsByEmployee.get(schedule.employee_id)||[])].filter(raw=>{
           const at=new Date(raw.scan_at).getTime();
-          const [year,month,day]=schedule.work_date.split("-").map(Number);
-          const start=Date.UTC(year,month-1,day)-7*60*60*1000;
-          return at>=start&&at<start+2*24*60*60*1000;
+          return at>=fallbackStart&&at<fallbackEnd;
         }).sort((a,b)=>new Date(a.scan_at).getTime()-new Date(b.scan_at).getTime());
         const first=firstIn||fallback[0];
         const last=lastOut||fallback[fallback.length-1]||first;
