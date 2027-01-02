@@ -35,7 +35,7 @@ function scheduledEndForCandidate(row:AttendanceCandidate){
   const saturdayPolicy=saturdayWorkdayPolicy(row);
   const configuredEnd=String(row.shift?.end_time||"").slice(0,5);
   const shiftStart=String(row.shift?.start_time||"").slice(0,5);
-  if(saturdayPolicy&&/^\\d{2}:\\d{2}$/.test(shiftStart)){
+  if(saturdayPolicy&&/^\d{2}:\d{2}$/.test(shiftStart)){
     const [hour,minute]=shiftStart.split(":").map(Number);
     const startMinutes=hour*60+minute;
     const totalMinutes=startMinutes+saturdayPolicy.normalMinutes;
@@ -78,7 +78,7 @@ function buildHolidayFingerprintPairs(
     const shift=Array.isArray(schedule.shifts)?schedule.shifts[0]||null:schedule.shifts||schedule.shift||null;
     const startTime=String(shift?.start_time||"").slice(0,5);
     const endTime=String(shift?.end_time||"").slice(0,5);
-    if(!/^\\d{2}:\\d{2}$/.test(startTime)||!/^\\d{2}:\\d{2}$/.test(endTime)){
+    if(!/^\d{2}:\d{2}$/.test(startTime)||!/^\d{2}:\d{2}$/.test(endTime)){
       return {start:dayStart,end:dayStart+24*60*60*1000};
     }
     const [sh,sm]=startTime.split(":").map(Number),[eh,em]=endTime.split(":").map(Number);
@@ -318,7 +318,7 @@ export function OvertimeManagement() {
         const shift=Array.isArray(schedule.shifts)?schedule.shifts[0]||null:schedule.shifts||null;
         const startTime=String(shift?.start_time||"").slice(0,5),endTime=String(shift?.end_time||"").slice(0,5);
         let fallbackStart=dayStart,fallbackEnd=dayStart+24*60*60*1000;
-        if(/^\\d{2}:\\d{2}$/.test(startTime)&&/^\\d{2}:\\d{2}$/.test(endTime)){
+        if(/^\d{2}:\d{2}$/.test(startTime)&&/^\d{2}:\d{2}$/.test(endTime)){
           const [sh,sm]=startTime.split(":").map(Number),[eh,em]=endTime.split(":").map(Number);
           const overnight=Boolean(shift.is_overnight)||(eh*60+em)<=(sh*60+sm);
           fallbackStart=Math.max(dayStart,dayStart+((sh*60+sm)-7*60)*60000-4*60*60*1000);
