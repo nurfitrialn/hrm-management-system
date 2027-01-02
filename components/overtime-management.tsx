@@ -295,6 +295,10 @@ export function OvertimeManagement() {
       const holidayRows:HolidayCandidate[]=[];
       for(const pair of holidayPairs){
         const {schedule,firstIn,lastOut,needsReview,detectedMinutes}=pair;
+        // Once a holiday schedule has been submitted to the overtime queue, hide it
+        // from fingerprint candidates (both weekly and national-holiday tabs).
+        // Keep the raw fingerprint logs and overtime record intact for audit/history.
+        if(savedHolidayScheduleIds.has(schedule.id))continue;
         const emp=employeeById.get(schedule.employee_id) as any;
         if(!emp)continue;
         const [year,month,day]=String(schedule.work_date).split("-").map(Number);
