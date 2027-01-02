@@ -19,17 +19,20 @@ test("Saturday NS6 eligibility comes from position policy, not shift code or emp
   assert.doesNotMatch(helper, /P062103|M072512|TAJUDIN|FARHAN/i);
 });
 
-test("Saturday overtime boundary is the actual configured work schedule shift end", () => {
+test("Saturday NS6 overtime boundary is shift start plus the configured Saturday work minutes", () => {
   const helper = extract("scheduledEndForCandidate", "function saturdayOvertimeWorkedMinutes");
-  assert.match(helper, /row\.shift\?\.end_time/);
-  assert.match(helper, /row\.shift\?\.is_overnight/);
+  assert.match(helper, /row\.shift\?\.start_time/);
+  assert.match(helper, /saturdayPolicy\.normalMinutes/);
+  assert.match(helper, /configuredEnd/);
+  assert.match(helper, /overnight/);
 });
 
 test("Saturday overtime uses actual checkout minus scheduled end and does not shift boundary for late check-in", () => {
   const helper = extract("saturdayOvertimeWorkedMinutes", "type HolidayFingerprintLog");
   assert.match(helper, /checkOut\.getTime\(\)-normalEnd\.getTime\(\)/);
   assert.doesNotMatch(helper, /check_in|late_minutes/);
-  assert.match(helper, /policy\.normalMinutes/);
+  assert.match(helper, /scheduledEndForCandidate\(row\)/);
+  assert.doesNotMatch(helper, /boundaryGap/);
 });
 
 test("NS6 08:00-13:00 expected Saturday durations", () => {
@@ -51,7 +54,7 @@ test("NS5 management and positions with no Saturday working minutes are excluded
   assert.match(helper, /saturdayMinutes<=0/);
 });
 
-test("custom NS6 Saturday schedule uses its own configured end rather than a hard-coded 13:00", () => {
+test("non-Saturday and non-NS6 schedules retain their configured shift end", () => {
   const helper = extract("scheduledEndForCandidate", "function saturdayOvertimeWorkedMinutes");
   assert.match(helper, /configuredEnd/);
   assert.doesNotMatch(helper, /S1|S2/);
