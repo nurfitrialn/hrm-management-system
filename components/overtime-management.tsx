@@ -181,19 +181,41 @@ export function OvertimeManagement() {
       const { data: profile, error: profileError } = await db.from("user_profiles").select("role,is_active").eq("id", user.id).maybeSingle();
       if (profileError) throw profileError;
       if (!profile?.is_active || !["SUPER_ADMIN", "HRD"].includes(profile.role)) throw new Error("Akses modul Lembur hanya untuk Super Admin dan HRD.");
-      const [overtime, employeeResult] = await Promise.all([
-        db.from("overtime_records").select("id,employee_id,work_date,start_at,end_at,approved_minutes,status,approved_by,approved_at,notes,source_attendance_id,source_type,source_work_schedule_id,source_fingerprint_in_log_id,source_fingerprint_out_log_id,employee:employees(npk,full_name,placement,departments(name),positions(name))").order("work_date", { ascending: false }).limit(500),
-        db.from("employees").select("id,npk,full_name,placement,departments(name),positions(name)").eq("employment_status", "ACTIVE").order("full_name")
+      const [overtime, employeeResult, departmentResult, positionResult] = await Promise.all([
+        db.from("overtime_records").select("id,employee_id,work_date,start_at,end_at,approved_minutes,status,approved_by,approved_at,notes,source_attendance_id,source_type,source_work_schedule_id,source_fingerprint_in_log_id,source_fingerprint_out_log_id,employee:employees(id,npk,full_name,placement,department_id,position_id,departments(name),positions(name))").order("work_date", { ascending: false }).limit(500),
+        db.from("employees").select("id,npk,full_name,placement,department_id,position_id,departments(name),positions(name)").eq("employment_status", "ACTIVE").order("full_name"),
+        db.from("departments").select("id,name"),
+        db.from("positions").select("id,name")
       ]);
       if (overtime.error) throw overtime.error;
       if (employeeResult.error) throw employeeResult.error;
-      setRows((overtime.data || []) as unknown as Overtime[]);
-      setEmployees((employeeResult.data || []) as Employee[]);
+      if (departmentResult.error) throw departmentResult.error;
+      if (positionResult.error) throw positionResult.error;
+      const departmentById=new Map((departmentResult.data||[]).map((item:any)=>[item.id,item.name]));
+      const positionById=new Map((positionResult.data||[]).map((item:any)=>[item.id,item.name]));
+      const normalizedEmployees=(employeeResult.data||[]).map((employee:any)=>({
+        ...employee,
+        departments:employee.departments|| (employee.department_id&&departmentById.has(employee.department_id)?{name:departmentById.get(employee.department_id)}:null),
+        positions:employee.positions|| (employee.position_id&&positionById.has(employee.position_id)?{name:positionById.get(employee.position_id)}:null)
+      }));
+      const employeeById=new Map(normalizedEmployees.map((employee:any)=>[employee.id,employee]));
+      const normalizeEmployeeRelation=(value:any)=>{
+        const relation=Array.isArray(value)?value[0]||null:value||null;
+        if(!relation)return null;
+        const master=employeeById.get((relation as any).id) as any;
+        return {
+          ...relation,
+          departments:relation.departments||(master?.departments)||null,
+          positions:relation.positions||(master?.positions)||null
+        };
+      };
+      setRows((overtime.data || []).map((row:any)=>({...row,employee:normalizeEmployeeRelation(row.employee)})) as Overtime[]);
+      setEmployees(normalizedEmployees as Employee[]);
       if(candidateFrom>candidateTo)throw new Error("Tanggal awal periode tidak boleh melewati tanggal akhir.");
       const savedSourceIds=new Set(((overtime.data||[]) as any[]).map(x=>x.source_attendance_id).filter(Boolean));
       const savedHolidayScheduleIds=new Set(((overtime.data||[]) as any[]).map(x=>x.source_work_schedule_id).filter(Boolean));
       const [attendanceData,scheduleData,rawData,mappingResult]=await Promise.all([
-        fetchPagedRows((from,to)=>db.from("attendance_records").select("id,work_schedule_id,employee_id,attendance_date,check_in,check_out,verification_status,status,employee:employees(npk,full_name,placement,departments(name),positions(name))").in("verification_status",["VERIFIED","LOCKED"]).gte("attendance_date",candidateFrom).lte("attendance_date",candidateTo).order("attendance_date",{ascending:false}).range(from,to)),
+        fetchPagedRows((from,to)=>db.from("attendance_records").select("id,work_schedule_id,employee_id,attendance_date,check_in,check_out,verification_status,status,employee:employees(id,npk,full_name,placement,department_id,position_id,departments(name),positions(name))").in("verification_status",["VERIFIED","LOCKED"]).gte("attendance_date",candidateFrom).lte("attendance_date",candidateTo).order("attendance_date",{ascending:false}).range(from,to)),
         fetchPagedRows((from,to)=>db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shift_id,shifts:shifts(shift_code,start_time,end_time,is_overnight)").gte("work_date",new Date(new Date(candidateFrom+"T00:00:00").getTime()-86400000).toISOString().slice(0,10)).lte("work_date",candidateTo).order("work_date",{ascending:true}).range(from,to)),
         fetchPagedRows((from,to)=>db.from("attendance_raw_logs").select("id,npk,device_user_id,scan_at,raw_payload").gte("scan_at",new Date(new Date(candidateFrom+"T00:00:00").getTime()-86400000).toISOString()).lt("scan_at",new Date(new Date(candidateTo+"T23:59:59.999").getTime()+86400000).toISOString()).order("scan_at",{ascending:true}).range(from,to)),
         db.from("fingerprint_employee_mappings").select("source_device,device_user_id,employee_id,effective_from,effective_to,is_active").eq("source_device","SOLUTION")
@@ -204,11 +226,11 @@ export function OvertimeManagement() {
       const attendanceRows=(attendanceData||[]) as any[];
       const withoutCheckout=attendanceRows.filter(row=>row.check_in&&!row.check_out).length;
       const withoutSchedule=attendanceRows.filter(row=>!scheduleById.has(row.work_schedule_id)||!scheduleById.get(row.work_schedule_id)?.shift?.end_time).length;
-      const eligible=attendanceRows.filter(row=>row.check_in&&row.check_out&&!["ABSENT","SICK","WORK_ACCIDENT","LEAVE","PERMISSION","HOLIDAY"].includes(row.status)&&!savedSourceIds.has(row.id)).map(row=>{const schedule=scheduleById.get(row.work_schedule_id);return {...row,employee:Array.isArray(row.employee)?row.employee[0]||null:row.employee||null,shift:schedule?.shift||null,schedule_status:schedule?.schedule_status||null};}).filter(row=>row.shift?.end_time&&row.schedule_status==="SCHEDULED").filter(row=>roundedOvertimeMinutes(overtimeNetMinutes(row))>0);
+      const eligible=attendanceRows.filter(row=>row.check_in&&row.check_out&&!["ABSENT","SICK","WORK_ACCIDENT","LEAVE","PERMISSION","HOLIDAY"].includes(row.status)&&!savedSourceIds.has(row.id)).map(row=>{const schedule=scheduleById.get(row.work_schedule_id);return {...row,employee:normalizeEmployeeRelation(row.employee),shift:schedule?.shift||null,schedule_status:schedule?.schedule_status||null};}).filter(row=>row.shift?.end_time&&row.schedule_status==="SCHEDULED").filter(row=>roundedOvertimeMinutes(overtimeNetMinutes(row))>0);
       setCandidateDiagnostics({verified:attendanceRows.length,withoutSchedule,withoutCheckout});
       setCandidates(eligible);
 
-      const employeeById=new Map((employeeResult.data||[]).map((e:any)=>[e.id,e]));
+      // Reuse normalized master employee data so department/position names remain available even when embedded relations are null.
       const schedulesByEmployeeDate=new Map<string,any>();
       for(const sch of scheduleData||[])if(sch.schedule_status==="DAY_OFF"||sch.schedule_status==="HOLIDAY")schedulesByEmployeeDate.set(sch.employee_id+"|"+sch.work_date,sch);
       const scansBySchedule=new Map<string,{schedule:any;scans:any[]}>();
