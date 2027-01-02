@@ -34,9 +34,14 @@ function saturdayWorkdayPolicy(row:AttendanceCandidate){
 function scheduledEndForCandidate(row:AttendanceCandidate){
   const saturdayPolicy=saturdayWorkdayPolicy(row);
   const configuredEnd=String(row.shift?.end_time||"").slice(0,5);
-  if(saturdayPolicy&&configuredEnd){
-    const parts=configuredEnd.split(":").map(Number);
-    if(parts.length===2&&parts.every(Number.isFinite))return {time:configuredEnd,overnight:Boolean(row.shift?.is_overnight)};
+  const shiftStart=String(row.shift?.start_time||"").slice(0,5);
+  if(saturdayPolicy&&/^\\d{2}:\\d{2}$/.test(shiftStart)){
+    const [hour,minute]=shiftStart.split(":").map(Number);
+    const startMinutes=hour*60+minute;
+    const totalMinutes=startMinutes+saturdayPolicy.normalMinutes;
+    const endMinutes=((totalMinutes%(24*60))+(24*60))%(24*60);
+    const endTime=String(Math.floor(endMinutes/60)).padStart(2,"0")+":"+String(endMinutes%60).padStart(2,"0");
+    return {time:endTime,overnight:Boolean(row.shift?.is_overnight)||totalMinutes>=24*60};
   }
   return {time:configuredEnd,overnight:Boolean(row.shift?.is_overnight)};
 }
@@ -48,15 +53,8 @@ function saturdayOvertimeWorkedMinutes(row:AttendanceCandidate){
   const normalEnd=localJakartaDateTime(row.attendance_date,boundary.time);
   if(boundary.overnight)normalEnd.setDate(normalEnd.getDate()+1);
   const checkOut=new Date(row.check_out);
-  // Compare actual checkout against the configured Saturday end from work_schedules.
-  // The stored position policy is used to confirm NS6 and the applicable normal minutes.
-  // Where schedule end and effective minutes conflict, do not silently invent a boundary.
-  const shiftStart=String(row.shift?.start_time||"").slice(0,5);
-  if(!shiftStart)return null;
-  const start=localJakartaDateTime(row.attendance_date,shiftStart);
-  const expectedEnd=new Date(start.getTime()+policy.normalMinutes*60000);
-  const boundaryGap=Math.abs(normalEnd.getTime()-expectedEnd.getTime());
-  if(boundaryGap>60000)return null;
+  // Saturday NS6 normal end is derived from shift start plus the position's
+  // effective Saturday minutes, independently of the regular shift end_time.
   return Math.max(0,Math.floor((checkOut.getTime()-normalEnd.getTime())/60000));
 }
 type HolidayFingerprintLog = {id:string;scan_at:string;raw_payload?:Record<string,unknown>|null};
