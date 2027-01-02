@@ -225,6 +225,7 @@ export function OvertimeManagement() {
       setEmployees(normalizedEmployees as Employee[]);
       if(candidateFrom>candidateTo)throw new Error("Tanggal awal periode tidak boleh melewati tanggal akhir.");
       const savedSourceIds=new Set(((overtime.data||[]) as any[]).map(x=>x.source_attendance_id).filter(Boolean));
+      const savedEmployeeDateKeys=new Set(((overtime.data||[]) as any[]).map(x=>String(x.employee_id)+"|"+String(x.work_date)));
       const savedHolidayScheduleIds=new Set(((overtime.data||[]) as any[]).map(x=>x.source_work_schedule_id).filter(Boolean));
       const [attendanceData,scheduleData,rawData,mappingResult]=await Promise.all([
         fetchPagedRows((from,to)=>db.from("attendance_records").select("id,work_schedule_id,employee_id,attendance_date,check_in,check_out,verification_status,status,employee:employees(id,npk,full_name,placement,department_id,position_id,departments(name),positions(name),position:positions(employee_group,workdays_per_week,saturday_effective_minutes))").in("verification_status",["VERIFIED","LOCKED"]).gte("attendance_date",candidateFrom).lte("attendance_date",candidateTo).order("attendance_date",{ascending:false}).range(from,to)),
@@ -238,7 +239,7 @@ export function OvertimeManagement() {
       const attendanceRows=(attendanceData||[]) as any[];
       const withoutCheckout=attendanceRows.filter(row=>row.check_in&&!row.check_out).length;
       const withoutSchedule=attendanceRows.filter(row=>!scheduleById.has(row.work_schedule_id)||!scheduleById.get(row.work_schedule_id)?.shift?.end_time).length;
-      const eligible=attendanceRows.filter(row=>row.check_in&&row.check_out&&!["ABSENT","SICK","WORK_ACCIDENT","LEAVE","PERMISSION","HOLIDAY"].includes(row.status)&&!savedSourceIds.has(row.id)).map(row=>{const schedule=scheduleById.get(row.work_schedule_id);return {...row,employee:{...normalizeEmployeeRelation(row.employee),position:(Array.isArray(row.employee?.position)?row.employee.position[0]:row.employee?.position)||null},shift:schedule?.shift||null,schedule_status:schedule?.schedule_status||null};}).filter(row=>row.shift?.end_time&&row.schedule_status==="SCHEDULED").filter(row=>roundedOvertimeMinutes(overtimeNetMinutes(row))>0);
+      const eligible=attendanceRows.filter(row=>row.check_in&&row.check_out&&!["ABSENT","SICK","WORK_ACCIDENT","LEAVE","PERMISSION","HOLIDAY"].includes(row.status)&&!savedSourceIds.has(row.id)&&!savedEmployeeDateKeys.has(String(row.employee_id)+"|"+String(row.attendance_date))).map(row=>{const schedule=scheduleById.get(row.work_schedule_id);return {...row,employee:{...normalizeEmployeeRelation(row.employee),position:(Array.isArray(row.employee?.position)?row.employee.position[0]:row.employee?.position)||null},shift:schedule?.shift||null,schedule_status:schedule?.schedule_status||null};}).filter(row=>row.shift?.end_time&&row.schedule_status==="SCHEDULED").filter(row=>roundedOvertimeMinutes(overtimeNetMinutes(row))>0);
       setCandidateDiagnostics({verified:attendanceRows.length,withoutSchedule,withoutCheckout});
       setCandidates(eligible);
 
@@ -390,6 +391,9 @@ export function OvertimeManagement() {
       const {data:{user},error:authError}=await db.auth.getUser();
       if(authError)throw authError;
       if(!user)throw new Error("Sesi login berakhir.");
+      const {data:existingRecord,error:existingError}=await db.from("overtime_records").select("id,status").eq("employee_id",row.employee_id).eq("work_date",row.attendance_date).limit(1).maybeSingle();
+      if(existingError)throw existingError;
+      if(existingRecord)throw new Error("Karyawan ini sudah memiliki catatan lembur pada tanggal tersebut (status: "+existingRecord.status+"). Periksa Daftar Lembur; kandidat tidak boleh dikirim dua kali.");
       const isSaturday=Boolean(saturdayStart);
       const overtimeStart=isSaturday
         ? localJakartaDateTime(row.attendance_date,scheduledEndForCandidate(row).time)
