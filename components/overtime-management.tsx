@@ -61,17 +61,32 @@ function buildHolidayFingerprintPairs(
     const [year,month,day]=workDate.split("-").map(Number);
     return Date.UTC(year,month-1,day,0,0,0)-7*60*60*1000;
   };
+  const scheduleWindow=(schedule:any)=>{
+    const dayStart=jakartaStart(String(schedule.work_date));
+    const shift=Array.isArray(schedule.shifts)?schedule.shifts[0]||null:schedule.shifts||schedule.shift||null;
+    const startTime=String(shift?.start_time||"").slice(0,5);
+    const endTime=String(shift?.end_time||"").slice(0,5);
+    if(!/^\\d{2}:\\d{2}$/.test(startTime)||!/^\\d{2}:\\d{2}$/.test(endTime)){
+      return {start:dayStart,end:dayStart+24*60*60*1000};
+    }
+    const [sh,sm]=startTime.split(":").map(Number),[eh,em]=endTime.split(":").map(Number);
+    const overnight=Boolean(shift.is_overnight)||(eh*60+em)<=(sh*60+sm);
+    const shiftStart=dayStart+((sh*60+sm)-7*60)*60000;
+    const shiftEnd=dayStart+((eh*60+em)-7*60+(overnight?24*60:0))*60000;
+    return {start:Math.max(dayStart,shiftStart-4*60*60*1000),end:overnight?shiftEnd+4*60*60*1000:Math.min(dayStart+24*60*60*1000,shiftEnd+4*60*60*1000)};
+  };
   for(const schedule of schedules){
     const employeeLogs=[...(logsByEmployee.get(schedule.employee_id)||[])].sort((a,b)=>instant(a.scan_at)-instant(b.scan_at));
-    const start=jakartaStart(schedule.work_date);
-    const end=start+2*24*60*60*1000;
-    const within=employeeLogs.filter(row=>instant(row.scan_at)>=start&&instant(row.scan_at)<end);
-    const firstIn=within.find(isIn)||null;
+    const window=scheduleWindow(schedule);
+    const within=employeeLogs.filter(row=>instant(row.scan_at)>=window.start&&instant(row.scan_at)<window.end);
+    const directedIn=within.find(isIn)||null;
+    const firstIn=directedIn||within[0]||null;
     const firstTime=firstIn?instant(firstIn.scan_at):NaN;
-    const lastOut=firstIn?[...within].reverse().find(row=>isOut(row)&&instant(row.scan_at)>firstTime&&instant(row.scan_at)-firstTime<=maximumMinutes*60000)||null:null;
+    const directedOut=firstIn?[...within].reverse().find(row=>isOut(row)&&instant(row.scan_at)>firstTime&&instant(row.scan_at)-firstTime<=maximumMinutes*60000)||null:null;
+    const lastOut=directedOut||(firstIn?[...within].reverse().find(row=>instant(row.scan_at)>firstTime&&instant(row.scan_at)-firstTime<=maximumMinutes*60000)||null:null);
     const minutes=firstIn&&lastOut?Math.floor((instant(lastOut.scan_at)-firstTime)/60000):0;
     const valid=Boolean(firstIn&&lastOut&&minutes>0&&minutes<=maximumMinutes);
-    results.push({schedule,firstIn,lastOut,needsReview:!valid,detectedMinutes:valid?minutes:0});
+    results.push({schedule,firstIn,lastOut,needsReview:!valid||!Boolean(directedIn&&directedOut),detectedMinutes:valid?minutes:0});
   }
   return results;
 }
@@ -260,11 +275,20 @@ export function OvertimeManagement() {
         const {schedule,firstIn,lastOut,needsReview,detectedMinutes}=pair;
         const emp=employeeById.get(schedule.employee_id) as any;
         if(!emp)continue;
+        const [year,month,day]=String(schedule.work_date).split("-").map(Number);
+        const dayStart=Date.UTC(year,month-1,day)-7*60*60*1000;
+        const shift=Array.isArray(schedule.shifts)?schedule.shifts[0]||null:schedule.shifts||null;
+        const startTime=String(shift?.start_time||"").slice(0,5),endTime=String(shift?.end_time||"").slice(0,5);
+        let fallbackStart=dayStart,fallbackEnd=dayStart+24*60*60*1000;
+        if(/^\\d{2}:\\d{2}$/.test(startTime)&&/^\\d{2}:\\d{2}$/.test(endTime)){
+          const [sh,sm]=startTime.split(":").map(Number),[eh,em]=endTime.split(":").map(Number);
+          const overnight=Boolean(shift.is_overnight)||(eh*60+em)<=(sh*60+sm);
+          fallbackStart=Math.max(dayStart,dayStart+((sh*60+sm)-7*60)*60000-4*60*60*1000);
+          fallbackEnd=overnight?dayStart+((eh*60+em)-7*60+24*60)*60000+4*60*60*1000:Math.min(dayStart+24*60*60*1000,dayStart+((eh*60+em)-7*60)*60000+4*60*60*1000);
+        }
         const fallback=[...(logsByEmployee.get(schedule.employee_id)||[])].filter(raw=>{
           const at=new Date(raw.scan_at).getTime();
-          const [year,month,day]=schedule.work_date.split("-").map(Number);
-          const start=Date.UTC(year,month-1,day)-7*60*60*1000;
-          return at>=start&&at<start+2*24*60*60*1000;
+          return at>=fallbackStart&&at<fallbackEnd;
         }).sort((a,b)=>new Date(a.scan_at).getTime()-new Date(b.scan_at).getTime());
         const first=firstIn||fallback[0];
         const last=lastOut||fallback[fallback.length-1]||first;
@@ -562,7 +586,7 @@ export function OvertimeManagement() {
       </section> : <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 p-4"><div className="flex flex-col gap-3 lg:flex-row"><div className="min-w-0 flex-1"><h3 className="font-semibold">Kandidat Hari Libur ({filteredHolidayCandidates.length} dari {holidayCandidates.length})</h3><p className="mt-1 text-xs text-slate-500">DAY_OFF dan HOLIDAY · harus diverifikasi HRD</p></div><input value={candidateSearch} onChange={e=>setCandidateSearch(e.target.value)} placeholder="Cari NPK, nama, departemen, jabatan, atau Plant..." className={input+" min-w-0 flex-1"}/><select value={holidayDayFilter} onChange={e=>setHolidayDayFilter(e.target.value as typeof holidayDayFilter)} className={input+" lg:max-w-[230px]"}><option value="ALL">Semua Hari Libur</option><option value="DAY_OFF">Libur Mingguan</option><option value="HOLIDAY">Libur Khusus/Nasional</option></select></div></div>
         <div className="overflow-x-auto"><table className="w-full min-w-[1050px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">Karyawan</th><th className="p-3">Departemen</th><th className="p-3">Jabatan</th><th className="p-3">Plant</th><th className="p-3">Tanggal</th><th className="p-3">Jenis Hari</th><th className="p-3">Scan Masuk</th><th className="p-3">Scan Pulang</th><th className="p-3">Durasi</th><th className="p-3">Status</th><th className="p-3">Aksi</th></tr></thead><tbody>
-        {filteredHolidayCandidates.length===0?<tr><td colSpan={11} className="p-8 text-center text-sm text-slate-500">Belum ada kandidat fingerprint pada hari libur.</td></tr>:filteredHolidayCandidates.map(row=><tr key={row.id} className="border-t border-slate-100"><td className="p-3"><div className="font-medium">{row.employee?.full_name}</div><div className="text-xs text-slate-500">{row.employee?.npk}</div></td><td className="p-3">{relationName(row.employee?.departments||null)}</td><td className="p-3">{relationName(row.employee?.positions||null)}</td><td className="p-3">{row.placement||"—"}</td><td className="p-3">{dayLabel(holidayCorrections[row.id]?.startDate||row.work_date)}{holidayCorrections[row.id]&&holidayCorrections[row.id].endDate!==holidayCorrections[row.id].startDate&&<div className="text-[10px] text-blue-700">s.d. {dayLabel(holidayCorrections[row.id].endDate)}</div>}</td><td className="p-3">{row.schedule_status==="DAY_OFF"?"Libur Mingguan":"Libur Nasional/Khusus"}</td><td className="p-3">{holidayCorrections[row.id]?holidayCorrections[row.id].startTime:timeLabel(row.start_at)}</td><td className="p-3">{holidayCorrections[row.id]?holidayCorrections[row.id].endTime:timeLabel(row.end_at)}</td><td className="p-3"><div className="font-medium">{holidayCorrections[row.id]?hourLabel(durationMinutes(localJakartaDateTime(holidayCorrections[row.id].startDate,holidayCorrections[row.id].startTime),localJakartaDateTime(holidayCorrections[row.id].endDate,holidayCorrections[row.id].endTime))/60):hourLabel(roundedOvertimeHours(row.detected_minutes))}</div>{holidayCorrections[row.id]&&<div className="text-[10px] text-blue-700">Koreksi HRD</div>}</td><td className="p-3">{holidayCorrections[row.id]?<span className="text-blue-700">Dikoreksi Manual</span>:row.needs_review?<span className="text-amber-700">NEEDS_REVIEW</span>:<span className="text-emerald-700">Siap diajukan</span>}</td><td className="p-3"><div className="flex flex-wrap gap-1"><button type="button" disabled={!!busy} onClick={()=>openHolidayEdit(row)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-semibold text-slate-700 disabled:opacity-40"><Pencil size={13}/> Edit</button><button type="button" disabled={!!busy||(!holidayCorrections[row.id]&&(row.needs_review||roundedOvertimeMinutes(row.detected_minutes)<=0))} onClick={()=>void submitHolidayCandidate(row)} className="rounded-lg bg-[#176044] px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Kirim ke HRD</button></div></td></tr>)}
+        {filteredHolidayCandidates.length===0?<tr><td colSpan={11} className="p-8 text-center text-sm text-slate-500">Belum ada kandidat fingerprint pada hari libur.</td></tr>:filteredHolidayCandidates.map(row=><tr key={row.id} className="border-t border-slate-100"><td className="p-3"><div className="font-medium">{row.employee?.full_name}</div><div className="text-xs text-slate-500">{row.employee?.npk}</div></td><td className="p-3">{relationName(row.employee?.departments||null)}</td><td className="p-3">{relationName(row.employee?.positions||null)}</td><td className="p-3">{row.placement||"—"}</td><td className="p-3">{dayLabel(holidayCorrections[row.id]?.startDate||row.work_date)}{holidayCorrections[row.id]&&holidayCorrections[row.id].endDate!==holidayCorrections[row.id].startDate&&<div className="text-[10px] text-blue-700">s.d. {dayLabel(holidayCorrections[row.id].endDate)}</div>}</td><td className="p-3">{row.schedule_status==="DAY_OFF"?"Libur Mingguan":"Libur Nasional/Khusus"}</td><td className="p-3">{holidayCorrections[row.id]?dayLabel(holidayCorrections[row.id].startDate)+" "+holidayCorrections[row.id].startTime:jakartaDateTime(row.start_at)}</td><td className="p-3">{holidayCorrections[row.id]?dayLabel(holidayCorrections[row.id].endDate)+" "+holidayCorrections[row.id].endTime:jakartaDateTime(row.end_at)}</td><td className="p-3"><div className="font-medium">{holidayCorrections[row.id]?hourLabel(durationMinutes(localJakartaDateTime(holidayCorrections[row.id].startDate,holidayCorrections[row.id].startTime),localJakartaDateTime(holidayCorrections[row.id].endDate,holidayCorrections[row.id].endTime))/60):hourLabel(roundedOvertimeHours(row.detected_minutes))}</div>{holidayCorrections[row.id]&&<div className="text-[10px] text-blue-700">Koreksi HRD</div>}</td><td className="p-3">{holidayCorrections[row.id]?<span className="text-blue-700">Dikoreksi Manual</span>:row.needs_review?<span className="text-amber-700">NEEDS_REVIEW</span>:<span className="text-emerald-700">Siap diajukan</span>}</td><td className="p-3"><div className="flex flex-wrap gap-1"><button type="button" disabled={!!busy} onClick={()=>openHolidayEdit(row)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-semibold text-slate-700 disabled:opacity-40"><Pencil size={13}/> Edit</button><button type="button" disabled={!!busy||(!holidayCorrections[row.id]&&(row.needs_review||roundedOvertimeMinutes(row.detected_minutes)<=0))} onClick={()=>void submitHolidayCandidate(row)} className="rounded-lg bg-[#176044] px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Kirim ke HRD</button></div></td></tr>)}
         </tbody></table></div>
       </section>}
     </section>}
