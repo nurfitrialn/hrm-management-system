@@ -37,3 +37,18 @@ test("revision checks the full payload before the update phase and is transactio
   assert.match(sql,/-- Validate and lock every target before applying any update/);
   assert.match(sql,/perform set_config\('app\.work_schedule_change_reason'/);
 });
+
+
+test("planner gives database schedule status and shift priority over fallback",()=>{
+ assert.match(ui,/const status=row\?row\.schedule_status:\(holidayStatus\|\|/);
+ assert.match(ui,/const shiftId=row\?row\.shift_id:scheduleShift/);
+ assert.doesNotMatch(ui,/const status=row\?\.schedule_status\|\|\(holidayStatus/);
+});
+test("non-shift application preserves an existing scheduled work date",()=>{
+ assert.match(ui,/const status=existing\?existing\.schedule_status:\(isWeeklyOff\?/);
+});
+test("duplicate employee-date schedules are detected rather than silently selecting first",()=>{
+ assert.match(ui,/const matches=scheduleRows\.filter\(r=>r\.employee_id===employeeId&&r\.work_date===date\)/);
+ assert.match(ui,/if\(matches\.length>1\)/);
+ assert.match(ui,/Duplicate work_schedules rows for employee\/date/);
+});
