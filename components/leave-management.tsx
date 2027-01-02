@@ -107,6 +107,9 @@ export function LeaveManagement() {
     return matches && (filter === "ALL" || r.status === filter);
   }), [rows, filter, search]);
   const selectedEmployee = employees.find(e => e.id === selectedEmployeeId);
+  const chosenType = types.find(t => t.id === leaveTypeId);
+  const annualType = types.find(t => t.code === "ANNUAL");
+  const eligibleEmployees = employees.filter(e => e.employment_status === "ACTIVE");
   const selectedAdjustEmployee = eligibleEmployees.find(e => e.id === adjustEmployeeId);
   const adjustEmployeeMatches = adjustEmployeeSearch.trim()
     ? eligibleEmployees.filter(e => (e.npk + " " + e.full_name).toLowerCase().includes(adjustEmployeeSearch.trim().toLowerCase())).slice(0, 12)
@@ -114,9 +117,6 @@ export function LeaveManagement() {
   const employeeMatches = employeeSearch.trim()
     ? employees.filter(e => (e.npk + " " + e.full_name).toLowerCase().includes(employeeSearch.trim().toLowerCase())).slice(0, 12)
     : [];
-  const chosenType = types.find(t => t.id === leaveTypeId);
-  const annualType = types.find(t => t.code === "ANNUAL");
-  const eligibleEmployees = employees.filter(e => e.employment_status === "ACTIVE");
   const balanceRows = eligibleEmployees.map(employee => {
     const balance = balances.find(b => b.employee_id === employee.id && b.leave_type_id === annualType?.id && b.entitlement_year === Number(balanceYear));
     const requests = rows.filter(r => r.employee_id === employee.id && r.leave_type?.code === "ANNUAL" && new Date(r.start_date).getFullYear() === Number(balanceYear));
