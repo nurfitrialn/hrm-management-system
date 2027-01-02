@@ -25,7 +25,6 @@ function isSaturdayAttendance(row:AttendanceCandidate){
 function saturdayWorkdayPolicy(row:AttendanceCandidate){
   if(!isSaturdayAttendance(row))return null;
   const position=row.employee?.position;
-  const group=String(position?.employee_group||"").toUpperCase();
   const workdays=Number(position?.workdays_per_week||0);
   const saturdayMinutes=Number(position?.saturday_effective_minutes??0);
   // Only explicitly configured six-day positions are eligible for the Saturday
@@ -381,7 +380,7 @@ export function OvertimeManagement() {
     const roundedMinutes=roundedOvertimeMinutes(suggested);
     const suggestedHours=roundedMinutes/60;
     if(!Number.isInteger(suggestedHours)||suggestedHours<=0){setError("Durasi lembur hasil deteksi kurang dari satu jam; tidak diajukan otomatis.");return;}
-    const saturdayStart=saturdayNormalStart(row);
+    const saturdayStart=saturdayWorkdayPolicy(row) ? scheduledEndForCandidate(row).time : null;
     const approvedEarlyStart=row.early_overtime_authorized&&row.early_overtime_approved_start?localJakartaDateTime(row.attendance_date,row.early_overtime_approved_start):null;
     const startAt=saturdayStart
       ? (approvedEarlyStart||localJakartaDateTime(row.attendance_date,saturdayStart))
