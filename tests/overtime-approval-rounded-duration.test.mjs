@@ -58,8 +58,8 @@ test("manual overtime validation also uses rounded PT APP minutes", () => {
   assert.match(component, /mins > maxApprovedMinutes/);
 });
 
-test("only APPROVED overtime is included by payroll calculation", async () => {
+test("payroll preview overtime resolver includes APPROVED and PAID but excludes PENDING", async () => {
   const payroll = await readFile(new URL("../lib/payroll-calculation.mjs", import.meta.url), "utf8");
-  assert.match(payroll, /String\(row\?\.status \|\| ""\)\.toUpperCase\(\) !== "APPROVED"/);
+  assert.match(payroll, /!\["APPROVED", "PAID"\]\.includes\(String\(row\?\.status \|\| ""\)\.toUpperCase\(\)\)/);
   assert.match(payroll, /Number\(row\?\.approved_minutes\)/);
 });
