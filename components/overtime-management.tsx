@@ -14,36 +14,52 @@ type Overtime = {
   employee?: { npk: string; full_name: string; placement?: string | null; departments?: OrgRelation; positions?: OrgRelation } | null;
 };
 type Filter = "ALL" | Status;
-type AttendanceCandidate = {id:string;employee_id:string;attendance_date:string;check_in:string|null;check_out:string|null;verification_status:string;status:string;early_overtime_authorized?:boolean;early_overtime_approved_start?:string|null;employee?:{npk:string;full_name:string;departments?:OrgRelation;positions?:OrgRelation}|null;shift?:{shift_code:string;start_time:string;end_time:string;is_overnight:boolean}|null};
+type AttendanceCandidate = {id:string;employee_id:string;attendance_date:string;check_in:string|null;check_out:string|null;verification_status:string;status:string;early_overtime_authorized?:boolean;early_overtime_approved_start?:string|null;employee?:{npk:string;full_name:string;departments?:OrgRelation;positions?:OrgRelation;position?:{employee_group?:string;workdays_per_week?:number;saturday_effective_minutes?:number}|null}|null;shift?:{shift_code:string;start_time:string;end_time:string;is_overnight:boolean}|null};
 type HolidayCandidate = {id:string;employee_id:string;work_date:string;start_at:string;end_at:string;source_work_schedule_id:string;source_fingerprint_in_log_id:string|null;source_fingerprint_out_log_id:string|null;needs_review:boolean;detected_minutes:number;schedule_status:string;placement:string|null;employee?:{npk:string;full_name:string;departments?:OrgRelation;positions?:OrgRelation}|null};
 function isSaturdayAttendance(row:AttendanceCandidate){
-  const date=new Date(row.attendance_date+"T00:00:00");
-  return Number.isFinite(date.getTime())&&date.getDay()===6;
+  const parts=row.attendance_date.split("-").map(Number);
+  if(parts.length!==3||!parts.every(Number.isFinite))return false;
+  const date=new Date(Date.UTC(parts[0],parts[1]-1,parts[2]));
+  return date.getUTCDay()===6;
 }
-function saturdayNormalStart(row:AttendanceCandidate):string|null{
+function saturdayWorkdayPolicy(row:AttendanceCandidate){
   if(!isSaturdayAttendance(row))return null;
-  const code=String(row.shift?.shift_code||"").toUpperCase();
-  if(code==="S1")return "08:00";
-  if(code==="S2")return "13:00";
-  return null;
+  const position=row.employee?.position;
+  const group=String(position?.employee_group||"").toUpperCase();
+  const workdays=Number(position?.workdays_per_week||0);
+  const saturdayMinutes=Number(position?.saturday_effective_minutes??0);
+  // Only explicitly configured six-day positions are eligible for the Saturday
+  // five-hour rule. Management/NS5 and unknown position policies remain unchanged.
+  if(workdays!==6||group==="MANAGEMENT"||saturdayMinutes<=0)return null;
+  return {normalMinutes:saturdayMinutes};
 }
 function scheduledEndForCandidate(row:AttendanceCandidate){
-  const start=saturdayNormalStart(row);
-  if(start){
-    const [hour,minute]=start.split(":").map(Number);
-    const end=new Date(row.attendance_date+"T00:00:00");
-    end.setHours(hour,minute+300,0,0);
-    return {time:end.toTimeString().slice(0,5),overnight:end.getDate()!==new Date(row.attendance_date+"T00:00:00").getDate()};
+  const saturdayPolicy=saturdayWorkdayPolicy(row);
+  const configuredEnd=String(row.shift?.end_time||"").slice(0,5);
+  if(saturdayPolicy&&configuredEnd){
+    const parts=configuredEnd.split(":").map(Number);
+    if(parts.length===2&&parts.every(Number.isFinite))return {time:configuredEnd,overnight:Boolean(row.shift?.is_overnight)};
   }
-  return {time:String(row.shift?.end_time||"").slice(0,5),overnight:Boolean(row.shift?.is_overnight)};
+  return {time:configuredEnd,overnight:Boolean(row.shift?.is_overnight)};
 }
-function saturdayBreakDeduction(_row:AttendanceCandidate){return 0;}
 function saturdayOvertimeWorkedMinutes(row:AttendanceCandidate){
-  const start=saturdayNormalStart(row);
-  if(!start||!row.check_out)return null;
-  const startAt=localJakartaDateTime(row.attendance_date,start);
+  const policy=saturdayWorkdayPolicy(row);
+  if(!policy||!row.check_out)return null;
+  const boundary=scheduledEndForCandidate(row);
+  if(!boundary.time)return null;
+  const normalEnd=localJakartaDateTime(row.attendance_date,boundary.time);
+  if(boundary.overnight)normalEnd.setDate(normalEnd.getDate()+1);
   const checkOut=new Date(row.check_out);
-  const normalMinutes=300;const authorizedEarlyStart=row.early_overtime_authorized&&row.early_overtime_approved_start?localJakartaDateTime(row.attendance_date,row.early_overtime_approved_start):startAt;const recognizedMinutes=Math.max(0,Math.floor((checkOut.getTime()-authorizedEarlyStart.getTime())/60000));return Math.max(0,recognizedMinutes-normalMinutes);
+  // Compare actual checkout against the configured Saturday end from work_schedules.
+  // The stored position policy is used to confirm NS6 and the applicable normal minutes.
+  // Where schedule end and effective minutes conflict, do not silently invent a boundary.
+  const shiftStart=String(row.shift?.start_time||"").slice(0,5);
+  if(!shiftStart)return null;
+  const start=localJakartaDateTime(row.attendance_date,shiftStart);
+  const expectedEnd=new Date(start.getTime()+policy.normalMinutes*60000);
+  const boundaryGap=Math.abs(normalEnd.getTime()-expectedEnd.getTime());
+  if(boundaryGap>60000)return null;
+  return Math.max(0,Math.floor((checkOut.getTime()-normalEnd.getTime())/60000));
 }
 type HolidayFingerprintLog = {id:string;scan_at:string;raw_payload?:Record<string,unknown>|null};
 type HolidayFingerprintPair = {schedule:any;firstIn:HolidayFingerprintLog|null;lastOut:HolidayFingerprintLog|null;needsReview:boolean;detectedMinutes:number};
@@ -215,7 +231,7 @@ export function OvertimeManagement() {
       const savedSourceIds=new Set(((overtime.data||[]) as any[]).map(x=>x.source_attendance_id).filter(Boolean));
       const savedHolidayScheduleIds=new Set(((overtime.data||[]) as any[]).map(x=>x.source_work_schedule_id).filter(Boolean));
       const [attendanceData,scheduleData,rawData,mappingResult]=await Promise.all([
-        fetchPagedRows((from,to)=>db.from("attendance_records").select("id,work_schedule_id,employee_id,attendance_date,check_in,check_out,verification_status,status,employee:employees(id,npk,full_name,placement,department_id,position_id,departments(name),positions(name))").in("verification_status",["VERIFIED","LOCKED"]).gte("attendance_date",candidateFrom).lte("attendance_date",candidateTo).order("attendance_date",{ascending:false}).range(from,to)),
+        fetchPagedRows((from,to)=>db.from("attendance_records").select("id,work_schedule_id,employee_id,attendance_date,check_in,check_out,verification_status,status,employee:employees(id,npk,full_name,placement,department_id,position_id,departments(name),positions(name),position:positions(employee_group,workdays_per_week,saturday_effective_minutes))").in("verification_status",["VERIFIED","LOCKED"]).gte("attendance_date",candidateFrom).lte("attendance_date",candidateTo).order("attendance_date",{ascending:false}).range(from,to)),
         fetchPagedRows((from,to)=>db.from("work_schedules").select("id,employee_id,work_date,schedule_status,shift_id,shifts:shifts(shift_code,start_time,end_time,is_overnight)").gte("work_date",new Date(new Date(candidateFrom+"T00:00:00").getTime()-86400000).toISOString().slice(0,10)).lte("work_date",candidateTo).order("work_date",{ascending:true}).range(from,to)),
         fetchPagedRows((from,to)=>db.from("attendance_raw_logs").select("id,npk,device_user_id,scan_at,raw_payload").gte("scan_at",new Date(new Date(candidateFrom+"T00:00:00").getTime()-86400000).toISOString()).lt("scan_at",new Date(new Date(candidateTo+"T23:59:59.999").getTime()+86400000).toISOString()).order("scan_at",{ascending:true}).range(from,to)),
         db.from("fingerprint_employee_mappings").select("source_device,device_user_id,employee_id,effective_from,effective_to,is_active").eq("source_device","SOLUTION")
@@ -226,7 +242,7 @@ export function OvertimeManagement() {
       const attendanceRows=(attendanceData||[]) as any[];
       const withoutCheckout=attendanceRows.filter(row=>row.check_in&&!row.check_out).length;
       const withoutSchedule=attendanceRows.filter(row=>!scheduleById.has(row.work_schedule_id)||!scheduleById.get(row.work_schedule_id)?.shift?.end_time).length;
-      const eligible=attendanceRows.filter(row=>row.check_in&&row.check_out&&!["ABSENT","SICK","WORK_ACCIDENT","LEAVE","PERMISSION","HOLIDAY"].includes(row.status)&&!savedSourceIds.has(row.id)).map(row=>{const schedule=scheduleById.get(row.work_schedule_id);return {...row,employee:normalizeEmployeeRelation(row.employee),shift:schedule?.shift||null,schedule_status:schedule?.schedule_status||null};}).filter(row=>row.shift?.end_time&&row.schedule_status==="SCHEDULED").filter(row=>roundedOvertimeMinutes(overtimeNetMinutes(row))>0);
+      const eligible=attendanceRows.filter(row=>row.check_in&&row.check_out&&!["ABSENT","SICK","WORK_ACCIDENT","LEAVE","PERMISSION","HOLIDAY"].includes(row.status)&&!savedSourceIds.has(row.id)).map(row=>{const schedule=scheduleById.get(row.work_schedule_id);return {...row,employee:{...normalizeEmployeeRelation(row.employee),position:(Array.isArray(row.employee?.position)?row.employee.position[0]:row.employee?.position)||null},shift:schedule?.shift||null,schedule_status:schedule?.schedule_status||null};}).filter(row=>row.shift?.end_time&&row.schedule_status==="SCHEDULED").filter(row=>roundedOvertimeMinutes(overtimeNetMinutes(row))>0);
       setCandidateDiagnostics({verified:attendanceRows.length,withoutSchedule,withoutCheckout});
       setCandidates(eligible);
 
