@@ -799,8 +799,8 @@ export function PayrollManagement() {
         const accidentAttendanceRows=verifiedAttendanceRows.filter(x=>workAccidentDates.has(x.attendance_date));
         const excludedAllowanceDates=new Set([...accidentAttendanceRows.map(x=>x.attendance_date),...workAccidentDates]);
         const overtimeRows=(overtimeResult.data||[]).filter(x=>x.employee_id===employee.id);
-        const approvedHolidayOvertimeRows=overtimeRows.filter((row:any)=>row.status==="APPROVED"&&row.source_type==="HOLIDAY_FINGERPRINT"&&row.source_work_schedule_id&&holidayScheduleRows.some((schedule:any)=>schedule.id===row.source_work_schedule_id&&["DAY_OFF","HOLIDAY"].includes(schedule.schedule_status)));
-        const holidayOvertimeDates=Array.from(new Set(approvedHolidayOvertimeRows.map((row:any)=>String(row.work_date)))).sort();
+        const eligibleHolidayOvertimeRows=overtimeRows.filter((row:any)=>["APPROVED","PAID"].includes(String(row.status||"").toUpperCase())&&row.source_type==="HOLIDAY_FINGERPRINT"&&row.source_work_schedule_id&&holidayScheduleRows.some((schedule:any)=>schedule.id===row.source_work_schedule_id&&schedule.employee_id===row.employee_id&&schedule.work_date===row.work_date&&["DAY_OFF","HOLIDAY"].includes(String(schedule.schedule_status||"").toUpperCase())));
+        const holidayOvertimeDates=Array.from(new Set(eligibleHolidayOvertimeRows.map((row:any)=>String(row.work_date)))).sort();
         const approvedLeaveRows=(leaveResult.data||[]).filter(x=>x.employee_id===employee.id);
         const approvedLeaveDates=new Set<string>();
         approvedLeaveRows.forEach(leave=>{
