@@ -315,7 +315,7 @@ export function OvertimeManagement() {
         const first=firstIn||fallback[0];
         const last=lastOut||fallback[fallback.length-1]||first;
         if(!first)continue;
-        holidayRows.push({id:schedule.id,employee_id:schedule.employee_id,work_date:schedule.work_date,start_at:first.scan_at,end_at:last?.scan_at||first.scan_at,source_work_schedule_id:schedule.id,source_fingerprint_in_log_id:firstIn?.id||null,source_fingerprint_out_log_id:lastOut?.id||null,needs_review:needsReview,detected_minutes:detectedMinutes,schedule_status:schedule.schedule_status,placement:emp.placement||null,employee:{npk:emp.npk,full_name:emp.full_name}});
+        holidayRows.push({id:schedule.id,employee_id:schedule.employee_id,work_date:schedule.work_date,start_at:first.scan_at,end_at:last?.scan_at||first.scan_at,source_work_schedule_id:schedule.id,source_fingerprint_in_log_id:firstIn?.id||null,source_fingerprint_out_log_id:lastOut?.id||null,needs_review:needsReview,detected_minutes:detectedMinutes,schedule_status:schedule.schedule_status,placement:emp.placement||null,employee:{npk:emp.npk,full_name:emp.full_name,departments:emp.departments||null,positions:emp.positions||null}});
       }
       setHolidayCandidates(holidayRows);
       if(ignoredUnmatchedLogs||ignoredAmbiguousLogs){
