@@ -19,5 +19,7 @@ test("older planner requests cannot overwrite a more recent date-range response"
 });
 
 test("planner renders the persisted schedule status before applying a default", () => {
-  assert.match(source, /const status=row\?\.schedule_status\|\|\(holidayStatus\|\|\(sundayPlantOne\?"DAY_OFF":defaultDayStatus\(e,d\)\)\)/);
+  assert.match(source, /const status=row\?row\.schedule_status:\(holidayStatus\|\|\(sundayPlantOne\?"DAY_OFF":defaultDayStatus\(e,d\)\)\)/);
+  assert.match(source, /const shiftId=row\?row\.shift_id:scheduleShift/);
+  assert.doesNotMatch(source, /const status=row\?\.schedule_status\|\|\(holidayStatus/);
 });
