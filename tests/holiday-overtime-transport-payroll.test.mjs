@@ -369,14 +369,14 @@ test("holiday overtime transport eligibility is limited to Plant 2 and Plant 1 H
   assert.equal(eligible("Plant 1","Kepala Produksi","MONTHLY"),true);
 });
 
-test("holiday overtime transport deduplicates employee holiday dates and only uses approved holiday source records",()=>{
+test("holiday overtime transport deduplicates employee holiday dates and uses approved or paid holiday source records",()=>{
   const sourceRows=[
     {employee_id:"e1",work_date:"2026-12-06",status:"APPROVED",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"s1"},
     {employee_id:"e1",work_date:"2026-12-06",status:"APPROVED",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"s1"},
     {employee_id:"e1",work_date:"2026-12-13",status:"PENDING",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"s2"},
     {employee_id:"e1",work_date:"2026-12-20",status:"APPROVED",source_type:"ORDINARY",source_work_schedule_id:"s3"}
   ];
-  const dates=[...new Set(sourceRows.filter(row=>row.employee_id==="e1"&&row.status==="APPROVED"&&row.source_type==="HOLIDAY_FINGERPRINT"&&row.source_work_schedule_id).map(row=>row.work_date))];
+  const dates=[...new Set(sourceRows.filter(row=>row.employee_id==="e1"&&["APPROVED","PAID"].includes(row.status)&&row.source_type==="HOLIDAY_FINGERPRINT"&&row.source_work_schedule_id).map(row=>row.work_date))];
   assert.deepEqual(dates,["2026-12-06"]);
 });
 
@@ -405,7 +405,7 @@ test("holiday overtime transport component is stored separately and adds into gr
 });
 
 
-test("holiday transport helper checks approved HOLIDAY_FINGERPRINT against DAY_OFF and HOLIDAY schedules",()=>{
+test("holiday transport helper includes PAID holiday rows, validates schedule employee/date, and deduplicates dates",()=>{
   const schedules=[
     {id:"off-1",work_date:"2026-12-06",schedule_status:"DAY_OFF"},
     {id:"holiday-1",work_date:"2026-12-25",schedule_status:"HOLIDAY"},
@@ -416,10 +416,13 @@ test("holiday transport helper checks approved HOLIDAY_FINGERPRINT against DAY_O
     {employee_id:"e1",work_date:"2026-12-06",status:"APPROVED",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"off-1"},
     {employee_id:"e1",work_date:"2026-12-25",status:"APPROVED",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"holiday-1"},
     {employee_id:"e1",work_date:"2026-12-07",status:"APPROVED",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"work-1"},
-    {employee_id:"e1",work_date:"2026-12-13",status:"PENDING",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"off-1"}
+    {employee_id:"e1",work_date:"2026-12-13",status:"PENDING",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"off-1"},
+    {employee_id:"e1",work_date:"2026-12-27",status:"PAID",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"off-1"},
+    {employee_id:"e1",work_date:"2026-12-26",status:"PAID",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"work-1"},
+    {employee_id:"e1",work_date:"2026-12-26",status:"PAID",source_type:"HOLIDAY_FINGERPRINT",source_work_schedule_id:"off-1"}
   ];
   const result=calculateHolidayOvertimeTransport(records,"e1",schedules,"Plant 2","Operator Produksi","DAILY",15);
-  assert.deepEqual(result.dates,["2026-12-06","2026-12-25"]);
+  assert.deepEqual(result.dates,["2026-12-06","2026-12-25","2026-12-27"]);
   assert.equal(result.eligible_days,2);
   assert.equal(result.amount,30000);
   assert.equal(result.status,"KNOWN");
