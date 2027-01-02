@@ -12,7 +12,7 @@ function extract(name, nextMarker) {
 }
 
 function overtimeMinutes({workdays, group, saturdayMinutes, shiftStart, shiftEnd, checkOut, saturday=true}) {
-  if (!saturday || workdays !== 6 || group === "MANAGEMENT" || saturdayMinutes <= 0) return null;
+  if (!saturday || workdays !== 6 || saturdayMinutes <= 0) return null;
   const start = Date.parse("2026-12-26T" + shiftStart + ":00+07:00");
   const scheduledEnd = Date.parse("2026-12-26T" + shiftEnd + ":00+07:00");
   const expectedEnd = start + saturdayMinutes * 60000;
@@ -23,7 +23,7 @@ function overtimeMinutes({workdays, group, saturdayMinutes, shiftStart, shiftEnd
 test("Saturday policy is selected from position metadata and six-day workweek, not employee identity or shift code", () => {
   const helper = extract("saturdayWorkdayPolicy", "function scheduledEndForCandidate");
   assert.match(helper, /workdays!==6/);
-  assert.match(helper, /group==="MANAGEMENT"/);
+  assert.doesNotMatch(helper, /group==="MANAGEMENT"/);
   assert.match(helper, /saturday_effective_minutes/);
   assert.doesNotMatch(helper, /P062103|M072512|TAJUDIN|FARHAN/i);
 });
@@ -38,9 +38,9 @@ test("NS6 custom shift uses its scheduled end rather than a hard-coded 13:00 bou
   assert.equal(overtimeMinutes({workdays:6,group:"OPERATOR",saturdayMinutes:240,shiftStart:"08:00",shiftEnd:"12:00",checkOut:"14:00"}),120);
 });
 
-test("NS5 and management positions are not classified using the NS6 Saturday policy", () => {
+test("NS5 remains excluded, while NS6 is governed by configured workdays rather than employee group", () => {
   assert.equal(overtimeMinutes({workdays:5,group:"MANAGEMENT",saturdayMinutes:0,shiftStart:"08:00",shiftEnd:"13:00",checkOut:"16:00"}),null);
-  assert.equal(overtimeMinutes({workdays:5,group:"OTHER",saturdayMinutes:0,shiftStart:"08:00",shiftEnd:"13:00",checkOut:"16:00"}),null);
+  assert.equal(overtimeMinutes({workdays:5,group:"OTHER",saturdayMinutes:0,shiftStart:"08:00",shiftEnd:"13:00",checkOut:"16:00"}),null);\n  assert.equal(overtimeMinutes({workdays:6,group:"MANAGEMENT",saturdayMinutes:300,shiftStart:"08:00",shiftEnd:"13:00",checkOut:"15:00"}),120);
 });
 
 test("Saturday policy requires a valid schedule end consistent with effective normal minutes", () => {
