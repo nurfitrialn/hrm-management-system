@@ -14,7 +14,7 @@ function extract(name, nextMarker) {
 test("Saturday NS6 eligibility comes from position policy, not shift code or employee identity", () => {
   const helper = extract("saturdayWorkdayPolicy", "function scheduledEndForCandidate");
   assert.match(helper, /workdays!==6/);
-  assert.match(helper, /group==="MANAGEMENT"/);
+  assert.doesNotMatch(helper, /group==="MANAGEMENT"/);
   assert.match(helper, /saturday_effective_minutes/);
   assert.doesNotMatch(helper, /P062103|M072512|TAJUDIN|FARHAN/i);
 });
