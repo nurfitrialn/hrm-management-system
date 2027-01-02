@@ -27,9 +27,8 @@ function saturdayWorkdayPolicy(row:AttendanceCandidate){
   const position=row.employee?.position;
   const workdays=Number(position?.workdays_per_week||0);
   const saturdayMinutes=Number(position?.saturday_effective_minutes??0);
-  // Only explicitly configured six-day positions are eligible for the Saturday
-  // five-hour rule. Management/NS5 and unknown position policies remain unchanged.
-  if(workdays!==6||group==="MANAGEMENT"||saturdayMinutes<=0)return null;
+  // Workweek metadata is the source of truth; do not infer eligibility from employee group.
+  if(workdays!==6||saturdayMinutes<=0)return null;
   return {normalMinutes:saturdayMinutes};
 }
 function scheduledEndForCandidate(row:AttendanceCandidate){
